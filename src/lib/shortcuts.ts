@@ -18,6 +18,7 @@ export type ShortcutId =
   | "toggleRightPanel"
   | "splitRight"
   | "splitDown"
+  | "sftpPanel"
   | "settings";
 
 export const SHORTCUTS: Record<ShortcutId, { keys: string; label: string; global: boolean }> = {
@@ -37,6 +38,7 @@ export const SHORTCUTS: Record<ShortcutId, { keys: string; label: string; global
   toggleRightPanel: { keys: "Ctrl+Alt+B", label: "Toggle details panel", global: true },
   splitRight: { keys: "Ctrl+Shift+D", label: "Split terminal right", global: true },
   splitDown: { keys: "Ctrl+Shift+E", label: "Split terminal down", global: true },
+  sftpPanel: { keys: "Ctrl+Shift+O", label: "Toggle SSH file explorer", global: true },
   settings: { keys: "Ctrl+,", label: "Settings", global: true },
 };
 

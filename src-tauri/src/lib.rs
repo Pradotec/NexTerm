@@ -111,6 +111,9 @@ pub fn run() {
             let edit_dir = app.path().app_cache_dir().unwrap_or_else(|_| data_dir.join("cache")).join("edit");
             let _ = std::fs::remove_dir_all(&edit_dir);
             let _ = std::fs::create_dir_all(&edit_dir);
+            let drop_dir = edit_dir.with_file_name("drop");
+            let _ = std::fs::remove_dir_all(&drop_dir);
+            let _ = std::fs::create_dir_all(&drop_dir);
             app.manage(AppState {
                 transfers: transfer::TransferManager::new(Some(db.clone())),
                 db,
@@ -122,7 +125,7 @@ pub fn run() {
                 rdp: rdp::RdpManager::default(),
                 net: commands::network::NetRuns::default(),
                 monitors: monitoring::MonitorManager::default(),
-                paths: AppPaths { data_dir, database, log_dir, edit_dir },
+                paths: AppPaths { data_dir, database, log_dir, edit_dir, drop_dir },
             });
             Ok(())
         })
@@ -144,6 +147,12 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            commands::files::sftp_attach_terminal,
+            commands::files::drop_stage_begin,
+            commands::files::drop_stage_write,
+            commands::files::drop_stage_mkdir,
+            commands::files::drop_stage_entries,
+            commands::files::drop_stage_remove,
             commands::maintenance::backup_create,
             commands::maintenance::backup_inspect,
             commands::maintenance::backup_list_auto,

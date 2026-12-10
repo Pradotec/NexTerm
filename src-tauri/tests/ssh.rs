@@ -147,8 +147,9 @@ async fn ssh_end_to_end() {
     let ev = events.clone();
     let sink: OutputSink = Arc::new(move |e| ev.lock().unwrap().push(e));
     let (h3, _) = ssh::connect(&db, target(&server, "id_plain", None), None).await.unwrap();
+    let h3 = Arc::new(h3);
     let tx = ssh::start_shell(
-        h3,
+        h3.clone(),
         None,
         ShellOptions {
             term: "xterm-256color".into(),
@@ -162,6 +163,13 @@ async fn ssh_end_to_end() {
     .await
     .unwrap();
     tx.send(TermInput::Resize { cols: 120, rows: 40 }).unwrap();
+    // The side SFTP browser reuses the terminal's connection (no second login),
+    // and closing it leaves the shell running.
+    let side =
+        nexterm_lib::sftp::SftpConn::open_shared("side".into(), "s1".into(), "test".into(), h3.clone()).await.unwrap();
+    let listing = side.list(&side.home).await.unwrap();
+    assert_eq!(listing.path, side.home);
+    side.close().await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     tx.send(TermInput::Data(b"echo calc=$((6*7)) $NEXTERM_TEST; stty size; exit 5\n".to_vec())).unwrap();
     let deadline = Instant::now() + Duration::from_secs(15);

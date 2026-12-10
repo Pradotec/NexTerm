@@ -45,6 +45,7 @@ export class PaneSession {
   readonly fit = new FitAddon();
   readonly search = new SearchAddon();
   terminalId: string | null = null;
+  private repaintTimer: ReturnType<typeof setTimeout> | undefined;
   private opened = false;
   private disposed = false;
   private secret: { password?: string; passphrase?: string } | null = null;
@@ -107,6 +108,11 @@ export class PaneSession {
     if (el && el.offsetParent !== null && el.clientWidth > 0) {
       try {
         this.fit.fit();
+        // A layout change (e.g. the SSH file explorer opening beside the
+        // terminal) can leave the WebGL canvas blank until the next output:
+        // repaint once the layout has settled.
+        clearTimeout(this.repaintTimer);
+        this.repaintTimer = setTimeout(() => this.term.refresh(0, this.term.rows - 1), 80);
       } catch {
         /* not yet laid out */
       }
@@ -286,6 +292,7 @@ export class PaneSession {
 
   dispose() {
     if (this.disposed) return;
+    clearTimeout(this.repaintTimer);
     this.disposed = true;
     if (this.terminalId) api.terminalClose(this.terminalId).catch(() => {});
     this.terminalId = null;

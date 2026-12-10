@@ -30,11 +30,18 @@ function act(fn: () => Promise<void>) {
   fn().catch((e) => toast.error(errorMessage(e)));
 }
 
-function Row({ t }: { t: TransferInfo }) {
+function Row({ t, compact }: { t: TransferInfo; compact?: boolean }) {
   const pct = t.totalBytes > 0 ? Math.min(100, (t.transferredBytes / t.totalBytes) * 100) : t.status === "completed" ? 100 : 0;
   const active = t.status === "running" || t.status === "queued";
   return (
-    <div className="grid grid-cols-[18px_minmax(0,1.3fr)_minmax(0,1.6fr)_minmax(140px,1fr)_120px_76px] items-center gap-3 border-b border-border/60 px-3 py-1.5 text-[0.82rem]">
+    <div
+      className={cn(
+        "grid items-center gap-3 border-b border-border/60 px-3 py-1.5 text-[0.82rem]",
+        compact
+          ? "grid-cols-[18px_minmax(0,1fr)_minmax(80px,0.8fr)_64px_auto] gap-2 px-2"
+          : "grid-cols-[18px_minmax(0,1.3fr)_minmax(0,1.6fr)_minmax(140px,1fr)_120px_76px]",
+      )}
+    >
       {t.direction === "upload" ? (
         <ArrowUpFromLine className="size-3.5 text-accent" aria-label="Upload" />
       ) : (
@@ -47,7 +54,7 @@ function Row({ t }: { t: TransferInfo }) {
           {t.filesSkipped > 0 ? ` · ${t.filesSkipped} skipped` : ""}
         </div>
       </div>
-      <div className="min-w-0 text-[0.74rem] text-fg-2">
+      <div className={cn("min-w-0 text-[0.74rem] text-fg-2", compact && "hidden")}>
         <div className="truncate" title={t.source}>
           {t.source}
         </div>
@@ -111,7 +118,16 @@ function Row({ t }: { t: TransferInfo }) {
   );
 }
 
-export function TransferPanel({ sftpId, className }: { sftpId?: string; className?: string }) {
+export function TransferPanel({
+  sftpId,
+  className,
+  compact = false,
+}: {
+  sftpId?: string;
+  className?: string;
+  /** Narrow layout (SSH file explorer beside a terminal). */
+  compact?: boolean;
+}) {
   const { items, order, clearFinished } = useTransfers();
   const list = order.map((id) => items[id]).filter((t) => t && (!sftpId || t.sftpId === sftpId)).reverse();
   const finished = list.filter((t) => ["completed", "failed", "cancelled"].includes(t.status)).length;
@@ -127,10 +143,12 @@ export function TransferPanel({ sftpId, className }: { sftpId?: string; classNam
       <div className="min-h-0 flex-1 overflow-auto">
         {list.length === 0 ? (
           <div className="p-4 text-center text-[0.8rem] text-muted">
-            Drag files between the panes, or use Upload / Download, to start a transfer.
+            {compact
+              ? "Drop files from your computer here, or use Upload / Download."
+              : "Drag files between the panes, or use Upload / Download, to start a transfer."}
           </div>
         ) : (
-          list.map((t) => <Row key={t.id} t={t} />)
+          list.map((t) => <Row key={t.id} t={t} compact={compact} />)
         )}
       </div>
     </div>

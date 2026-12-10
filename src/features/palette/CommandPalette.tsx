@@ -12,6 +12,7 @@ import {
   Radio,
   PanelLeft,
   Maximize,
+  FolderTree,
 } from "lucide-react";
 import { useUi } from "@/stores/ui";
 import { useWorkspace } from "@/stores/workspace";
@@ -108,6 +109,12 @@ export function CommandPalette() {
                 ))}
                 <Action icon={<RotateCcw />} label="Reopen closed tab" shortcut="Ctrl+Shift+T" onSelect={() => run(ws.reopenClosedTab)} />
                 <Action icon={<Radio />} label="Toggle synchronized input" shortcut="Ctrl+Shift+S" onSelect={() => run(toggleSync)} />
+                <Action
+                  icon={<FolderTree />}
+                  label="Toggle SSH file explorer"
+                  shortcut="Ctrl+Shift+O"
+                  onSelect={() => run(() => useTerminals.getState().setSftpPanel({ open: !useTerminals.getState().sftpPanel.open }))}
+                />
                 <Action icon={<PanelLeft />} label="Toggle sidebar" shortcut="Ctrl+B" onSelect={() => run(toggleSidebar)} />
                 <Action icon={<Maximize />} label="Toggle full screen" shortcut="F11" onSelect={() => run(() => windowControls.toggleFullscreen())} />
                 <Action icon={<LayoutDashboard />} label="Go to dashboard" onSelect={() => run(() => ws.openView("dashboard"))} />

@@ -300,14 +300,15 @@ pub async fn connect_ssh(
         env: session.options.env.iter().map(|e| (e.name.clone(), e.value.clone())).collect(),
         startup_command: session.options.startup_command.clone(),
     };
-    let tx = match ssh::start_shell(handle, jump, opts, sink).await {
+    let handle = Arc::new(handle);
+    let tx = match ssh::start_shell(handle.clone(), jump, opts, sink).await {
         Ok(tx) => tx,
         Err(e) => {
             let _ = state.db.record_connection_event(&session, "error", Some(&e.to_string())).await;
             return Err(e);
         }
     };
-    state.terminals.register(info.clone(), tx);
+    state.terminals.register_ssh(info.clone(), tx, handle);
     let _ = state.db.mark_session_connected(&session.id).await;
     let _ = state.db.record_connection_event(&session, "connected", None).await;
     tracing::info!(terminal = %id, host = %session.host, "ssh session opened");

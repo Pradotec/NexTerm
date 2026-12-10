@@ -57,6 +57,9 @@ pub struct TerminalInfo {
 struct Entry {
     tx: mpsc::UnboundedSender<TermInput>,
     info: TerminalInfo,
+    /// The authenticated connection behind an SSH terminal, so other
+    /// channels (the side SFTP browser) can reuse it without logging in again.
+    ssh: Option<Arc<crate::ssh::SshHandle>>,
 }
 
 #[derive(Default, Clone)]
@@ -66,7 +69,24 @@ pub struct TerminalManager {
 
 impl TerminalManager {
     pub fn register(&self, info: TerminalInfo, tx: mpsc::UnboundedSender<TermInput>) {
-        self.inner.lock().unwrap().insert(info.id.clone(), Entry { tx, info });
+        self.inner.lock().unwrap().insert(info.id.clone(), Entry { tx, info, ssh: None });
+    }
+
+    pub fn register_ssh(
+        &self,
+        info: TerminalInfo,
+        tx: mpsc::UnboundedSender<TermInput>,
+        ssh: Arc<crate::ssh::SshHandle>,
+    ) {
+        self.inner.lock().unwrap().insert(info.id.clone(), Entry { tx, info, ssh: Some(ssh) });
+    }
+
+    /// The live SSH connection of a terminal and its session id.
+    pub fn ssh_connection(&self, id: &str) -> AppResult<(Arc<crate::ssh::SshHandle>, Option<String>, String)> {
+        let map = self.inner.lock().unwrap();
+        let e = map.get(id).ok_or_else(|| AppError::NotFound("this terminal is not connected".into()))?;
+        let h = e.ssh.clone().ok_or_else(|| AppError::Validation("this terminal is not an SSH connection".into()))?;
+        Ok((h, e.info.session_id.clone(), e.info.title.clone()))
     }
 
     pub fn unregister(&self, id: &str) {

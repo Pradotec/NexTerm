@@ -368,7 +368,7 @@ pub fn expand_home(path: &str) -> String {
 /// Opens an interactive shell on an authenticated connection and pumps data
 /// between the channel and the frontend until either side closes.
 pub async fn start_shell(
-    handle: SshHandle,
+    handle: std::sync::Arc<SshHandle>,
     jump: Option<SshHandle>,
     opts: ShellOptions,
     sink: OutputSink,

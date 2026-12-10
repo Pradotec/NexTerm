@@ -10,6 +10,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - **SSH advanced (Phase 4):** SSH key manager (generate/import/export), local/remote/dynamic tunnels, multi-server execution with safeguards, macros with shortcut previews.
 - **Remote desktop (Phase 5):** embedded VNC viewer (Rust RFB client), RDP via FreeRDP/mstsc in a separate window, Telnet and Serial terminals.
 - **Network & monitoring (Phase 6):** network toolbox (ping, traceroute, DNS, WHOIS, port check, UDP, HTTP, TLS, bandwidth, local info, consented public IP), SSH-based server monitoring with charts, new dashboard widgets with customizable visibility.
+- **SSH file explorer beside the terminal:** SFTP panel next to connected SSH terminals, over the same SSH connection (no second login), left or right, resizable, hideable (Ctrl+Shift+O).
+- **Drag & drop from the operating system:** files and folders dropped from Explorer/Finder onto a remote file list are uploaded (staged in a private temporary folder, removed afterwards).
 - **Production readiness (Phase 7):** database backup & restore (manual and daily automatic), local crash reports, error isolation per view, "Check for updates".
 
 ## [0.1.0] — 2026-12-10

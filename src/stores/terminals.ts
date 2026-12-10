@@ -15,6 +15,26 @@ export interface PaneRuntime {
   prompt?: PanePrompt;
 }
 
+export type SftpSide = "left" | "right";
+
+const SFTP_PANEL_KEY = "nexterm.sftpPanel";
+function loadSftpPanel(): { open: boolean; side: SftpSide } {
+  try {
+    const v = JSON.parse(localStorage.getItem(SFTP_PANEL_KEY) ?? "null");
+    if (v && typeof v.open === "boolean" && (v.side === "left" || v.side === "right")) return v;
+  } catch {
+    /* ignore */
+  }
+  return { open: true, side: "left" };
+}
+function saveSftpPanel(v: { open: boolean; side: SftpSide }) {
+  try {
+    localStorage.setItem(SFTP_PANEL_KEY, JSON.stringify(v));
+  } catch {
+    /* ignore */
+  }
+}
+
 interface TerminalsState {
   panes: Record<string, PaneRuntime>;
   /** Panes receiving synchronized input (Ctrl+Shift+S). */
@@ -22,6 +42,9 @@ interface TerminalsState {
   setPane: (paneId: string, patch: Partial<PaneRuntime>) => void;
   removePane: (paneId: string) => void;
   toggleSyncInput: () => void;
+  /** File explorer shown beside connected SSH terminals. */
+  sftpPanel: { open: boolean; side: SftpSide };
+  setSftpPanel: (patch: Partial<{ open: boolean; side: SftpSide }>) => void;
 }
 
 export const useTerminals = create<TerminalsState>((set) => ({
@@ -36,6 +59,13 @@ export const useTerminals = create<TerminalsState>((set) => ({
       return { panes };
     }),
   toggleSyncInput: () => set((s) => ({ syncInput: !s.syncInput })),
+  sftpPanel: loadSftpPanel(),
+  setSftpPanel: (patch) =>
+    set((s) => {
+      const sftpPanel = { ...s.sftpPanel, ...patch };
+      saveSftpPanel(sftpPanel);
+      return { sftpPanel };
+    }),
 }));
 
 /** Aggregated status for a set of panes (tab indicator). */

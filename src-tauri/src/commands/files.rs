@@ -98,13 +98,25 @@ pub async fn sftp_open(
     Ok(info)
 }
 
+/// Opens an SFTP browser on the connection of an open SSH terminal: no new
+/// login, and closing it leaves the terminal running.
+#[tauri::command]
+pub async fn sftp_attach_terminal(state: State<'_, AppState>, terminal_id: String) -> AppResult<SftpInfo> {
+    let (handle, session_id, title) = state.terminals.ssh_connection(&terminal_id)?;
+    let conn = SftpConn::open_shared(new_id(), session_id.unwrap_or_default(), title, handle).await?;
+    Ok(state.sftp.insert(conn).info())
+}
+
 #[tauri::command]
 pub async fn sftp_close(state: State<'_, AppState>, id: String) -> AppResult<()> {
     state.transfers.cancel_for(&id);
     if let Some(conn) = state.sftp.remove(&id) {
+        let owned = conn.owns_connection();
         conn.close().await;
-        if let Ok(s) = state.db.get_session(&conn.session_id).await {
-            let _ = state.db.record_connection_event(&s, "disconnected", None).await;
+        if owned {
+            if let Ok(s) = state.db.get_session(&conn.session_id).await {
+                let _ = state.db.record_connection_event(&s, "disconnected", None).await;
+            }
         }
     }
     Ok(())
@@ -407,4 +419,125 @@ pub async fn list_transfer_history(
 #[tauri::command]
 pub async fn clear_transfer_history(state: State<'_, AppState>) -> AppResult<u64> {
     state.db.clear_transfer_history().await
+}
+
+// ------------------------------------------------- files dropped from the OS ---
+//
+// Files dragged from Explorer / Finder into the webview arrive as browser
+// `File` objects without a path. The UI streams their bytes here into a
+// private staging folder, then starts a normal upload from it (progress,
+// conflicts, pause/resume). The staging folder is removed afterwards and at
+// every start.
+
+fn stage_dir(state: &AppState, stage: &str) -> AppResult<std::path::PathBuf> {
+    if stage.len() != 36 || !stage.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
+        return Err(AppError::Validation("invalid drop id".into()));
+    }
+    Ok(state.paths.drop_dir.join(stage))
+}
+
+fn stage_rel(rel: &str) -> AppResult<String> {
+    if rel.is_empty() || rel.len() > 4096 || rel.chars().any(|c| c.is_control()) {
+        return Err(AppError::Validation("invalid dropped file name".into()));
+    }
+    for part in rel.split(['/', '\\']) {
+        if part.is_empty() || part == "." || part == ".." || part.contains(':') {
+            return Err(AppError::Validation(format!("unsafe dropped path '{rel}'")));
+        }
+    }
+    Ok(rel.replace('\\', "/"))
+}
+
+#[tauri::command]
+pub fn drop_stage_begin(state: State<'_, AppState>) -> AppResult<String> {
+    let id = new_id();
+    std::fs::create_dir_all(stage_dir(&state, &id)?)?;
+    Ok(id)
+}
+
+/// Appends a chunk to a staged file. Raw body; headers: `x-stage`,
+/// `x-path` (URI-encoded relative path), `x-first` ("1" truncates).
+#[tauri::command]
+pub fn drop_stage_write(state: State<'_, AppState>, request: tauri::ipc::Request<'_>) -> AppResult<()> {
+    use std::io::Write;
+    let header = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+    let dir = stage_dir(&state, &header("x-stage"))?;
+    if !dir.is_dir() {
+        return Err(AppError::NotFound("drop staging folder".into()));
+    }
+    let rel = percent_decode(&header("x-path"))?;
+    let path = crate::security::validation::safe_join(&dir, &stage_rel(&rel)?)?;
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err(AppError::Validation("expected raw bytes".into()));
+    };
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut f = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .append(header("x-first") != "1")
+        .truncate(header("x-first") == "1")
+        .open(&path)?;
+    f.write_all(bytes)?;
+    Ok(())
+}
+
+/// Creates an (empty) folder inside the staging area.
+#[tauri::command]
+pub fn drop_stage_mkdir(state: State<'_, AppState>, stage: String, rel: String) -> AppResult<()> {
+    let dir = stage_dir(&state, &stage)?;
+    std::fs::create_dir_all(crate::security::validation::safe_join(&dir, &stage_rel(&rel)?)?)?;
+    Ok(())
+}
+
+/// Top-level staged entries, as local paths for `transfer_start`.
+#[tauri::command]
+pub fn drop_stage_entries(state: State<'_, AppState>, stage: String) -> AppResult<Vec<String>> {
+    let dir = stage_dir(&state, &stage)?;
+    let mut out: Vec<String> =
+        std::fs::read_dir(&dir)?.flatten().map(|e| e.path().to_string_lossy().into_owned()).collect();
+    out.sort();
+    Ok(out)
+}
+
+#[tauri::command]
+pub fn drop_stage_remove(state: State<'_, AppState>, stage: String) -> AppResult<()> {
+    let dir = stage_dir(&state, &stage)?;
+    let _ = std::fs::remove_dir_all(dir);
+    Ok(())
+}
+
+fn percent_decode(s: &str) -> AppResult<String> {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hex = std::str::from_utf8(&bytes[i + 1..i + 3])
+                .map_err(|_| AppError::Validation("bad path encoding".into()))?;
+            out.push(u8::from_str_radix(hex, 16).map_err(|_| AppError::Validation("bad path encoding".into()))?);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).map_err(|_| AppError::Validation("bad path encoding".into()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dropped_paths_are_confined() {
+        assert_eq!(stage_rel("dir/a.txt").unwrap(), "dir/a.txt");
+        assert_eq!(stage_rel("dir\\a.txt").unwrap(), "dir/a.txt");
+        for bad in ["", "../x", "a/../../x", "/etc/passwd", "C:\\x", "a//b", "a\nb"] {
+            assert!(stage_rel(bad).is_err(), "{bad:?}");
+        }
+        assert_eq!(percent_decode("caf%C3%A9%20menu.txt").unwrap(), "café menu.txt");
+        assert!(percent_decode("%zz").is_err());
+    }
 }

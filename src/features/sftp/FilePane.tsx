@@ -36,6 +36,7 @@ import { confirmDialog, promptText } from "@/components/ui/prompt";
 import { writeClipboard as copyText } from "@/lib/clipboard";
 import { errorMessage } from "@/lib/errors";
 import type { FileEntry } from "@/types";
+import { collectDropped, hasOsFiles, type DroppedItem } from "./osDrop";
 import { formatBytes, isDirLike, modeString, sortEntries, type FsAdapter, type SortKey } from "./fs";
 
 export const DRAG_MIME = "application/x-nexterm-files";
@@ -67,6 +68,8 @@ export function FilePane({
   transferLabel,
   onTransfer,
   onDropFromOther,
+  onDropOsFiles,
+  compact = false,
   onOpenFile,
   onProperties,
   onPermissions,
@@ -82,6 +85,10 @@ export function FilePane({
   transferLabel?: string;
   onTransfer?: (entries: FileEntry[]) => void;
   onDropFromOther?: (payload: DragPayload, destDir: string) => void;
+  /** Files or folders dragged in from the operating system (Explorer, Finder…). */
+  onDropOsFiles?: (items: DroppedItem[], destDir: string) => void;
+  /** Narrow layout: hides the modified and permissions columns. */
+  compact?: boolean;
   onOpenFile?: (entry: FileEntry) => void;
   onProperties?: (entry: FileEntry) => void;
   onPermissions?: (entry: FileEntry) => void;
@@ -104,6 +111,7 @@ export function FilePane({
   const [editingPath, setEditingPath] = useState(false);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const cols = compact ? "grid-cols-[minmax(0,1fr)_72px]" : "grid-cols-[minmax(0,1fr)_80px_136px_92px]";
   const loadSeq = useRef(0);
 
   const load = useCallback(
@@ -307,7 +315,14 @@ export function FilePane({
     e.stopPropagation();
     setDropTarget(null);
     const raw = e.dataTransfer.getData(DRAG_MIME);
-    if (!raw) return;
+    if (!raw) {
+      // Must be read synchronously: the browser empties the DataTransfer after the event.
+      if (onDropOsFiles && hasOsFiles(e.dataTransfer)) {
+        const items = collectDropped(e.dataTransfer);
+        if (items.length) onDropOsFiles(items, destDir);
+      }
+      return;
+    }
     const payload = JSON.parse(raw) as DragPayload;
     if (payload.side === fs.kind && payload.sftpId === fs.sftpId) {
       // Same filesystem: move into the folder (never onto itself).
@@ -324,7 +339,7 @@ export function FilePane({
     }
   };
   const allowDrop = (e: React.DragEvent, target: string) => {
-    if (!e.dataTransfer.types.includes(DRAG_MIME)) return;
+    if (!e.dataTransfer.types.includes(DRAG_MIME) && !(onDropOsFiles && hasOsFiles(e.dataTransfer))) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "copy";
     if (dropTarget !== target) setDropTarget(target);
@@ -377,9 +392,11 @@ export function FilePane({
     >
       {/* Toolbar */}
       <div className="flex h-9 shrink-0 items-center gap-0.5 border-b border-border bg-sidebar px-1.5">
-        <span className="mr-1.5 rounded bg-panel px-1.5 py-0.5 text-[0.72rem] font-semibold tracking-wide text-fg-2 uppercase">
-          {label}
-        </span>
+        {!compact && (
+          <span className="mr-1.5 rounded bg-panel px-1.5 py-0.5 text-[0.72rem] font-semibold tracking-wide text-fg-2 uppercase">
+            {label}
+          </span>
+        )}
         <Tooltip content="Back">
           <Button variant="ghost" size="icon-sm" disabled={!back.length} onClick={goBack} aria-label="Back">
             <ArrowLeft />
@@ -506,11 +523,11 @@ export function FilePane({
       </div>
 
       {/* Header */}
-      <div className="grid h-6 shrink-0 grid-cols-[minmax(0,1fr)_80px_136px_92px] items-center gap-2 border-b border-border px-2 text-[0.76rem] text-muted">
+      <div className={cn("grid h-6 shrink-0 items-center gap-2 border-b border-border px-2 text-[0.76rem] text-muted", cols)}>
         {header("name", "Name", "")}
         {header("size", "Size", "justify-end")}
-        {header("modified", "Modified", "")}
-        {header("permissions", "Permissions", "")}
+        {!compact && header("modified", "Modified", "")}
+        {!compact && header("permissions", "Permissions", "")}
       </div>
 
       {/* Rows */}
@@ -566,7 +583,8 @@ export function FilePane({
                       }
                     }}
                     className={cn(
-                      "absolute inset-x-0 grid cursor-default grid-cols-[minmax(0,1fr)_80px_136px_92px] items-center gap-2 px-2 text-[0.86rem]",
+                      "absolute inset-x-0 grid cursor-default items-center gap-2 px-2 text-[0.86rem]",
+                      cols,
                       isSel ? "bg-selected text-fg" : "hover:bg-hover",
                       entry.hidden && "opacity-60",
                       dropTarget === entry.path && "ring-1 ring-accent ring-inset",
@@ -586,10 +604,14 @@ export function FilePane({
                     <span className="text-right text-[0.8rem] text-fg-2 tabular-nums">
                       {dir ? "" : formatBytes(entry.size)}
                     </span>
-                    <span className="truncate text-[0.8rem] text-fg-2 tabular-nums">
-                      {entry.modified ? new Date(entry.modified * 1000).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" }) : "—"}
-                    </span>
-                    <span className="font-mono text-[0.76rem] text-muted">{modeString(entry.permissions, entry.kind)}</span>
+                    {!compact && (
+                      <>
+                        <span className="truncate text-[0.8rem] text-fg-2 tabular-nums">
+                          {entry.modified ? new Date(entry.modified * 1000).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" }) : "—"}
+                        </span>
+                        <span className="font-mono text-[0.76rem] text-muted">{modeString(entry.permissions, entry.kind)}</span>
+                      </>
+                    )}
                   </div>
                 );
               })}

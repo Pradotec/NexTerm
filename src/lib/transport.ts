@@ -26,6 +26,18 @@ export async function invoke<T>(cmd: string, args?: Record<string, unknown>): Pr
   return mockInvoke<T>(cmd, args);
 }
 
+/**
+ * Invokes a command with a raw binary body (no JSON encoding), for bulk data
+ * such as files dropped from the operating system. Metadata goes in headers.
+ */
+export async function invokeRaw<T>(cmd: string, body: Uint8Array, headers: Record<string, string>): Promise<T> {
+  if (isTauri()) {
+    const core = await import("@tauri-apps/api/core");
+    return core.invoke<T>(cmd, body, { headers });
+  }
+  return invoke<T>(cmd, { body, headers });
+}
+
 /** Creates a channel for streaming events from Rust (e.g. terminal output). */
 export async function createChannel<T>(onmessage: (msg: T) => void): Promise<TauriChannel<T> | EventChannel<T>> {
   if (isTauri()) {

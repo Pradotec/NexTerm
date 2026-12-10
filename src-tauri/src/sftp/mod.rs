@@ -51,8 +51,11 @@ pub struct SftpConn {
     pub title: String,
     pub sftp: SftpSession,
     pub home: String,
-    handle: SshHandle,
+    handle: Arc<SshHandle>,
     jump: Option<SshHandle>,
+    /// False when the connection belongs to a terminal: closing the browser
+    /// then closes only the SFTP channel, not the terminal's connection.
+    owns_connection: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -72,6 +75,22 @@ impl SftpConn {
         handle: SshHandle,
         jump: Option<SshHandle>,
     ) -> AppResult<Self> {
+        Self::open_on(id, session_id, title, Arc::new(handle), jump, true).await
+    }
+
+    /// Opens an SFTP channel on a terminal's existing SSH connection.
+    pub async fn open_shared(id: String, session_id: String, title: String, handle: Arc<SshHandle>) -> AppResult<Self> {
+        Self::open_on(id, session_id, title, handle, None, false).await
+    }
+
+    async fn open_on(
+        id: String,
+        session_id: String,
+        title: String,
+        handle: Arc<SshHandle>,
+        jump: Option<SshHandle>,
+        owns_connection: bool,
+    ) -> AppResult<Self> {
         let channel = handle.channel_open_session().await.map_err(|e| AppError::Ssh(e.to_string()))?;
         channel
             .request_subsystem(true, "sftp")
@@ -80,7 +99,11 @@ impl SftpConn {
         let cfg = russh_sftp::client::Config { request_timeout_secs: 30, ..Default::default() };
         let sftp = SftpSession::new_with_config(channel.into_stream(), cfg).await?;
         let home = sftp.canonicalize(".").await.unwrap_or_else(|_| "/".into());
-        Ok(Self { id, session_id, title, sftp, home, handle, jump })
+        Ok(Self { id, session_id, title, sftp, home, handle, jump, owns_connection })
+    }
+
+    pub fn owns_connection(&self) -> bool {
+        self.owns_connection
     }
 
     pub fn info(&self) -> SftpInfo {
@@ -94,6 +117,9 @@ impl SftpConn {
 
     pub async fn close(&self) {
         let _ = self.sftp.close().await;
+        if !self.owns_connection {
+            return;
+        }
         let _ = self.handle.disconnect(russh::Disconnect::ByApplication, "", "en").await;
         if let Some(j) = &self.jump {
             let _ = j.disconnect(russh::Disconnect::ByApplication, "", "en").await;

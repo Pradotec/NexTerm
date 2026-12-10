@@ -69,6 +69,11 @@ export function useGlobalShortcuts() {
           if (active?.kind === "terminal" && active.activePaneId)
             ws.splitPane(active.id, active.activePaneId, id === "splitRight" ? "horizontal" : "vertical");
           break;
+        case "sftpPanel": {
+          const t = useTerminals.getState();
+          t.setSftpPanel({ open: !t.sftpPanel.open });
+          break;
+        }
         case "settings":
           ws.openView("settings");
           break;

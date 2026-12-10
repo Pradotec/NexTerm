@@ -36,6 +36,7 @@ what is tested against real servers and what is not yet.
 | ![Dashboard](docs/screenshots/01-dashboard.png) | ![Split terminals](docs/screenshots/02-terminal-split.png) |
 | ![SFTP explorer](docs/screenshots/03-sftp.png) | ![Server monitoring](docs/screenshots/07-monitoring.png) |
 | ![Network tools](docs/screenshots/08-network-tls.png) | ![Light theme](docs/screenshots/17-dashboard-light.png) |
+| ![SSH terminal with file explorer](docs/screenshots/18-ssh-files-left.png) | ![File explorer on the right](docs/screenshots/19-ssh-files-right.png) |
 
 More in [docs/screenshots](docs/screenshots). They are taken from the UI running on demo data.
 

@@ -1,7 +1,7 @@
 // Typed wrappers for every backend command. The frontend never calls
 // `invoke` with raw strings outside this file.
 
-import { createChannel, invoke } from "./transport";
+import { createChannel, invoke, invokeRaw } from "./transport";
 import { toAppError } from "./errors";
 import type {
   AppInfo,
@@ -59,6 +59,14 @@ import type {
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   try {
     return await invoke<T>(cmd, args);
+  } catch (e) {
+    throw toAppError(e);
+  }
+}
+
+async function callRaw<T>(cmd: string, body: Uint8Array, headers: Record<string, string>): Promise<T> {
+  try {
+    return await invokeRaw<T>(cmd, body, headers);
   } catch (e) {
     throw toAppError(e);
   }
@@ -163,6 +171,20 @@ export const api = {
   sftpOpen: (sessionId: string, secret: { password?: string; passphrase?: string } | null) =>
     call<SftpInfo>("sftp_open", { sessionId, secret }),
   sftpClose: (id: string) => call<void>("sftp_close", { id }),
+  /** Opens SFTP over the SSH connection of an open terminal (no new login). */
+  sftpAttachTerminal: (terminalId: string) => call<SftpInfo>("sftp_attach_terminal", { terminalId }),
+
+  // Staging area for files dropped from the operating system
+  dropStageBegin: () => call<string>("drop_stage_begin"),
+  dropStageWrite: (stage: string, rel: string, bytes: Uint8Array, first: boolean) =>
+    callRaw<void>("drop_stage_write", bytes, {
+      "x-stage": stage,
+      "x-path": encodeURIComponent(rel),
+      "x-first": first ? "1" : "0",
+    }),
+  dropStageMkdir: (stage: string, rel: string) => call<void>("drop_stage_mkdir", { stage, rel }),
+  dropStageEntries: (stage: string) => call<string[]>("drop_stage_entries", { stage }),
+  dropStageRemove: (stage: string) => call<void>("drop_stage_remove", { stage }),
   sftpList: (id: string, path: string) => call<DirListing>("sftp_list", { id, path }),
   sftpStat: (id: string, path: string) => call<FileEntry>("sftp_stat", { id, path }),
   sftpMkdir: (id: string, dir: string, name: string) => call<FileEntry>("sftp_mkdir", { id, dir, name }),

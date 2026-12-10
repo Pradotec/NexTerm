@@ -198,8 +198,11 @@ const handlers: Record<string, Handler> = {
   }),
   list_shells: () => [{ id: "preview", name: "Preview shell", program: "preview", args: [], isDefault: true }],
   open_local_terminal: ({ onEvent }) => mockTerminal(onEvent, "Preview shell"),
-  connect_ssh: () =>
-    fail("ssh", "SSH connections are only available in the NexTerm desktop application"),
+  connect_ssh: ({ onEvent }) => {
+    if (!demoMode) fail("ssh", "SSH connections are only available in the NexTerm desktop application");
+    const info = mockTerminal(onEvent as { onmessage: (e: TerminalEvent) => void }, "web-01", true);
+    return { ...info, kind: "ssh" };
+  },
   test_ssh_connection: () => fail("ssh", "SSH connections are only available in the NexTerm desktop application"),
   terminal_write: ({ id, data }) => {
     const t = terminals.get(id);
@@ -224,7 +227,7 @@ const handlers: Record<string, Handler> = {
 
 const terminals = new Map<string, (e: TerminalEvent) => void>();
 
-function mockTerminal(channel: { onmessage: (e: TerminalEvent) => void }, title: string) {
+function mockTerminal(channel: { onmessage: (e: TerminalEvent) => void }, title: string, ssh = false) {
   const id = uid();
   const send = (e: TerminalEvent) => channel.onmessage(e);
   terminals.set(id, send);
@@ -232,7 +235,9 @@ function mockTerminal(channel: { onmessage: (e: TerminalEvent) => void }, title:
     send({ type: "status", status: "connected", message: null });
     send({
       type: "data",
-      data: "\x1b[38;2;91;156;245mNexTerm preview terminal\x1b[0m — the real PTY runs in the desktop app.\r\n(preview) $ ",
+      data: ssh
+        ? "Welcome to Ubuntu 24.04.1 LTS (GNU/Linux 6.8.0-49-generic x86_64)\r\n\r\nLast login: Thu Dec 10 09:12:44 2026 from 10.0.0.12\r\n\x1b[32mdeploy@web-01\x1b[0m:\x1b[34m~\x1b[0m$ "
+        : "\x1b[38;2;91;156;245mNexTerm preview terminal\x1b[0m — the real PTY runs in the desktop app.\r\n(preview) $ ",
     });
   }, 0);
   return { id, kind: "local", sessionId: null, title };

@@ -11,11 +11,13 @@ import { useWorkspace, type Tab } from "@/stores/workspace";
 import { onTransferFinished, useTransfers } from "@/stores/transfers";
 import { runWithSshPrompts } from "@/features/connect/auth";
 import { usePlaces } from "./usePlaces";
-import type { ConflictPolicy, FileEntry, Place, SftpInfo, TransferDirection } from "@/types";
+import type { FileEntry, Place, SftpInfo } from "@/types";
 import { FilePane, type DragPayload } from "./FilePane";
 import { localFs, remoteFs } from "./fs";
 import { TransferPanel } from "./TransferPanel";
-import { ConflictDialog, PermissionsDialog, PropertiesDialog } from "./dialogs";
+import { PermissionsDialog, PropertiesDialog } from "./dialogs";
+import { uploadDropped } from "./osDrop";
+import { useTransferStarter } from "./useTransferStarter";
 
 type Status = "connecting" | "connected" | "error" | "cancelled";
 
@@ -26,7 +28,6 @@ export function SftpView({ tab }: { tab: Tab }) {
   const [localHome, setLocalHome] = useState<string | null>(null);
   const [singlePane, setSinglePane] = useState(false);
   const [showTransfers, setShowTransfers] = useState(true);
-  const [conflict, setConflict] = useState<{ names: string[]; resolve: (p: ConflictPolicy | null) => void } | null>(null);
   const [permEntry, setPermEntry] = useState<{ entry: FileEntry; remote: boolean } | null>(null);
   const [propsEntry, setPropsEntry] = useState<FileEntry | null>(null);
   const [localRefresh, setLocalRefresh] = useState(0);
@@ -83,25 +84,8 @@ export function SftpView({ tab }: { tab: Tab }) {
 
   const rfs = useMemo(() => (info ? remoteFs(info.id) : null), [info]);
 
-  const askConflict = (names: string[]) =>
-    new Promise<ConflictPolicy | null>((resolve) => setConflict({ names, resolve }));
-
-  const startTransfer = async (direction: TransferDirection, sources: string[], destDir: string) => {
-    if (!info || sources.length === 0) return;
-    try {
-      const existing = await api.transferCheckConflicts(info.id, direction, sources, destDir);
-      let policy: ConflictPolicy = "skip";
-      if (existing.length > 0) {
-        const chosen = await askConflict(existing);
-        if (!chosen) return;
-        policy = chosen;
-      }
-      await api.transferStart({ sftpId: info.id, direction, sources, destDir, conflict: policy });
-      setShowTransfers(true);
-    } catch (e) {
-      toast.error("Transfer could not start", { description: errorMessage(e) });
-    }
-  };
+  const showTransferPanel = useCallback(() => setShowTransfers(true), []);
+  const { start: startTransfer, dialog: conflictDialog } = useTransferStarter(info?.id ?? null, showTransferPanel);
 
   const onDrop = (side: "local" | "remote") => (payload: DragPayload, destDir: string) => {
     if (side === "remote" && payload.side === "local") startTransfer("upload", payload.paths, destDir);
@@ -180,6 +164,7 @@ export function SftpView({ tab }: { tab: Tab }) {
           transferLabel={singlePane ? undefined : "Download"}
           onTransfer={(list) => startTransfer("download", list.map((e) => e.path), localPath.current)}
           onDropFromOther={onDrop("remote")}
+          onDropOsFiles={(items, destDir) => uploadDropped(items, destDir, (paths, d) => startTransfer("upload", paths, d))}
           onOpenFile={openEditor(info.id)}
           onPermissions={(entry) => setPermEntry({ entry, remote: true })}
           onProperties={setPropsEntry}
@@ -248,13 +233,7 @@ export function SftpView({ tab }: { tab: Tab }) {
           panes
         )}
       </div>
-      <ConflictDialog
-        names={conflict?.names ?? null}
-        onChoose={(p) => {
-          conflict?.resolve(p);
-          setConflict(null);
-        }}
-      />
+      {conflictDialog}
       <PermissionsDialog
         entry={permEntry?.entry ?? null}
         remote={!!permEntry?.remote}

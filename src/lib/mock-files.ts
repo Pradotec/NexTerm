@@ -154,6 +154,24 @@ function create(root: Node, dirPath: string, name: string, node: Node) {
   return entry(name, join(dirPath, name), node);
 }
 
+function mkdirp(root: Node, path: string): Node {
+  let cur = root;
+  for (const seg of split(path)) {
+    if (!cur.children!.has(seg)) cur.children!.set(seg, dir({}));
+    cur = cur.children!.get(seg)!;
+    if (!cur.dir) fail("io", "not a directory");
+  }
+  return cur;
+}
+
+const DROP_ROOT = "/tmp/nexterm-drop";
+const stagePath = (stage: unknown) => `${DROP_ROOT}/${String(stage)}`;
+function stageRel(rel: string) {
+  const parts = rel.replace(/\\/g, "/").split("/");
+  if (!rel || parts.some((p) => !p || p === "." || p === "..")) fail("validation", "invalid dropped path");
+  return parts;
+}
+
 function remove(root: Node, path: string) {
   const parent = lookup(root, parentOf(path) ?? "/");
   parent?.children?.delete(split(path).pop() ?? "");
@@ -243,6 +261,32 @@ export const fileHandlers: Record<string, Handler> = {
 
   sftp_open: ({ sessionId }) => ({ id: `sftp-${sessionId}`, sessionId, title: "web-01", home: "/home/deploy" }),
   sftp_close: () => undefined,
+  sftp_attach_terminal: ({ terminalId }) => ({
+    id: `sftp-term-${terminalId}`,
+    sessionId: "",
+    title: "web-01",
+    home: "/home/deploy",
+  }),
+  drop_stage_begin: () => {
+    const id = `stage-${++seq}`;
+    mkdirp(local, stagePath(id));
+    return id;
+  },
+  drop_stage_write: ({ body, headers }) => {
+    const h = headers as Record<string, string>;
+    const parts = stageRel(decodeURIComponent(h["x-path"]));
+    const parent = mkdirp(local, `${stagePath(h["x-stage"])}/${parts.slice(0, -1).join("/")}`);
+    const name = parts[parts.length - 1];
+    const text = new TextDecoder().decode(body as Uint8Array);
+    const prev = h["x-first"] === "1" ? "" : (parent.children!.get(name)?.content ?? "");
+    parent.children!.set(name, file(prev + text));
+  },
+  drop_stage_mkdir: ({ stage, rel }) => {
+    mkdirp(local, `${stagePath(stage)}/${stageRel(rel as string).join("/")}`);
+  },
+  drop_stage_entries: ({ stage }) =>
+    [...(lookup(local, stagePath(stage))?.children?.keys() ?? [])].map((n) => `${stagePath(stage)}/${n}`),
+  drop_stage_remove: ({ stage }) => remove(local, stagePath(stage)),
   sftp_list: ({ path }) => list(remote, path),
   sftp_stat: ({ path }) => entry(split(path).pop() ?? "/", path, lookup(remote, path) ?? fail("not_found", path)),
   sftp_mkdir: ({ dir: d, name }) => create(remote, d, name, dir({})),

@@ -16,6 +16,8 @@ pub struct AppPaths {
     pub log_dir: PathBuf,
     /// Managed temporary workspace for files opened in the editor.
     pub edit_dir: PathBuf,
+    /// Staging area for files dropped from the OS file manager.
+    pub drop_dir: PathBuf,
 }
 
 pub struct AppState {

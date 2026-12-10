@@ -32,6 +32,14 @@
 * Drag files between panes or use Upload/Download. When a file exists you choose Replace, Skip, Rename or
   Cancel — nothing is overwritten silently. Transfers can be paused, resumed, cancelled and retried.
 * Double-click a text file to edit it. Saving uploads it; if the remote file changed meanwhile, NexTerm asks.
+* **Beside an SSH terminal:** when an SSH terminal is connected, a file explorer for that server opens next to
+  it. It reuses the terminal's connection (no second login) and closing it leaves the shell running. Move it
+  left or right with the ⇄ button, hide it with ✕ or **Ctrl+Shift+O**, and reopen it from the thin **Files**
+  bar. Its width is remembered.
+* **Drag from your computer:** drop files or whole folders from Explorer (or Finder, or your file manager) onto
+  the remote file list, or onto a folder in it, to upload them there. The same conflict choices apply. Dropped
+  files are first copied to a private temporary folder of NexTerm, which is deleted when the upload finishes
+  (and at every start). Dragging files *out* of NexTerm to your desktop is not supported yet: use Download.
 
 ## SSH keys, tunnels, multi-exec, macros
 * **SSH Keys**: generate or import keys, copy the public key, and pick a key in a session's settings.
