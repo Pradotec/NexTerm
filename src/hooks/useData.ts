@@ -16,6 +16,9 @@ export const qk = {
   shells: ["shells"] as const,
   appInfo: ["app-info"] as const,
   vault: ["vault-info"] as const,
+  sshKeys: ["ssh-keys"] as const,
+  tunnels: ["tunnels"] as const,
+  macros: ["macros"] as const,
 };
 
 export const useSessions = () => useQuery({ queryKey: qk.sessions, queryFn: api.listSessions });
@@ -24,6 +27,9 @@ export const useTags = () => useQuery({ queryKey: qk.tags, queryFn: api.listTags
 export const useCredentials = () => useQuery({ queryKey: qk.credentials, queryFn: api.listCredentials });
 export const useShells = () => useQuery({ queryKey: qk.shells, queryFn: api.listShells, staleTime: 60_000 });
 export const useAppInfo = () => useQuery({ queryKey: qk.appInfo, queryFn: api.appInfo, staleTime: Infinity });
+export const useSshKeys = () => useQuery({ queryKey: qk.sshKeys, queryFn: api.listSshKeys });
+export const useTunnels = () => useQuery({ queryKey: qk.tunnels, queryFn: api.listTunnels });
+export const useMacros = () => useQuery({ queryKey: qk.macros, queryFn: api.listMacros });
 export const useVaultInfo = () => useQuery({ queryKey: qk.vault, queryFn: api.vaultInfo, staleTime: Infinity });
 
 /** Invalidates everything derived from sessions/folders. */

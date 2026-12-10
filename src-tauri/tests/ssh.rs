@@ -347,3 +347,111 @@ async fn sftp_end_to_end() {
     assert!(!remote.path().join("payload").exists());
     conn.close().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tunnels_end_to_end() {
+    use nexterm_lib::models::{Tunnel, TunnelKind};
+    use nexterm_lib::ssh::ForwardMap;
+    use nexterm_lib::tunnels::{TunnelManager, TunnelState};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let Some(server) = start_sshd() else {
+        eprintln!("sshd not available — skipping tunnel integration test");
+        return;
+    };
+    let db = Db::open_memory().await.unwrap();
+    trust_first(&db, &server).await;
+
+    // A local echo service stands in for "MySQL on the server".
+    let echo = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let echo_port = echo.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        loop {
+            let (mut s, _) = echo.accept().await.unwrap();
+            tokio::spawn(async move {
+                let mut buf = [0u8; 1024];
+                while let Ok(n) = s.read(&mut buf).await {
+                    if n == 0 || s.write_all(&buf[..n]).await.is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+    });
+    let free_port = || std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let tunnel = |id: &str, kind, bind_port, target_port: Option<u16>| Tunnel {
+        id: id.into(),
+        name: id.into(),
+        session_id: "s".into(),
+        kind,
+        bind_address: "127.0.0.1".into(),
+        bind_port,
+        target_host: target_port.map(|_| "127.0.0.1".into()),
+        target_port,
+        auto_start: false,
+        created_at: String::new(),
+        updated_at: String::new(),
+    };
+    async fn roundtrip(port: u16, msg: &[u8]) -> Vec<u8> {
+        let mut c = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        c.write_all(msg).await.unwrap();
+        let mut buf = vec![0u8; msg.len()];
+        c.read_exact(&mut buf).await.unwrap();
+        buf
+    }
+    let tm = TunnelManager::default();
+
+    // 1. Local forward.
+    let lport = free_port();
+    let t = tunnel("local", TunnelKind::Local, lport, Some(echo_port));
+    let listener = TunnelManager::bind_local(&t).await.unwrap();
+    // Port conflict is reported clearly.
+    let clash = TunnelManager::bind_local(&t).await;
+    assert!(matches!(clash, Err(AppError::Conflict(_))), "{:?}", clash.err());
+    let (h, _) = ssh::connect(&db, target(&server, "id_plain", None), None).await.unwrap();
+    tm.start(t, Some(listener), h, None, ForwardMap::default()).await.unwrap();
+    assert_eq!(roundtrip(lport, b"hello-local").await, b"hello-local");
+
+    // 2. Dynamic SOCKS5.
+    let sport = free_port();
+    let t = tunnel("socks", TunnelKind::Dynamic, sport, None);
+    let listener = TunnelManager::bind_local(&t).await.unwrap();
+    let (h, _) = ssh::connect(&db, target(&server, "id_plain", None), None).await.unwrap();
+    tm.start(t, Some(listener), h, None, ForwardMap::default()).await.unwrap();
+    let mut c = tokio::net::TcpStream::connect(("127.0.0.1", sport)).await.unwrap();
+    c.write_all(&[5, 1, 0]).await.unwrap();
+    let mut r = [0u8; 2];
+    c.read_exact(&mut r).await.unwrap();
+    assert_eq!(r, [5, 0]);
+    let mut req = vec![5, 1, 0, 3, 9];
+    req.extend_from_slice(b"127.0.0.1");
+    req.extend_from_slice(&echo_port.to_be_bytes());
+    c.write_all(&req).await.unwrap();
+    let mut rep = [0u8; 10];
+    c.read_exact(&mut rep).await.unwrap();
+    assert_eq!(rep[1], 0, "SOCKS CONNECT must succeed");
+    c.write_all(b"via-socks").await.unwrap();
+    let mut buf = [0u8; 9];
+    c.read_exact(&mut buf).await.unwrap();
+    assert_eq!(&buf, b"via-socks");
+
+    // 3. Remote forward: the server listens, connections reach our echo service.
+    let rport = free_port();
+    let t = tunnel("remote", TunnelKind::Remote, rport, Some(echo_port));
+    let forwards = ForwardMap::default();
+    let (h, _) =
+        ssh::connect_with_forwards(&db, target(&server, "id_plain", None), None, forwards.clone()).await.unwrap();
+    tm.start(t, None, h, None, forwards).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(roundtrip(rport, b"hello-remote").await, b"hello-remote");
+
+    let st = tm.statuses();
+    assert_eq!(st.iter().filter(|s| s.state == TunnelState::Running).count(), 3);
+    assert!(st.iter().find(|s| s.id == "local").unwrap().total_connections >= 1);
+
+    // Stopping releases the local port.
+    tm.stop("local");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(tokio::net::TcpListener::bind(("127.0.0.1", lport)).await.is_ok());
+    tm.stop_all();
+}

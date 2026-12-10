@@ -70,3 +70,15 @@ pub struct ActivityQuery {
     pub to: Option<String>,
     pub limit: Option<i64>,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommandRecord {
+    pub id: String,
+    pub session_id: Option<String>,
+    pub session_name: Option<String>,
+    pub command: String,
+    pub source: String,
+    pub exit_status: Option<i64>,
+    pub created_at: String,
+}

@@ -21,6 +21,11 @@ import { SessionEditor } from "@/features/sessions/SessionEditor";
 import { CommandPalette } from "@/features/palette/CommandPalette";
 import { SftpView } from "@/features/sftp/SftpView";
 import { EditorView } from "@/features/editor/EditorView";
+import { SshKeysView } from "@/features/ssh-keys/SshKeysView";
+import { TunnelsView } from "@/features/tunnels/TunnelsView";
+import { MultiExecView } from "@/features/multi-exec/MultiExecView";
+import { MacrosView } from "@/features/macros/MacrosView";
+import { MacroShortcutHost } from "@/features/macros/MacroShortcuts";
 import { PromptHost } from "@/components/ui/prompt";
 import { SshPromptHost } from "@/features/connect/auth";
 import { EmptyState } from "@/components/ui/misc";
@@ -45,6 +50,14 @@ function TabContent({ tab, visible }: { tab: Tab; visible: boolean }) {
       return <SftpView tab={tab} />;
     case "editor":
       return <EditorView tab={tab} visible={visible} />;
+    case "ssh-keys":
+      return <SshKeysView />;
+    case "tunnels":
+      return <TunnelsView />;
+    case "multi-exec":
+      return <MultiExecView />;
+    case "macros":
+      return <MacrosView />;
     default:
       return <PlannedView kind={tab.kind} />;
   }
@@ -136,6 +149,7 @@ export default function App() {
       <CommandPalette />
       <PromptHost />
       <SshPromptHost />
+      <MacroShortcutHost />
       <Toaster
         theme={settings["appearance.theme"] === "light" ? "light" : "dark"}
         position="bottom-right"

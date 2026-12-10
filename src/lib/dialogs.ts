@@ -43,3 +43,9 @@ export async function pickDirectory(title: string): Promise<string | null> {
   const r = await open({ directory: true, multiple: false, title });
   return typeof r === "string" ? r : null;
 }
+
+export async function pickSavePath(defaultName: string, title?: string): Promise<string | null> {
+  if (!isTauri()) return null;
+  const { save } = await import("@tauri-apps/plugin-dialog");
+  return save({ defaultPath: defaultName, title });
+}

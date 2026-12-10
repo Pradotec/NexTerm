@@ -6,7 +6,17 @@ import { toAppError } from "./errors";
 import type {
   AppInfo,
   BulkSessionUpdate,
+  ActivityEntry,
+  CommandRecord,
   ConflictPolicy,
+  ExecEvent,
+  Macro,
+  MacroInput,
+  MacroStep,
+  SshKey,
+  Tunnel,
+  TunnelInput,
+  TunnelStatus,
   ConnectionEvent,
   DirListing,
   EditorFile,
@@ -171,4 +181,66 @@ export const api = {
   transfersClearFinished: () => call<void>("transfers_clear_finished"),
   listTransferHistory: (limit = 500) => call<TransferRecord[]>("list_transfer_history", { limit }),
   clearTransferHistory: () => call<number>("clear_transfer_history"),
+
+  listTerminals: () => call<TerminalInfo[]>("list_terminals"),
+
+  // SSH keys
+  listSshKeys: () => call<SshKey[]>("list_ssh_keys"),
+  generateSshKey: (request: {
+    name: string;
+    kind: string;
+    bits?: number | null;
+    comment?: string | null;
+    passphrase?: string | null;
+    rememberPassphrase?: boolean;
+  }) => call<SshKey>("generate_ssh_key", { request }),
+  importSshKey: (name: string, path: string) => call<SshKey>("import_ssh_key", { name, path }),
+  updateSshKey: (id: string, name: string, passphraseCredentialId: string | null) =>
+    call<SshKey>("update_ssh_key", { id, name, passphraseCredentialId }),
+  deleteSshKey: (id: string, deleteFile: boolean) => call<void>("delete_ssh_key", { id, deleteFile }),
+  sshKeyUsage: (id: string) => call<[string, string][]>("ssh_key_usage", { id }),
+  exportPublicKey: (id: string, path: string) => call<void>("export_public_key", { id, path }),
+
+  // Tunnels
+  listTunnels: () => call<Tunnel[]>("list_tunnels"),
+  saveTunnel: (id: string | null, input: TunnelInput) => call<Tunnel>("save_tunnel", { id, input }),
+  deleteTunnel: (id: string) => call<void>("delete_tunnel", { id }),
+  async tunnelsSubscribe(onEvent: (s: TunnelStatus) => void) {
+    const onEventChannel = await createChannel<TunnelStatus>(onEvent);
+    return call<TunnelStatus[]>("tunnels_subscribe", { onEvent: onEventChannel });
+  },
+  startTunnel: (id: string, secret: { password?: string; passphrase?: string } | null) =>
+    call<void>("start_tunnel", { id, secret }),
+  stopTunnel: (id: string) => call<void>("stop_tunnel", { id }),
+
+  // Multi-execution & macros
+  checkDangerous: (commands: string[]) => call<string | null>("check_dangerous", { commands }),
+  async multiExecRun(
+    request: {
+      sessionIds: string[];
+      steps: MacroStep[];
+      timeoutSecs?: number;
+      stopOnError?: boolean;
+      confirmDangerous?: boolean;
+      source?: string;
+      label?: string;
+    },
+    onEvent: (e: ExecEvent) => void,
+  ) {
+    const onEventChannel = await createChannel<ExecEvent>(onEvent);
+    return call<string>("multi_exec_run", { request, onEvent: onEventChannel });
+  },
+  terminalsBroadcast: (terminalIds: string[], text: string, confirmDangerous: boolean, source?: string) =>
+    call<string[]>("terminals_broadcast", { terminalIds, text, confirmDangerous, source: source ?? null }),
+  listMacros: () => call<Macro[]>("list_macros"),
+  saveMacro: (id: string | null, input: MacroInput) => call<Macro>("save_macro", { id, input }),
+  deleteMacro: (id: string) => call<void>("delete_macro", { id }),
+  logMacroRun: (name: string, targets: number) => call<void>("log_macro_run", { name, targets }),
+
+  // History
+  listCommandHistory: (limit = 500) => call<CommandRecord[]>("list_command_history", { limit }),
+  clearCommandHistory: () => call<number>("clear_command_history"),
+  listActivity: (query: { category?: string; search?: string; from?: string; to?: string; limit?: number }) =>
+    call<ActivityEntry[]>("list_activity", { query }),
+  clearActivity: () => call<number>("clear_activity"),
 };

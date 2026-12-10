@@ -7,6 +7,7 @@ pub mod history;
 pub mod known_hosts;
 pub mod sessions;
 pub mod settings;
+pub mod tools;
 
 use std::path::Path;
 use std::str::FromStr;

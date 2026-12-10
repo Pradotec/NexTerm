@@ -4,6 +4,7 @@
 
 import { fileHandlers, resetMockFiles, seedPreviewTransfers } from "./mock-files";
 import { demoData } from "./mock-demo";
+import { resetMockTools, seedDemoTools, toolHandlers } from "./mock-tools";
 import type { Credential, Folder, Session, TerminalEvent } from "@/types";
 
 interface MockState {
@@ -24,6 +25,7 @@ export const mockState: MockState = { sessions: [], folders: [], settings: {}, c
 
 export function resetMockBackend() {
   resetMockFiles();
+  resetMockTools();
   mockState.sessions = [];
   mockState.folders = [];
   mockState.settings = {};
@@ -232,7 +234,7 @@ function mockTerminal(channel: { onmessage: (e: TerminalEvent) => void }, title:
   return { id, kind: "local", sessionId: null, title };
 }
 
-Object.assign(handlers, fileHandlers);
+Object.assign(handlers, fileHandlers, toolHandlers(() => mockState.sessions));
 
 let demoHistory: import("@/types").ConnectionEvent[] = [];
 if (typeof window !== "undefined" && /[?&]demo\b/.test(window.location.search)) {
@@ -240,6 +242,7 @@ if (typeof window !== "undefined" && /[?&]demo\b/.test(window.location.search)) 
   mockState.folders = d.folders;
   mockState.sessions = d.sessions;
   demoHistory = d.history;
+  seedDemoTools(d.sessions);
   (window as unknown as Record<string, unknown>).__nxSeedTransfers = seedPreviewTransfers;
 }
 

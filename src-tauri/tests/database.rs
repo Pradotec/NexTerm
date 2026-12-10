@@ -367,3 +367,55 @@ async fn history_filtering_stats_and_recent() {
     assert_eq!(db.prune_history(0).await.unwrap(), 0);
     assert_eq!(db.clear_connection_history().await.unwrap(), 3);
 }
+
+#[tokio::test]
+async fn tunnels_macros_and_activity() {
+    let db = Db::open_memory().await.unwrap();
+    let s = db.create_session(ssh_input("web", "10.0.0.1")).await.unwrap();
+    let input = |port| TunnelInput {
+        name: "mysql".into(),
+        session_id: s.id.clone(),
+        kind: TunnelKind::Local,
+        bind_address: "127.0.0.1".into(),
+        bind_port: port,
+        target_host: Some("127.0.0.1".into()),
+        target_port: Some(3306),
+        auto_start: true,
+    };
+    let t = db.save_tunnel(None, input(3307)).await.unwrap();
+    // Same local port twice is refused.
+    assert!(matches!(db.save_tunnel(None, input(3307)).await, Err(nexterm_lib::error::AppError::Conflict(_))));
+    // Editing the same tunnel keeps its port.
+    db.save_tunnel(Some(&t.id), input(3307)).await.unwrap();
+    assert_eq!(db.auto_start_tunnels(&s.id).await.unwrap().len(), 1);
+    // Deleting the session removes its tunnels.
+    let m = db
+        .save_macro(
+            None,
+            MacroInput {
+                name: "health".into(),
+                description: None,
+                shortcut: Some("Ctrl+Alt+H".into()),
+                protocols: vec!["ssh".into()],
+                steps: vec![
+                    MacroStep { kind: MacroStepKind::Command, value: "uptime".into() },
+                    MacroStep { kind: MacroStepKind::Delay, value: "250".into() },
+                    MacroStep { kind: MacroStepKind::Command, value: "df -h".into() },
+                ],
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(m.steps.len(), 3);
+    assert_eq!(m.steps[2].value, "df -h");
+    db.record_command(Some(&s.id), "uptime", "multi_exec", Some(0)).await.unwrap();
+    db.log_activity("tunnel", Some(&s.id), "Tunnel started", None, "ok").await.unwrap();
+    db.log_activity("network", Some("missing-session"), "Ping", None, "ok").await.unwrap();
+    assert_eq!(db.list_command_history(10).await.unwrap()[0].session_name.as_deref(), Some("web"));
+    let act = db.list_activity(ActivityQuery { category: Some("tunnel".into()), ..Default::default() }).await.unwrap();
+    assert_eq!(act.len(), 1);
+    db.delete_sessions(std::slice::from_ref(&s.id)).await.unwrap();
+    assert!(db.list_tunnels().await.unwrap().is_empty());
+    db.delete_macro(&m.id).await.unwrap();
+    assert!(db.list_macros().await.unwrap().is_empty());
+}

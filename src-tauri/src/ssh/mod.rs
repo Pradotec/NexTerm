@@ -8,5 +8,6 @@
 //!   are dropped as soon as the handshake completes.
 
 pub mod client;
+pub mod keys;
 
 pub use client::*;

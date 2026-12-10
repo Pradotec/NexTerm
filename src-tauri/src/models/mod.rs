@@ -4,11 +4,13 @@ mod credential;
 mod folder;
 mod history;
 mod session;
+mod tools;
 
 pub use credential::*;
 pub use folder::*;
 pub use history::*;
 pub use session::*;
+pub use tools::*;
 
 use serde::{Deserialize, Serialize};
 

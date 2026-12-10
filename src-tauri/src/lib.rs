@@ -14,6 +14,7 @@ pub mod ssh;
 pub mod state;
 pub mod terminal;
 pub mod transfer;
+pub mod tunnels;
 
 use std::sync::Arc;
 
@@ -93,6 +94,7 @@ pub fn run() {
                 vault,
                 terminals: terminal::TerminalManager::default(),
                 sftp: sftp::SftpManager::default(),
+                tunnels: tunnels::TunnelManager::default(),
                 paths: AppPaths { data_dir, database, log_dir, edit_dir },
             });
             Ok(())
@@ -102,6 +104,7 @@ pub fn run() {
                 if window.label() == "main" {
                     if let Some(state) = window.try_state::<AppState>() {
                         state.terminals.close_all();
+                        state.tunnels.stop_all();
                         for conn in state.sftp.drain() {
                             tauri::async_runtime::block_on(conn.close());
                         }
@@ -187,6 +190,30 @@ pub fn run() {
             commands::files::transfers_clear_finished,
             commands::files::list_transfer_history,
             commands::files::clear_transfer_history,
+            commands::tools::list_ssh_keys,
+            commands::tools::generate_ssh_key,
+            commands::tools::import_ssh_key,
+            commands::tools::update_ssh_key,
+            commands::tools::delete_ssh_key,
+            commands::tools::ssh_key_usage,
+            commands::tools::export_public_key,
+            commands::tools::list_tunnels,
+            commands::tools::save_tunnel,
+            commands::tools::delete_tunnel,
+            commands::tools::tunnels_subscribe,
+            commands::tools::start_tunnel,
+            commands::tools::stop_tunnel,
+            commands::tools::check_dangerous,
+            commands::tools::multi_exec_run,
+            commands::tools::terminals_broadcast,
+            commands::tools::list_macros,
+            commands::tools::save_macro,
+            commands::tools::delete_macro,
+            commands::tools::log_macro_run,
+            commands::tools::list_command_history,
+            commands::tools::clear_command_history,
+            commands::tools::list_activity,
+            commands::tools::clear_activity,
         ])
         .run(tauri::generate_context!())
         .expect("error while running NexTerm");

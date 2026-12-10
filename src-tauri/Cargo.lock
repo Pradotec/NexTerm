@@ -3282,6 +3282,8 @@ dependencies = [
  "chrono",
  "keyring",
  "portable-pty",
+ "rand 0.10.5",
+ "regex",
  "russh",
  "russh-sftp",
  "serde",

@@ -101,7 +101,7 @@ describe("session management UI", () => {
     expect(useWorkspace.getState().tabs.filter((t) => t.kind === "settings")).toHaveLength(1);
     expect(await screen.findByRole("tab", { name: /Settings/ })).toHaveAttribute("aria-selected", "true");
     await user.click(within(sidebar()).getByRole("button", { name: "History" }));
-    expect(await screen.findByText("Connection history")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "History" })).toBeInTheDocument();
   });
 });
 

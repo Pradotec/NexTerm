@@ -1,0 +1,291 @@
+import { useEffect, useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { ArrowDown, ArrowUp, Clock, Copy, Keyboard, ListOrdered, Plus, Save, SquareTerminal, Trash2, Workflow } from "lucide-react";
+import { toast } from "sonner";
+import { api } from "@/lib/ipc";
+import { toAppError } from "@/lib/errors";
+import { qk, useMacros } from "@/hooks/useData";
+import { Button } from "@/components/ui/button";
+import { Field, Input, Select } from "@/components/ui/input";
+import { EmptyState, Kbd } from "@/components/ui/misc";
+import { Card, PageHeader } from "@/components/ui/page";
+import { confirmDialog } from "@/components/ui/prompt";
+import { cn, shortcutLabel } from "@/lib/utils";
+import { SHORTCUTS } from "@/lib/shortcuts";
+import { ExecRunner } from "@/features/multi-exec/ExecRunner";
+import type { Macro, MacroInput, MacroStep } from "@/types";
+
+const PROTOCOLS = [
+  { value: "ssh", label: "SSH" },
+  { value: "local", label: "Local" },
+  { value: "telnet", label: "Telnet" },
+  { value: "serial", label: "Serial" },
+];
+
+const blank = (): MacroInput => ({ name: "", description: "", shortcut: null, protocols: ["ssh"], steps: [{ kind: "command", value: "" }] });
+
+/** Validates a macro the same way the backend does, for instant feedback. */
+export function validateMacro(m: MacroInput, others: Macro[], id: string | null): string | null {
+  if (!m.name.trim()) return "Name is required";
+  if (!m.steps.length) return "Add at least one step";
+  if (m.steps.length > 200) return "At most 200 steps";
+  for (const [i, s] of m.steps.entries()) {
+    if (s.kind === "command" && !s.value.trim()) return `Step ${i + 1} is empty`;
+    if (s.kind === "delay") {
+      const n = Number(s.value);
+      if (!Number.isInteger(n) || n < 0 || n > 600_000) return `Step ${i + 1}: delay must be 0–600000 ms`;
+    }
+  }
+  if (m.shortcut) {
+    if (!/^(Ctrl\+)?(Alt\+)?(Shift\+)?[A-Z0-9]$/.test(m.shortcut) || !/Ctrl|Alt/.test(m.shortcut)) return "Shortcut must use Ctrl or Alt plus a letter or digit";
+    if (Object.values(SHORTCUTS).some((s) => s.keys === m.shortcut)) return `${m.shortcut} is already used by NexTerm`;
+    const clash = others.find((o) => o.id !== id && o.shortcut === m.shortcut);
+    if (clash) return `${m.shortcut} is already assigned to "${clash.name}"`;
+  }
+  return null;
+}
+
+function ShortcutInput({ value, onChange }: { value: string | null; onChange: (v: string | null) => void }) {
+  const [recording, setRecording] = useState(false);
+  return (
+    <div className="flex gap-2">
+      <button
+        type="button"
+        className={cn("flex h-8 flex-1 items-center rounded-md border border-border bg-bg px-2 text-left", recording && "border-accent")}
+        onClick={() => setRecording(true)}
+        onBlur={() => setRecording(false)}
+        onKeyDown={(e) => {
+          if (!recording) return;
+          e.preventDefault();
+          if (e.key === "Escape") return setRecording(false);
+          if (e.key === "Backspace") {
+            onChange(null);
+            return setRecording(false);
+          }
+          if (!/^[a-z0-9]$/i.test(e.key)) return;
+          const parts = [e.ctrlKey || e.metaKey ? "Ctrl" : null, e.altKey ? "Alt" : null, e.shiftKey ? "Shift" : null, e.key.toUpperCase()].filter(Boolean);
+          onChange(parts.join("+"));
+          setRecording(false);
+        }}
+      >
+        {recording ? <span className="text-accent">Press keys… (Backspace clears)</span> : value ? <Kbd>{shortcutLabel(value)}</Kbd> : <span className="text-muted">None</span>}
+      </button>
+    </div>
+  );
+}
+
+export function MacrosView() {
+  const macros = useMacros();
+  const qc = useQueryClient();
+  const list = useMemo(() => macros.data ?? [], [macros.data]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [form, setForm] = useState<MacroInput>(blank());
+  const [dirty, setDirty] = useState(false);
+
+  useEffect(() => {
+    if (selectedId === null && list.length && !dirty) {
+      const m = list[0];
+      setSelectedId(m.id);
+      setForm({ name: m.name, description: m.description, shortcut: m.shortcut, protocols: m.protocols, steps: m.steps });
+    }
+  }, [list, selectedId, dirty]);
+
+  const select = async (m: Macro | null) => {
+    if (dirty && !(await confirmDialog({ title: "Discard changes?", message: "The current macro has unsaved changes.", confirmLabel: "Discard", danger: true }))) return;
+    setSelectedId(m?.id ?? "new");
+    setForm(m ? { name: m.name, description: m.description, shortcut: m.shortcut, protocols: m.protocols, steps: m.steps } : blank());
+    setDirty(false);
+  };
+
+  const update = (patch: Partial<MacroInput>) => {
+    setForm((f) => ({ ...f, ...patch }));
+    setDirty(true);
+  };
+  const setStep = (i: number, patch: Partial<MacroStep>) => update({ steps: form.steps.map((s, j) => (j === i ? { ...s, ...patch } : s)) });
+  const moveStep = (i: number, d: -1 | 1) => {
+    const steps = [...form.steps];
+    const j = i + d;
+    if (j < 0 || j >= steps.length) return;
+    [steps[i], steps[j]] = [steps[j], steps[i]];
+    update({ steps });
+  };
+
+  const editingId = selectedId && selectedId !== "new" ? selectedId : null;
+  const error = validateMacro(form, list, editingId);
+
+  const save = async () => {
+    if (error) return toast.error(error);
+    try {
+      const m = await api.saveMacro(editingId, { ...form, description: form.description?.trim() || null });
+      await qc.invalidateQueries({ queryKey: qk.macros });
+      setSelectedId(m.id);
+      setDirty(false);
+      toast.success("Macro saved");
+    } catch (e) {
+      toast.error(toAppError(e).message);
+    }
+  };
+
+  const remove = async () => {
+    if (!editingId) return;
+    if (!(await confirmDialog({ title: `Delete "${form.name}"?`, message: "This cannot be undone.", confirmLabel: "Delete", danger: true }))) return;
+    await api.deleteMacro(editingId).catch((e) => toast.error(toAppError(e).message));
+    await qc.invalidateQueries({ queryKey: qk.macros });
+    setSelectedId(null);
+    setDirty(false);
+  };
+
+  const duplicate = () => {
+    setSelectedId("new");
+    setForm({ ...form, name: `${form.name} (copy)`, shortcut: null });
+    setDirty(true);
+  };
+
+  const runnable = !dirty && !!editingId && !error;
+
+  return (
+    <div className="flex h-full flex-col">
+      <PageHeader
+        icon={<Workflow />}
+        title="Macros"
+        description="Reusable command sequences. Every run shows its commands first; nothing executes in the background."
+        actions={
+          <Button onClick={() => select(null)}>
+            <Plus /> New macro
+          </Button>
+        }
+      />
+      <div className="grid min-h-0 flex-1 grid-cols-[260px_1fr] gap-4 p-6">
+        <Card className="min-h-0 overflow-y-auto py-1">
+          {list.length === 0 && selectedId !== "new" ? (
+            <EmptyState icon={<Workflow />} title="No macros">
+              Group the commands you type every day.
+            </EmptyState>
+          ) : (
+            <ul>
+              {selectedId === "new" && (
+                <li className="mx-1 rounded bg-selected px-3 py-2 text-fg">{form.name || "New macro"}</li>
+              )}
+              {list.map((m) => (
+                <li key={m.id}>
+                  <button
+                    className={cn("mx-1 flex w-[calc(100%-0.5rem)] items-center gap-2 rounded px-3 py-2 text-left hover:bg-hover", m.id === selectedId && "bg-selected")}
+                    onClick={() => select(m)}
+                  >
+                    <ListOrdered className="size-4 shrink-0 text-fg-2" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-fg">{m.name}</span>
+                      <span className="block text-[0.75rem] text-muted">
+                        {m.steps.length} step{m.steps.length === 1 ? "" : "s"} · {m.protocols.join(", ")}
+                      </span>
+                    </span>
+                    {m.shortcut && <Kbd>{shortcutLabel(m.shortcut)}</Kbd>}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+
+        {selectedId === null && list.length === 0 ? (
+          <Card className="flex items-center justify-center">
+            <EmptyState icon={<Workflow />} title="Create your first macro" action={<Button onClick={() => select(null)}>New macro</Button>}>
+              For example: update packages, restart a service, then check its status.
+            </EmptyState>
+          </Card>
+        ) : (
+          <div className="grid min-h-0 grid-rows-[auto_1fr] gap-4">
+            <Card className="space-y-3 p-4">
+              <div className="grid grid-cols-[1fr_1fr_200px] gap-3">
+                <Field label="Name" htmlFor="m-name">
+                  <Input id="m-name" value={form.name} onChange={(e) => update({ name: e.target.value })} placeholder="Restart nginx" />
+                </Field>
+                <Field label="Description" htmlFor="m-desc">
+                  <Input id="m-desc" value={form.description ?? ""} onChange={(e) => update({ description: e.target.value })} />
+                </Field>
+                <Field label="Shortcut" htmlFor="m-sc">
+                  <ShortcutInput value={form.shortcut} onChange={(v) => update({ shortcut: v })} />
+                </Field>
+              </div>
+              <div className="flex items-center gap-3 text-fg-2">
+                <span className="text-[0.82rem]">Session types:</span>
+                {PROTOCOLS.map((p) => (
+                  <label key={p.value} className="flex items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      className="accent-[var(--color-accent)]"
+                      checked={form.protocols.includes(p.value)}
+                      onChange={(e) => update({ protocols: e.target.checked ? [...form.protocols, p.value] : form.protocols.filter((x) => x !== p.value) })}
+                    />
+                    {p.label}
+                  </label>
+                ))}
+              </div>
+              <div className="space-y-1.5" data-testid="macro-steps">
+                {form.steps.map((s, i) => (
+                  <div key={i} className="flex items-center gap-2">
+                    <span className="w-6 text-right font-mono text-[0.78rem] text-muted">{i + 1}</span>
+                    <Select className="w-[120px]" aria-label={`Step ${i + 1} type`} value={s.kind} onChange={(e) => setStep(i, { kind: e.target.value as MacroStep["kind"], value: e.target.value === "delay" ? "1000" : "" })}>
+                      <option value="command">Command</option>
+                      <option value="delay">Wait (ms)</option>
+                    </Select>
+                    <div className="relative flex-1">
+                      {s.kind === "delay" ? <Clock className="absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted" /> : <SquareTerminal className="absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted" />}
+                      <Input
+                        aria-label={`Step ${i + 1}`}
+                        className="pl-7 font-mono"
+                        type={s.kind === "delay" ? "number" : "text"}
+                        value={s.value}
+                        onChange={(e) => setStep(i, { value: e.target.value })}
+                        placeholder={s.kind === "delay" ? "1000" : "sudo systemctl restart nginx"}
+                      />
+                    </div>
+                    <Button size="icon" variant="ghost" aria-label="Move up" onClick={() => moveStep(i, -1)} disabled={i === 0}>
+                      <ArrowUp />
+                    </Button>
+                    <Button size="icon" variant="ghost" aria-label="Move down" onClick={() => moveStep(i, 1)} disabled={i === form.steps.length - 1}>
+                      <ArrowDown />
+                    </Button>
+                    <Button size="icon" variant="ghost" aria-label={`Remove step ${i + 1}`} onClick={() => update({ steps: form.steps.filter((_, j) => j !== i) })}>
+                      <Trash2 />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+              <div className="flex items-center gap-2">
+                <Button size="sm" variant="ghost" onClick={() => update({ steps: [...form.steps, { kind: "command", value: "" }] })}>
+                  <Plus /> Command
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => update({ steps: [...form.steps, { kind: "delay", value: "1000" }] })}>
+                  <Clock /> Wait
+                </Button>
+                <span className={cn("ml-auto text-[0.82rem]", error ? "text-warning" : "text-muted")}>{error ?? (dirty ? "Unsaved changes" : "Saved")}</span>
+                {editingId && (
+                  <>
+                    <Button size="sm" variant="ghost" onClick={duplicate}>
+                      <Copy /> Duplicate
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={remove}>
+                      <Trash2 /> Delete
+                    </Button>
+                  </>
+                )}
+                <Button size="sm" onClick={save} disabled={!!error || !dirty}>
+                  <Save /> Save
+                </Button>
+              </div>
+            </Card>
+            <div className="relative min-h-[320px]">
+              {!runnable && (
+                <div className="absolute inset-0 z-10 flex items-center justify-center rounded-lg bg-bg/70 text-fg-2 backdrop-blur-[1px]">
+                  <Keyboard className="mr-2 size-4" /> Save the macro to run it
+                </div>
+              )}
+              <ExecRunner steps={form.steps} label={form.name} source="macro" onRan={(n, mode) => mode === "terminals" && api.logMacroRun(form.name, n).catch(() => {})} />
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

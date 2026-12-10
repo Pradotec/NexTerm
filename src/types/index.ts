@@ -292,3 +292,90 @@ export interface ActivityEntry {
   status: string;
   createdAt: string;
 }
+
+// ----------------------------------------------------------- ssh tools ---
+
+export interface SshKey {
+  id: string;
+  name: string;
+  keyType: string;
+  fingerprint: string | null;
+  publicKey: string | null;
+  privateKeyPath: string | null;
+  passphraseCredentialId: string | null;
+  managed: boolean;
+  encrypted: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type TunnelKind = "local" | "remote" | "dynamic";
+
+export interface Tunnel {
+  id: string;
+  name: string;
+  sessionId: string;
+  kind: TunnelKind;
+  bindAddress: string;
+  bindPort: number;
+  targetHost: string | null;
+  targetPort: number | null;
+  autoStart: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type TunnelInput = Omit<Tunnel, "id" | "createdAt" | "updatedAt">;
+
+export interface TunnelStatus {
+  id: string;
+  state: "stopped" | "starting" | "running" | "error";
+  error: string | null;
+  activeConnections: number;
+  totalConnections: number;
+  startedAt: string | null;
+  boundPort: number | null;
+}
+
+export interface MacroStep {
+  kind: "command" | "delay";
+  value: string;
+}
+
+export interface Macro {
+  id: string;
+  name: string;
+  description: string | null;
+  shortcut: string | null;
+  protocols: string[];
+  steps: MacroStep[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type MacroInput = Pick<Macro, "name" | "description" | "shortcut" | "protocols" | "steps">;
+
+export type ExecStatus = "pending" | "connecting" | "running" | "ok" | "failed" | "skipped";
+
+export interface ExecEvent {
+  runId: string;
+  sessionId: string;
+  sessionName: string;
+  host: string;
+  status: ExecStatus;
+  step: number;
+  exitCode: number | null;
+  output: string | null;
+  message: string | null;
+  durationMs: number;
+}
+
+export interface CommandRecord {
+  id: string;
+  sessionId: string | null;
+  sessionName: string | null;
+  command: string;
+  source: string;
+  exitStatus: number | null;
+  createdAt: string;
+}

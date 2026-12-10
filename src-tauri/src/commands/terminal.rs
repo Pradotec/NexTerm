@@ -166,11 +166,21 @@ pub(crate) async fn resolve_target(
             SshAuth::KeyboardInteractive(secret.and_then(|x| x.password.clone()).or(stored))
         }
         AuthMethod::Key => {
-            let path = s
-                .private_key_path
-                .clone()
-                .ok_or_else(|| AppError::Validation(format!("session '{}' has no private key file", s.name)))?;
-            SshAuth::Key { path, passphrase: secret.and_then(|x| x.passphrase.clone()).or(stored) }
+            // A key from the key manager takes precedence over a raw path.
+            let managed = match &s.ssh_key_id {
+                Some(kid) => db.get_ssh_key(kid).await.ok(),
+                None => None,
+            };
+            let path = managed
+                .as_ref()
+                .and_then(|k| k.private_key_path.clone())
+                .or_else(|| s.private_key_path.clone())
+                .ok_or_else(|| AppError::Validation(format!("session '{}' has no private key", s.name)))?;
+            let key_passphrase = match managed.as_ref().and_then(|k| k.passphrase_credential_id.clone()) {
+                Some(cid) if stored.is_none() => db.resolve_secret(&cid, vault).await?,
+                _ => None,
+            };
+            SshAuth::Key { path, passphrase: secret.and_then(|x| x.passphrase.clone()).or(stored).or(key_passphrase) }
         }
         AuthMethod::Agent => SshAuth::Agent,
         AuthMethod::None => SshAuth::None,
@@ -300,6 +310,7 @@ pub async fn connect_ssh(
     let _ = state.db.mark_session_connected(&session.id).await;
     let _ = state.db.record_connection_event(&session, "connected", None).await;
     tracing::info!(terminal = %id, host = %session.host, "ssh session opened");
+    crate::commands::tools::auto_start_tunnels(&state, &session.id).await;
     Ok(info)
 }
 

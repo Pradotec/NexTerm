@@ -58,11 +58,15 @@ struct KeyCheck {
     outcome: Option<(HostKeyStatus, HostKeyPrompt)>,
 }
 
+/// Remote port forwards: (bound address, bound port) → local target.
+pub type ForwardMap = Arc<Mutex<std::collections::HashMap<(String, u32), (String, u16)>>>;
+
 pub struct ClientHandler {
     db: Db,
     host: String,
     port: u16,
     check: Arc<Mutex<KeyCheck>>,
+    forwards: ForwardMap,
 }
 
 pub fn describe_key(host: &str, port: u16, key: &PublicKey) -> HostKeyPrompt {
@@ -99,6 +103,38 @@ impl client::Handler for ClientHandler {
         self.check.lock().unwrap().outcome = Some((status, prompt));
         Ok(trusted)
     }
+
+    /// Connections arriving on a remote forward are piped to the configured
+    /// local target. Unknown forwards are rejected.
+    async fn server_channel_open_forwarded_tcpip(
+        &mut self,
+        channel: russh::Channel<client::Msg>,
+        connected_address: &str,
+        connected_port: u32,
+        _originator_address: &str,
+        _originator_port: u32,
+        reply: client::ChannelOpenHandle,
+        _session: &mut client::Session,
+    ) -> Result<(), Self::Error> {
+        let target = {
+            let map = self.forwards.lock().unwrap();
+            map.get(&(connected_address.to_string(), connected_port))
+                .or_else(|| map.iter().find(|((_, p), _)| *p == connected_port).map(|(_, v)| v))
+                .cloned()
+        };
+        let Some((host, port)) = target else {
+            drop(reply);
+            return Ok(());
+        };
+        reply.accept().await;
+        tokio::spawn(async move {
+            if let Ok(mut local) = tokio::net::TcpStream::connect((host.as_str(), port)).await {
+                let mut remote = channel.into_stream();
+                let _ = tokio::io::copy_bidirectional(&mut local, &mut remote).await;
+            }
+        });
+        Ok(())
+    }
 }
 
 pub type SshHandle = client::Handle<ClientHandler>;
@@ -130,14 +166,24 @@ fn map_connect_error(e: russh::Error, check: &Arc<Mutex<KeyCheck>>) -> AppError 
 /// authenticates. Returns the authenticated handle plus the jump handle,
 /// which must be kept alive for as long as the session is used.
 pub async fn connect(db: &Db, target: SshTarget, jump: Option<SshTarget>) -> AppResult<(SshHandle, Option<SshHandle>)> {
+    connect_with_forwards(db, target, jump, ForwardMap::default()).await
+}
+
+/// Like [`connect`], routing remote-forwarded connections through `forwards`.
+pub async fn connect_with_forwards(
+    db: &Db,
+    target: SshTarget,
+    jump: Option<SshTarget>,
+    forwards: ForwardMap,
+) -> AppResult<(SshHandle, Option<SshHandle>)> {
     match jump {
         None => {
-            let h = connect_direct(db, &target).await?;
+            let h = connect_direct(db, &target, forwards).await?;
             let h = authenticate(h, &target).await?;
             Ok((h, None))
         }
         Some(j) => {
-            let jh = connect_direct(db, &j).await?;
+            let jh = connect_direct(db, &j, ForwardMap::default()).await?;
             let jh = authenticate(jh, &j).await?;
             let channel =
                 jh.channel_open_direct_tcpip(target.host.clone(), target.port as u32, "127.0.0.1", 0).await.map_err(
@@ -145,8 +191,13 @@ pub async fn connect(db: &Db, target: SshTarget, jump: Option<SshTarget>) -> App
                 )?;
             let stream = channel.into_stream();
             let check = Arc::new(Mutex::new(KeyCheck::default()));
-            let handler =
-                ClientHandler { db: db.clone(), host: target.host.clone(), port: target.port, check: check.clone() };
+            let handler = ClientHandler {
+                db: db.clone(),
+                host: target.host.clone(),
+                port: target.port,
+                check: check.clone(),
+                forwards,
+            };
             let fut = client::connect_stream(config(&target), stream, handler);
             let h = tokio::time::timeout(target.connect_timeout, fut)
                 .await
@@ -158,9 +209,10 @@ pub async fn connect(db: &Db, target: SshTarget, jump: Option<SshTarget>) -> App
     }
 }
 
-async fn connect_direct(db: &Db, target: &SshTarget) -> AppResult<SshHandle> {
+async fn connect_direct(db: &Db, target: &SshTarget, forwards: ForwardMap) -> AppResult<SshHandle> {
     let check = Arc::new(Mutex::new(KeyCheck::default()));
-    let handler = ClientHandler { db: db.clone(), host: target.host.clone(), port: target.port, check: check.clone() };
+    let handler =
+        ClientHandler { db: db.clone(), host: target.host.clone(), port: target.port, check: check.clone(), forwards };
     let host = target.host.trim_start_matches('[').trim_end_matches(']').to_string();
     let fut = client::connect(config(target), (host, target.port), handler);
     tokio::time::timeout(target.connect_timeout, fut)

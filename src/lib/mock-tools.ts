@@ -1,0 +1,218 @@
+// In-memory SSH keys, tunnels, macros and multi-exec for tests and UI
+// previews only. Nothing here touches the network.
+
+import type { ActivityEntry, CommandRecord, ExecEvent, Macro, Session, SshKey, Tunnel, TunnelStatus } from "@/types";
+
+type Handler = (args: Record<string, any>) => unknown;
+type Chan<T> = { onmessage: (t: T) => void };
+
+const now = () => new Date().toISOString();
+let seq = 0;
+const uid = (p: string) => `${p}-${Date.now().toString(36)}-${(seq++).toString(36)}`;
+
+export const toolState = {
+  keys: [] as SshKey[],
+  tunnels: [] as Tunnel[],
+  status: {} as Record<string, TunnelStatus>,
+  macros: [] as Macro[],
+  commands: [] as CommandRecord[],
+  activity: [] as ActivityEntry[],
+};
+let tunnelSub: Chan<TunnelStatus> | null = null;
+
+export function resetMockTools() {
+  toolState.keys = [];
+  toolState.tunnels = [];
+  toolState.status = {};
+  toolState.macros = [];
+  toolState.commands = [];
+  toolState.activity = [];
+  tunnelSub = null;
+}
+
+function fail(kind: string, message: string): never {
+  throw { kind, message, hostKey: null };
+}
+
+const DANGEROUS: [RegExp, string][] = [
+  [/\brm\s+(-[a-z]*r[a-z]*f|-[a-z]*f[a-z]*r)\b/i, "recursive forced delete (rm -rf)"],
+  [/\bmkfs(\.\w+)?\b/, "formats a filesystem (mkfs)"],
+  [/\bdd\b.*\bof=\/dev\//, "writes directly to a block device (dd)"],
+  [/(^|[;&|]\s*)(sudo\s+)?(reboot|shutdown|halt|poweroff)\b/, "reboots or powers off the machine"],
+];
+export const dangerousReason = (cmds: string[]) => {
+  for (const c of cmds) for (const [re, why] of DANGEROUS) if (re.test(c)) return why;
+  return null;
+};
+
+function log(category: ActivityEntry["category"], title: string, detail: string | null, status: string) {
+  toolState.activity.unshift({ id: uid("a"), category, sessionId: null, title, detail, status, createdAt: now() });
+}
+
+const emit = (s: TunnelStatus) => {
+  toolState.status[s.id] = s;
+  tunnelSub?.onmessage(s);
+};
+
+function fakeFingerprint() {
+  const b = Array.from({ length: 32 }, () => Math.floor(Math.random() * 256));
+  return `SHA256:${btoa(String.fromCharCode(...b)).replace(/=+$/, "")}`;
+}
+
+export function toolHandlers(sessions: () => Session[]): Record<string, Handler> {
+  return {
+    list_ssh_keys: () => toolState.keys,
+    generate_ssh_key: ({ request }) => {
+      if (!String(request.name ?? "").trim()) fail("validation", "key name is required");
+      const type = request.kind === "rsa" ? "rsa" : request.kind.startsWith("ecdsa") ? `ecdsa-sha2-nistp${request.kind.slice(-3)}` : "ed25519";
+      const k: SshKey = {
+        id: uid("k"),
+        name: request.name.trim(),
+        keyType: type,
+        fingerprint: fakeFingerprint(),
+        publicKey: `ssh-${type === "rsa" ? "rsa" : type} AAAAC3NzaC1lZDI1NTE5AAAAI${Math.random().toString(36).slice(2, 30)} ${request.comment ?? "nexterm"}`,
+        privateKeyPath: `~/.local/share/nexterm/keys/${request.name.trim()}`,
+        passphraseCredentialId: null,
+        managed: true,
+        encrypted: !!request.passphrase,
+        createdAt: now(),
+        updatedAt: now(),
+      };
+      toolState.keys.push(k);
+      return k;
+    },
+    import_ssh_key: ({ name, path }) => {
+      const k: SshKey = { id: uid("k"), name, keyType: "ed25519", fingerprint: fakeFingerprint(), publicKey: null, privateKeyPath: path, passphraseCredentialId: null, managed: false, encrypted: false, createdAt: now(), updatedAt: now() };
+      toolState.keys.push(k);
+      return k;
+    },
+    update_ssh_key: ({ id, name, passphraseCredentialId }) => {
+      const k = toolState.keys.find((x) => x.id === id) ?? fail("not_found", `key ${id}`);
+      Object.assign(k, { name, passphraseCredentialId, updatedAt: now() });
+      return k;
+    },
+    delete_ssh_key: ({ id }) => void (toolState.keys = toolState.keys.filter((k) => k.id !== id)),
+    ssh_key_usage: ({ id }) => sessions().filter((s) => s.sshKeyId === id).map((s) => [s.id, s.name]),
+    export_public_key: () => undefined,
+
+    list_tunnels: () => toolState.tunnels,
+    save_tunnel: ({ id, input }) => {
+      if (!String(input.name ?? "").trim()) fail("validation", "tunnel name is required");
+      const clash = toolState.tunnels.find((t) => t.id !== id && t.kind !== "remote" && input.kind !== "remote" && t.bindPort === input.bindPort && t.bindAddress === input.bindAddress);
+      if (clash) fail("conflict", `port ${input.bindPort} is already used by tunnel '${clash.name}'`);
+      if (id) {
+        const t = toolState.tunnels.find((x) => x.id === id) ?? fail("not_found", `tunnel ${id}`);
+        Object.assign(t, input, { updatedAt: now() });
+        return t;
+      }
+      const t: Tunnel = { ...input, id: uid("t"), createdAt: now(), updatedAt: now() };
+      toolState.tunnels.push(t);
+      return t;
+    },
+    delete_tunnel: ({ id }) => {
+      toolState.tunnels = toolState.tunnels.filter((t) => t.id !== id);
+      delete toolState.status[id];
+    },
+    tunnels_subscribe: ({ onEvent }) => {
+      tunnelSub = onEvent as Chan<TunnelStatus>;
+      return Object.values(toolState.status);
+    },
+    start_tunnel: ({ id }) => {
+      const t = toolState.tunnels.find((x) => x.id === id) ?? fail("not_found", `tunnel ${id}`);
+      emit({ id, state: "running", error: null, activeConnections: 0, totalConnections: 0, startedAt: now(), boundPort: t.bindPort });
+      log("tunnel", `Tunnel '${t.name}' started`, null, "ok");
+    },
+    stop_tunnel: ({ id }) => emit({ id, state: "stopped", error: null, activeConnections: 0, totalConnections: 0, startedAt: null, boundPort: null }),
+
+    check_dangerous: ({ commands }) => dangerousReason(commands),
+    multi_exec_run: ({ request, onEvent }) => {
+      const ch = onEvent as Chan<ExecEvent>;
+      const steps = request.steps.filter((s: { kind: string }) => s.kind === "command");
+      const reason = dangerousReason(steps.map((s: { value: string }) => s.value));
+      if (reason && !request.confirmDangerous) fail("validation", `confirmation required: ${reason}`);
+      const runId = uid("run");
+      for (const id of request.sessionIds as string[]) {
+        const s = sessions().find((x) => x.id === id);
+        const base = { runId, sessionId: id, sessionName: s?.name ?? id, host: s?.host ?? "", exitCode: null, message: null, durationMs: 0 };
+        if (!s || s.protocol !== "ssh") {
+          ch.onmessage({ ...base, status: "skipped", step: 0, output: null, message: "not an SSH session" });
+          continue;
+        }
+        if (s.authMethod === "password" && !s.credentialId) {
+          ch.onmessage({ ...base, status: "skipped", step: 0, output: null, message: "skipped: needs a password typed at connect time" });
+          continue;
+        }
+        const output = steps.map((st: { value: string }) => `${s.name}$ ${st.value}\n(preview output)`).join("\n");
+        ch.onmessage({ ...base, status: "ok", step: steps.length, exitCode: 0, output, durationMs: 40 + Math.floor(Math.random() * 400) });
+        for (const st of steps) toolState.commands.unshift({ id: uid("c"), sessionId: id, sessionName: s.name, command: st.value, source: request.source ?? "multi_exec", exitStatus: 0, createdAt: now() });
+      }
+      log(request.source === "macro" ? "macro" : "multi_exec", `${request.label || "Commands"} on ${request.sessionIds.length} server(s)`, null, "info");
+      return runId;
+    },
+    terminals_broadcast: ({ terminalIds }) => {
+      void terminalIds;
+      return [];
+    },
+    list_terminals: () => [],
+    list_macros: () => toolState.macros,
+    save_macro: ({ id, input }) => {
+      if (!String(input.name ?? "").trim()) fail("validation", "macro name is required");
+      if (id) {
+        const m = toolState.macros.find((x) => x.id === id) ?? fail("not_found", `macro ${id}`);
+        Object.assign(m, input, { updatedAt: now() });
+        return m;
+      }
+      const m: Macro = { ...input, id: uid("m"), createdAt: now(), updatedAt: now() };
+      toolState.macros.push(m);
+      return m;
+    },
+    delete_macro: ({ id }) => void (toolState.macros = toolState.macros.filter((m) => m.id !== id)),
+    log_macro_run: ({ name, targets }) => log("macro", `Macro '${name}' sent to ${targets} terminal(s)`, null, "info"),
+    list_command_history: () => toolState.commands,
+    clear_command_history: () => {
+      const n = toolState.commands.length;
+      toolState.commands = [];
+      return n;
+    },
+    list_activity: ({ query }) => toolState.activity.filter((a) => !query?.category || a.category === query.category),
+    clear_activity: () => {
+      const n = toolState.activity.length;
+      toolState.activity = [];
+      return n;
+    },
+  };
+}
+
+/** Demo content for `?demo` previews. */
+export function seedDemoTools(sessions: Session[]) {
+  const iso = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+  const web = sessions.find((s) => s.name === "web-01");
+  const db = sessions.find((s) => s.name === "db-01");
+  toolState.keys = [
+    { id: "k1", name: "deploy-2026", keyType: "ed25519", fingerprint: "SHA256:q8V1mHkC3n0vF6p5yQm9JpQ1bS1n3uY4pGz2cX8wQeA", publicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ6s1Q2y5c8VqTn0Wb3pXr7Lk9mN2fD4hG6jK8lM0nO1 deploy@nexterm", privateKeyPath: "C:\\Users\\admin\\AppData\\Roaming\\NexTerm\\keys\\deploy-2026", passphraseCredentialId: "c1", managed: true, encrypted: true, createdAt: iso(60 * 24 * 12), updatedAt: iso(600) },
+    { id: "k2", name: "legacy-rsa", keyType: "rsa", fingerprint: "SHA256:7cH2wP0bTt4rLk1sYv9eQx3uZj6mNa5dFg8hJk2lQwE", publicKey: "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAACAQC7x… ops@legacy", privateKeyPath: "C:\\Users\\admin\\.ssh\\id_rsa", passphraseCredentialId: null, managed: false, encrypted: false, createdAt: iso(60 * 24 * 90), updatedAt: iso(60 * 24 * 90) },
+  ];
+  if (web && db) {
+    toolState.tunnels = [
+      { id: "t1", name: "Postgres prod", sessionId: db.id, kind: "local", bindAddress: "127.0.0.1", bindPort: 15432, targetHost: "127.0.0.1", targetPort: 5432, autoStart: false, createdAt: iso(4000), updatedAt: iso(4000) },
+      { id: "t2", name: "SOCKS via web-01", sessionId: web.id, kind: "dynamic", bindAddress: "127.0.0.1", bindPort: 1080, targetHost: null, targetPort: null, autoStart: true, createdAt: iso(9000), updatedAt: iso(9000) },
+      { id: "t3", name: "Expose local API", sessionId: web.id, kind: "remote", bindAddress: "127.0.0.1", bindPort: 9000, targetHost: "127.0.0.1", targetPort: 3000, autoStart: false, createdAt: iso(300), updatedAt: iso(300) },
+    ];
+    toolState.status = {
+      t1: { id: "t1", state: "running", error: null, activeConnections: 2, totalConnections: 14, startedAt: iso(35), boundPort: 15432 },
+      t2: { id: "t2", state: "running", error: null, activeConnections: 0, totalConnections: 3, startedAt: iso(80), boundPort: 1080 },
+      t3: { id: "t3", state: "error", error: "remote port forwarding refused by server (AllowTcpForwarding no)", activeConnections: 0, totalConnections: 0, startedAt: null, boundPort: null },
+    };
+  }
+  toolState.macros = [
+    { id: "m1", name: "Nginx reload", description: "Test the config, then reload", shortcut: "Ctrl+Alt+N", protocols: ["ssh"], steps: [{ kind: "command", value: "sudo nginx -t" }, { kind: "delay", value: "500" }, { kind: "command", value: "sudo systemctl reload nginx" }, { kind: "command", value: "systemctl status nginx --no-pager | head -5" }], createdAt: iso(5000), updatedAt: iso(100) },
+    { id: "m2", name: "Disk & memory check", description: null, shortcut: null, protocols: ["ssh", "local"], steps: [{ kind: "command", value: "df -h /" }, { kind: "command", value: "free -m" }], createdAt: iso(8000), updatedAt: iso(8000) },
+    { id: "m3", name: "Apt upgrade (staging)", description: null, shortcut: "Ctrl+Alt+U", protocols: ["ssh"], steps: [{ kind: "command", value: "sudo apt-get update" }, { kind: "command", value: "sudo apt-get -y upgrade" }], createdAt: iso(9000), updatedAt: iso(9000) },
+  ];
+  toolState.activity = [
+    { id: "a1", category: "tunnel", sessionId: null, title: "Tunnel 'Postgres prod' started", detail: "127.0.0.1:15432 → 127.0.0.1:5432", status: "ok", createdAt: iso(35) },
+    { id: "a2", category: "multi_exec", sessionId: null, title: "uptime on 4 server(s)", detail: "3 ok, 0 failed, 1 skipped", status: "info", createdAt: iso(50) },
+    { id: "a3", category: "tunnel", sessionId: null, title: "Tunnel 'Expose local API' failed", detail: "remote port forwarding refused by server", status: "error", createdAt: iso(300) },
+    { id: "a4", category: "macro", sessionId: null, title: "Macro 'Nginx reload' sent to 2 terminal(s)", detail: null, status: "info", createdAt: iso(620) },
+  ];
+}

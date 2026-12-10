@@ -7,7 +7,7 @@ import { Field, Input, Select, Textarea } from "@/components/ui/input";
 import { Switch } from "@/components/ui/misc";
 import { useUi } from "@/stores/ui";
 import { useSettings } from "@/stores/settings";
-import { useCreateSession, useCredentials, useFolders, useSessions, useShells, useUpdateSession } from "@/hooks/useData";
+import { useCreateSession, useCredentials, useSshKeys, useFolders, useSessions, useShells, useUpdateSession } from "@/hooks/useData";
 import { ENVIRONMENTS, PROTOCOLS, defaultPort, emptySessionInput, folderPath, sessionToInput } from "@/lib/sessions";
 import { pickFile } from "@/lib/dialogs";
 import { api } from "@/lib/ipc";
@@ -42,7 +42,7 @@ export function validateSessionInput(v: SessionInput): Record<string, string> {
     else if (!/^[A-Za-z0-9._:\-[\]]+$/.test(v.host.trim())) errors.host = "Invalid host name or IP address";
   }
   if (v.port !== null && (v.port < 1 || v.port > 65535)) errors.port = "Port must be 1–65535";
-  if (v.protocol === "ssh" && v.authMethod === "key" && !v.privateKeyPath?.trim()) errors.privateKeyPath = "Select a private key file";
+  if (v.protocol === "ssh" && v.authMethod === "key" && !v.privateKeyPath?.trim() && !v.sshKeyId) errors.privateKeyPath = "Select a managed key or a private key file";
   if (v.username && /\s/.test(v.username)) errors.username = "Username cannot contain spaces";
   return errors;
 }
@@ -53,6 +53,7 @@ export function SessionEditor() {
   const sessions = useSessions();
   const folders = useFolders();
   const credentials = useCredentials();
+  const sshKeys = useSshKeys();
   const shells = useShells();
   const settings = useSettings((s) => s.values);
   const create = useCreateSession();
@@ -243,6 +244,18 @@ export function SessionEditor() {
                   )}
                 </div>
                 {v.authMethod === "key" && (
+                  <Field label="SSH key (key manager)" htmlFor="s-keyid" hint="A managed key overrides the file path below">
+                    <Select id="s-keyid" value={v.sshKeyId ?? ""} onChange={(e) => set("sshKeyId", e.target.value || null)}>
+                      <option value="">Use a key file path</option>
+                      {(sshKeys.data ?? []).map((k) => (
+                        <option key={k.id} value={k.id}>
+                          {k.name} ({k.keyType})
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                )}
+                {v.authMethod === "key" && !v.sshKeyId && (
                   <Field label="Private key file" htmlFor="s-key" error={errors.privateKeyPath}>
                     <div className="flex gap-2">
                       <Input id="s-key" value={v.privateKeyPath ?? ""} onChange={(e) => set("privateKeyPath", e.target.value || null)} placeholder="~/.ssh/id_ed25519" />

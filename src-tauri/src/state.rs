@@ -6,6 +6,7 @@ use crate::security::secrets::SecretStore;
 use crate::sftp::SftpManager;
 use crate::terminal::TerminalManager;
 use crate::transfer::TransferManager;
+use crate::tunnels::TunnelManager;
 
 pub struct AppPaths {
     pub data_dir: PathBuf,
@@ -21,5 +22,6 @@ pub struct AppState {
     pub terminals: TerminalManager,
     pub sftp: SftpManager,
     pub transfers: TransferManager,
+    pub tunnels: TunnelManager,
     pub paths: AppPaths,
 }
