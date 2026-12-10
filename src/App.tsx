@@ -16,7 +16,6 @@ import { TerminalWorkspace } from "@/features/terminal/TerminalWorkspace";
 import { SettingsView } from "@/features/settings/SettingsView";
 import { HistoryView } from "@/features/history/HistoryView";
 import { VaultView } from "@/features/vault/VaultView";
-import { PlannedView } from "@/features/placeholder/PlannedView";
 import { SessionEditor } from "@/features/sessions/SessionEditor";
 import { CommandPalette } from "@/features/palette/CommandPalette";
 import { SftpView } from "@/features/sftp/SftpView";
@@ -27,6 +26,8 @@ import { MultiExecView } from "@/features/multi-exec/MultiExecView";
 import { MacrosView } from "@/features/macros/MacrosView";
 import { MacroShortcutHost } from "@/features/macros/MacroShortcuts";
 import { RemoteDesktopView } from "@/features/remote-desktop/RemoteDesktopView";
+import { MonitorView } from "@/features/monitoring/MonitorView";
+import { NetworkToolsView } from "@/features/network/NetworkToolsView";
 import { PromptHost } from "@/components/ui/prompt";
 import { SshPromptHost } from "@/features/connect/auth";
 import { EmptyState } from "@/components/ui/misc";
@@ -61,8 +62,12 @@ function TabContent({ tab, visible }: { tab: Tab; visible: boolean }) {
       return <MacrosView />;
     case "remote-desktop":
       return <RemoteDesktopView tab={tab} />;
+    case "monitor":
+      return <MonitorView tab={tab} />;
+    case "network-tools":
+      return <NetworkToolsView />;
     default:
-      return <PlannedView kind={tab.kind} />;
+      return null;
   }
 }
 

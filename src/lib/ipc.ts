@@ -7,6 +7,16 @@ import type {
   AppInfo,
   BulkSessionUpdate,
   ActivityEntry,
+  BandwidthEvent,
+  DnsResult,
+  HttpResponse,
+  LineEvent,
+  LocalNetwork,
+  MonitorEvent,
+  MonitorSummary,
+  PortEvent,
+  TlsReport,
+  UdpResult,
   RdpClient,
   RdpEvent,
   RdpLaunch,
@@ -273,4 +283,35 @@ export const api = {
     return call<RdpLaunch>("rdp_launch", { sessionId, secret, onEvent: ev });
   },
   rdpStop: (id: string) => call<boolean>("rdp_stop", { id }),
+
+  // Network toolbox
+  async netRunProcess(tool: "ping" | "traceroute" | "routes" | "connections", host: string | null, count: number | null, onEvent: (e: LineEvent) => void) {
+    const ch = await createChannel<LineEvent>(onEvent);
+    return call<string>("net_run_process", { tool, host, count, onEvent: ch });
+  },
+  netCancel: (id: string) => call<boolean>("net_cancel", { id }),
+  netDns: (name: string, recordType: string, server: string | null) => call<DnsResult>("net_dns", { name, recordType, server }),
+  netReverseDns: (ip: string, server: string | null) => call<DnsResult>("net_reverse_dns", { ip, server }),
+  async netPortCheck(host: string, ports: string, timeoutMs: number, onEvent: (e: PortEvent) => void) {
+    const ch = await createChannel<PortEvent>(onEvent);
+    return call<string>("net_port_check", { host, ports, timeoutMs, onEvent: ch });
+  },
+  netUdpProbe: (host: string, port: number, payload: string, timeoutMs: number) => call<UdpResult>("net_udp_probe", { host, port, payload, timeoutMs }),
+  netWhois: (query: string) => call<{ server: string; text: string }>("net_whois", { query }),
+  netLocalInfo: () => call<LocalNetwork>("net_local_info"),
+  netPublicIp: (consent: boolean) => call<string>("net_public_ip", { consent }),
+  netHttp: (request: { method: string; url: string; headers: [string, string][]; body: string | null; timeoutSecs?: number }) => call<HttpResponse>("net_http", { request }),
+  netTls: (host: string, port: number, sni: string | null) => call<TlsReport>("net_tls", { host, port, sni }),
+  async netBandwidth(url: string, maxMb: number, onEvent: (e: BandwidthEvent) => void) {
+    const ch = await createChannel<BandwidthEvent>(onEvent);
+    return call<string>("net_bandwidth", { url, maxMb, onEvent: ch });
+  },
+
+  // Monitoring
+  async monitorStart(sessionId: string, intervalSecs: number, secret: { password?: string; passphrase?: string } | null, onEvent: (e: MonitorEvent) => void) {
+    const ch = await createChannel<MonitorEvent>(onEvent);
+    return call<string>("monitor_start", { sessionId, intervalSecs, secret, onEvent: ch });
+  },
+  monitorStop: (id: string) => call<boolean>("monitor_stop", { id }),
+  monitorList: () => call<MonitorSummary[]>("monitor_list"),
 };

@@ -304,3 +304,63 @@ fn write_private(path: &std::path::Path, data: &[u8]) -> AppResult<()> {
     f.write_all(data)?;
     Ok(())
 }
+
+// ----------------------------------------------------------- monitoring ---
+
+#[tauri::command]
+pub async fn monitor_start(
+    state: State<'_, AppState>,
+    session_id: String,
+    interval_secs: Option<u64>,
+    secret: Option<OneTimeSecret>,
+    on_event: Channel<crate::monitoring::MonitorEvent>,
+) -> AppResult<String> {
+    let s = state.db.get_session(&session_id).await?;
+    if s.protocol != Protocol::Ssh {
+        return Err(AppError::Validation("monitoring works with SSH sessions to Linux servers".into()));
+    }
+    let interval = crate::monitoring::clamp_interval(interval_secs.unwrap_or(15))?;
+    let (handle, jump) = crate::commands::terminal::open_ssh(&state, &s, secret.as_ref()).await?;
+    let id = new_id();
+    let _ = state
+        .db
+        .log_activity(
+            "monitoring",
+            Some(&s.id),
+            &format!("Monitoring started for '{}'", s.name),
+            Some(&format!("every {} s", interval.as_secs())),
+            "info",
+        )
+        .await;
+    let db = state.db.clone();
+    let session = s.clone();
+    state.monitors.start(id.clone(), s.id.clone(), handle, jump, interval, move |ev| {
+        if matches!(ev, crate::monitoring::MonitorEvent::Stopped) {
+            let db = db.clone();
+            let s = session.clone();
+            tokio::spawn(async move {
+                let _ = db
+                    .log_activity(
+                        "monitoring",
+                        Some(&s.id),
+                        &format!("Monitoring stopped for '{}'", s.name),
+                        None,
+                        "info",
+                    )
+                    .await;
+            });
+        }
+        let _ = on_event.send(ev);
+    });
+    Ok(id)
+}
+
+#[tauri::command]
+pub fn monitor_stop(state: State<'_, AppState>, id: String) -> bool {
+    state.monitors.stop(&id)
+}
+
+#[tauri::command]
+pub fn monitor_list(state: State<'_, AppState>) -> Vec<crate::monitoring::MonitorSummary> {
+    state.monitors.summaries()
+}

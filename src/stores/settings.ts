@@ -30,6 +30,7 @@ export interface Settings {
   "history.commandHistory": boolean;
   "advanced.debugLogs": boolean;
   "workspace.restoreTabs": boolean;
+  "dashboard.hiddenWidgets": string[];
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -58,6 +59,7 @@ export const DEFAULT_SETTINGS: Settings = {
   "history.commandHistory": true,
   "advanced.debugLogs": false,
   "workspace.restoreTabs": true,
+  "dashboard.hiddenWidgets": [],
 };
 
 interface SettingsStore {

@@ -518,3 +518,54 @@ async fn telnet_end_to_end() {
     assert!(rest.windows(7).any(|w| w == b"admin\r\0"));
     tx.send(TermInput::Close).unwrap();
 }
+
+/// Monitoring probe against a real Linux host over SSH: values come from the
+/// server, CPU usage only appears from the second sample.
+#[tokio::test(flavor = "multi_thread")]
+async fn monitoring_end_to_end() {
+    use nexterm_lib::monitoring::{MonitorEvent, MonitorManager};
+    use std::sync::{Arc, Mutex};
+
+    let Some(server) = start_sshd() else {
+        eprintln!("sshd not available — skipping monitoring integration test");
+        return;
+    };
+    let db = Db::open_memory().await.unwrap();
+    trust_first(&db, &server).await;
+    let (h, _) = ssh::connect(&db, target(&server, "id_plain", None), None).await.unwrap();
+    let mgr = MonitorManager::default();
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let ev = events.clone();
+    mgr.start("m1".into(), "s1".into(), h, None, Duration::from_millis(300), move |e| ev.lock().unwrap().push(e));
+    for _ in 0..100 {
+        if events.lock().unwrap().iter().filter(|e| matches!(e, MonitorEvent::Sample { .. })).count() >= 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let samples: Vec<_> = events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|e| if let MonitorEvent::Sample { sample } = e { Some(sample.clone()) } else { None })
+        .collect();
+    assert!(samples.len() >= 2, "events: {:?}", events.lock().unwrap());
+    let (a, b) = (&samples[0], &samples[1]);
+    assert!(a.cpu_percent.is_none());
+    assert!(b.cpu_percent.is_some_and(|c| (0.0..=100.0).contains(&c)));
+    assert!(a.mem_total_kb > 0 && a.mem_available_kb <= a.mem_total_kb);
+    assert!(a.cpus >= 1);
+    assert!(!a.hostname.is_empty() && !a.kernel.is_empty());
+    assert!(a.uptime_secs > 0);
+    assert!(!a.processes.is_empty());
+    assert_eq!(mgr.summaries().len(), 1);
+    assert!(mgr.stop("m1"));
+    for _ in 0..50 {
+        if events.lock().unwrap().iter().any(|e| matches!(e, MonitorEvent::Stopped)) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(events.lock().unwrap().iter().any(|e| matches!(e, MonitorEvent::Stopped)));
+    assert!(mgr.summaries().is_empty());
+}

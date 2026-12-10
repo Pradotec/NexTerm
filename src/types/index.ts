@@ -415,3 +415,103 @@ export interface RdpLaunch {
   tunnelPort: number | null;
   passwordSent: boolean;
 }
+
+// ------------------------------------------------------ network & monitor ---
+
+export interface DnsRecord {
+  recordType: string;
+  value: string;
+  ttl: number;
+}
+export interface DnsResult {
+  query: string;
+  records: DnsRecord[];
+  server: string;
+  elapsedMs: number;
+}
+export type LineEvent = { type: "line"; text: string } | { type: "done"; code: number | null; cancelled: boolean } | { type: "error"; message: string };
+export interface PortResult {
+  port: number;
+  state: "open" | "closed" | "filtered";
+  elapsedMs: number;
+  address: string | null;
+}
+export type PortEvent =
+  | ({ type: "result" } & PortResult)
+  | { type: "done"; open: number; closed: number; filtered: number; cancelled: boolean; elapsedMs: number };
+export interface UdpResult {
+  address: string;
+  reply: string | null;
+  replyBytes: number;
+  elapsedMs: number;
+  note: string;
+}
+export interface LocalNetwork {
+  hostname: string;
+  interfaces: { name: string; addresses: string[]; loopback: boolean }[];
+  dnsServers: string[];
+}
+export interface HttpResponse {
+  status: number;
+  reason: string;
+  version: string;
+  url: string;
+  remoteAddr: string | null;
+  headers: [string, string][];
+  body: string;
+  bodyBytes: number;
+  truncated: boolean;
+  elapsedMs: number;
+}
+export interface CertInfo {
+  subject: string;
+  issuer: string;
+  serial: string;
+  notBefore: string;
+  notAfter: string;
+  daysLeft: number;
+  san: string[];
+  signatureAlgorithm: string;
+  publicKey: string;
+  sha256: string;
+  isCa: boolean;
+}
+export interface TlsReport {
+  host: string;
+  port: number;
+  address: string;
+  trusted: boolean;
+  trustError: string | null;
+  protocol: string;
+  cipherSuite: string;
+  alpn: string | null;
+  chain: CertInfo[];
+  elapsedMs: number;
+}
+export type BandwidthEvent =
+  | { type: "progress"; bytes: number; elapsedMs: number; mbps: number }
+  | { type: "done"; bytes: number; elapsedMs: number; mbps: number; cancelled: boolean; error: string | null };
+
+export interface MonitorSample {
+  at: string;
+  hostname: string;
+  kernel: string;
+  distro: string;
+  cpus: number;
+  cpuPercent: number | null;
+  memTotalKb: number;
+  memAvailableKb: number;
+  swapTotalKb: number;
+  swapFreeKb: number;
+  load: [number, number, number];
+  uptimeSecs: number;
+  disks: { filesystem: string; mount: string; totalKb: number; usedKb: number }[];
+  net: { iface: string; rxBytes: number; txBytes: number; rxRate: number | null; txRate: number | null }[];
+  processes: { pid: number; user: string; cpu: number; mem: number; command: string }[];
+}
+export type MonitorEvent = { type: "sample"; sample: MonitorSample } | { type: "error"; message: string } | { type: "stopped" };
+export interface MonitorSummary {
+  id: string;
+  sessionId: string;
+  last: MonitorSample | null;
+}

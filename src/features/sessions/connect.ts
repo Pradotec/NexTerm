@@ -1,5 +1,5 @@
 import { createElement } from "react";
-import { FolderTree } from "lucide-react";
+import { Activity, FolderTree } from "lucide-react";
 import { toast } from "sonner";
 import type { Session } from "@/types";
 import { useWorkspace } from "@/stores/workspace";
@@ -25,11 +25,23 @@ export function openSftp(session: Session): string | null {
   });
 }
 
+/** Opens the monitoring tab. Monitoring itself only starts on the user's request. */
+export function openMonitor(session: Session): string {
+  return useWorkspace.getState().openSessionView("monitor", `${session.name} · monitor`, {
+    sessionId: session.id,
+    environment: session.environment,
+    color: session.color,
+  });
+}
+
 /** Extra per-session actions shown in context menus and the command palette. */
 export function sessionExtraActions(session: Session): MenuEntry[] {
   const out: MenuEntry[] = [];
   if (session.protocol === "ssh" || session.protocol === "sftp") {
     out.push({ label: "Open SFTP browser", icon: createElement(FolderTree), onSelect: () => openSftp(session) });
+  }
+  if (session.protocol === "ssh") {
+    out.push({ label: "Monitor server", icon: createElement(Activity), onSelect: () => openMonitor(session) });
   }
   return out;
 }

@@ -13,6 +13,8 @@
   --nx-text-2: #9ba7b5;
   --nx-muted: #657181;
   --nx-accent: #5b9cf5;
+  --nx-chart-1: #5b9cf5;
+  --nx-chart-2: #c97a30;
   --nx-success: #36b879;
   --nx-warning: #e5ad4e;
   --nx-error: #e45c68;
@@ -22,6 +24,8 @@
 }
 
 [data-theme="light"] {
+  --nx-chart-1: #2f6fd0;
+  --nx-chart-2: #b8641e;
   --nx-bg: #f6f7f9;
   --nx-sidebar: #eceef2;
   --nx-secondary: #ffffff;

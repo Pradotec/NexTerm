@@ -5,6 +5,7 @@
 import { fileHandlers, resetMockFiles, seedPreviewTransfers } from "./mock-files";
 import { demoData } from "./mock-demo";
 import { resetMockTools, seedDemoTools, toolHandlers } from "./mock-tools";
+import { netHandlers, resetMockNet } from "./mock-net";
 import type { Credential, Folder, Session, TerminalEvent } from "@/types";
 
 interface MockState {
@@ -26,6 +27,7 @@ export const mockState: MockState = { sessions: [], folders: [], settings: {}, c
 export function resetMockBackend() {
   resetMockFiles();
   resetMockTools();
+  resetMockNet();
   mockState.sessions = [];
   mockState.folders = [];
   mockState.settings = {};
@@ -234,7 +236,7 @@ function mockTerminal(channel: { onmessage: (e: TerminalEvent) => void }, title:
   return { id, kind: "local", sessionId: null, title };
 }
 
-Object.assign(handlers, fileHandlers, toolHandlers(() => mockState.sessions));
+Object.assign(handlers, fileHandlers, toolHandlers(() => mockState.sessions), netHandlers(() => mockState.sessions));
 
 let demoHistory: import("@/types").ConnectionEvent[] = [];
 if (typeof window !== "undefined" && /[?&]demo\b/.test(window.location.search)) {

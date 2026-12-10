@@ -8,6 +8,8 @@ pub mod database;
 pub mod error;
 pub mod filesystem;
 pub mod models;
+pub mod monitoring;
+pub mod network;
 pub mod rdp;
 pub mod security;
 pub mod sftp;
@@ -99,6 +101,8 @@ pub fn run() {
                 tunnels: tunnels::TunnelManager::default(),
                 vnc: vnc::VncManager::default(),
                 rdp: rdp::RdpManager::default(),
+                net: commands::network::NetRuns::default(),
+                monitors: monitoring::MonitorManager::default(),
                 paths: AppPaths { data_dir, database, log_dir, edit_dir },
             });
             Ok(())
@@ -111,6 +115,8 @@ pub fn run() {
                         state.tunnels.stop_all();
                         state.vnc.close_all();
                         state.rdp.stop_all();
+                        state.net.cancel_all();
+                        state.monitors.stop_all();
                         for conn in state.sftp.drain() {
                             tauri::async_runtime::block_on(conn.close());
                         }
@@ -223,6 +229,21 @@ pub fn run() {
             commands::terminal::connect_telnet,
             commands::terminal::open_serial,
             commands::terminal::list_serial_ports,
+            commands::network::net_run_process,
+            commands::network::net_cancel,
+            commands::network::net_dns,
+            commands::network::net_reverse_dns,
+            commands::network::net_port_check,
+            commands::network::net_udp_probe,
+            commands::network::net_whois,
+            commands::network::net_local_info,
+            commands::network::net_public_ip,
+            commands::network::net_http,
+            commands::network::net_tls,
+            commands::network::net_bandwidth,
+            commands::remote::monitor_start,
+            commands::remote::monitor_stop,
+            commands::remote::monitor_list,
             commands::remote::vnc_connect,
             commands::remote::vnc_input,
             commands::remote::vnc_disconnect,

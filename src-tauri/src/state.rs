@@ -27,5 +27,7 @@ pub struct AppState {
     pub tunnels: TunnelManager,
     pub vnc: VncManager,
     pub rdp: RdpManager,
+    pub net: crate::commands::network::NetRuns,
+    pub monitors: crate::monitoring::MonitorManager,
     pub paths: AppPaths,
 }

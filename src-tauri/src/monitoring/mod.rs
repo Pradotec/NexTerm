@@ -1,0 +1,146 @@
+//! SSH-based monitoring of Linux servers. Disabled until the user starts it
+//! for a session. Each sample runs ONE fixed, read-only command (no user
+//! input is ever interpolated) and parses /proc, df and ps output.
+
+pub mod parse;
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde::Serialize;
+use tokio::sync::oneshot;
+
+use crate::error::AppResult;
+use crate::ssh::{self, SshHandle};
+pub use parse::{Sample, Snapshot};
+
+/// The only command monitoring ever runs. Read-only.
+pub const PROBE: &str = "LC_ALL=C; export LC_ALL; \
+echo @@stat; head -n 1 /proc/stat; \
+echo @@mem; cat /proc/meminfo; \
+echo @@load; cat /proc/loadavg; \
+echo @@uptime; cat /proc/uptime; \
+echo @@net; cat /proc/net/dev; \
+echo @@df; df -kP 2>/dev/null; \
+echo @@host; hostname; \
+echo @@kernel; uname -r; \
+echo @@os; cat /etc/os-release 2>/dev/null; \
+echo @@nproc; nproc 2>/dev/null || grep -c ^processor /proc/cpuinfo; \
+echo @@ps; ps -eo pid,user,pcpu,pmem,comm --sort=-pcpu 2>/dev/null | head -n 16; \
+echo @@end";
+
+pub const MIN_INTERVAL: u64 = 5;
+pub const MAX_INTERVAL: u64 = 3600;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum MonitorEvent {
+    Sample { sample: Box<Sample> },
+    Error { message: String },
+    Stopped,
+}
+
+struct Running {
+    stop: Option<oneshot::Sender<()>>,
+    session_id: String,
+    last: Option<Sample>,
+}
+
+#[derive(Default, Clone)]
+pub struct MonitorManager {
+    inner: Arc<Mutex<HashMap<String, Running>>>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MonitorSummary {
+    pub id: String,
+    pub session_id: String,
+    pub last: Option<Sample>,
+}
+
+impl MonitorManager {
+    pub fn start(
+        &self,
+        id: String,
+        session_id: String,
+        handle: SshHandle,
+        jump: Option<SshHandle>,
+        interval: Duration,
+        on_event: impl Fn(MonitorEvent) + Send + Sync + 'static,
+    ) {
+        let (stop_tx, mut stop_rx) = oneshot::channel();
+        self.inner.lock().unwrap().insert(id.clone(), Running { stop: Some(stop_tx), session_id, last: None });
+        let inner = self.inner.clone();
+        tokio::spawn(async move {
+            let mut prev: Option<Snapshot> = None;
+            let mut failures = 0;
+            loop {
+                let result = tokio::time::timeout(Duration::from_secs(30), ssh::exec(&handle, PROBE, 256 * 1024)).await;
+                match result {
+                    Ok(Ok((_, out))) => {
+                        failures = 0;
+                        let snap = parse::parse(&out);
+                        let sample = parse::sample(&snap, prev.as_ref());
+                        if let Some(r) = inner.lock().unwrap().get_mut(&id) {
+                            r.last = Some(sample.clone());
+                        }
+                        on_event(MonitorEvent::Sample { sample: Box::new(sample) });
+                        prev = Some(snap);
+                    }
+                    Ok(Err(e)) => {
+                        failures += 1;
+                        on_event(MonitorEvent::Error { message: e.to_string() });
+                    }
+                    Err(_) => {
+                        failures += 1;
+                        on_event(MonitorEvent::Error { message: "the monitoring command timed out".into() });
+                    }
+                }
+                if failures >= 3 || handle.is_closed() {
+                    on_event(MonitorEvent::Error { message: "monitoring stopped after repeated failures".into() });
+                    break;
+                }
+                tokio::select! {
+                    _ = tokio::time::sleep(interval) => {}
+                    _ = &mut stop_rx => break,
+                }
+            }
+            inner.lock().unwrap().remove(&id);
+            let _ = handle.disconnect(russh::Disconnect::ByApplication, "", "en").await;
+            if let Some(j) = jump {
+                let _ = j.disconnect(russh::Disconnect::ByApplication, "", "en").await;
+            }
+            on_event(MonitorEvent::Stopped);
+        });
+    }
+
+    pub fn stop(&self, id: &str) -> bool {
+        match self.inner.lock().unwrap().get_mut(id).and_then(|r| r.stop.take()) {
+            Some(tx) => tx.send(()).is_ok(),
+            None => false,
+        }
+    }
+
+    pub fn stop_all(&self) {
+        for r in self.inner.lock().unwrap().values_mut() {
+            if let Some(tx) = r.stop.take() {
+                let _ = tx.send(());
+            }
+        }
+    }
+
+    pub fn summaries(&self) -> Vec<MonitorSummary> {
+        self.inner
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(id, r)| MonitorSummary { id: id.clone(), session_id: r.session_id.clone(), last: r.last.clone() })
+            .collect()
+    }
+}
+
+pub fn clamp_interval(secs: u64) -> AppResult<Duration> {
+    Ok(Duration::from_secs(secs.clamp(MIN_INTERVAL, MAX_INTERVAL)))
+}
