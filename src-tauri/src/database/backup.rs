@@ -181,6 +181,23 @@ pub fn cancel_restore(database: &Path) -> bool {
     std::fs::remove_file(pending_path(database)).is_ok()
 }
 
+/// `rename` with a few retries: on Windows a file closed a moment ago (SQLite
+/// worker thread, antivirus scan) can stay locked briefly.
+fn rename_retry(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut attempt = 0;
+    loop {
+        match std::fs::rename(from, to) {
+            Ok(()) => return Ok(()),
+            Err(e) if attempt < 20 && cfg!(windows) => {
+                attempt += 1;
+                tracing::debug!(error = %e, attempt, "file still locked, retrying rename");
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
 /// Called at startup before the database is opened. The current database
 /// (with its WAL files) is renamed `nexterm.pre-restore-<time>.db`, never
 /// deleted. Returns the path it was moved to.
@@ -192,15 +209,15 @@ pub fn apply_pending_restore(database: &Path) -> AppResult<Option<PathBuf>> {
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
     let kept = database.with_file_name(format!("nexterm.pre-restore-{stamp}.db"));
     if database.exists() {
-        std::fs::rename(database, &kept)?;
+        rename_retry(database, &kept)?;
         for suffix in ["-wal", "-shm"] {
             let side = PathBuf::from(format!("{}{suffix}", database.display()));
             if side.exists() {
-                std::fs::rename(&side, PathBuf::from(format!("{}{suffix}", kept.display())))?;
+                rename_retry(&side, &PathBuf::from(format!("{}{suffix}", kept.display())))?;
             }
         }
     }
-    std::fs::rename(&pending, database)?;
+    rename_retry(&pending, database)?;
     Ok(Some(kept))
 }
 
