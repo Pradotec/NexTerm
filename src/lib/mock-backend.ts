@@ -2,7 +2,8 @@
 // desktop runtime: by unit tests and by UI previews. It never runs inside
 // the packaged application (see transport.ts).
 
-import { fileHandlers, resetMockFiles } from "./mock-files";
+import { fileHandlers, resetMockFiles, seedPreviewTransfers } from "./mock-files";
+import { demoData } from "./mock-demo";
 import type { Credential, Folder, Session, TerminalEvent } from "@/types";
 
 interface MockState {
@@ -163,7 +164,7 @@ const handlers: Record<string, Handler> = {
   trust_host_key: () => undefined,
   list_known_hosts: () => [],
   remove_known_host: () => undefined,
-  list_connection_history: () => [],
+  list_connection_history: () => demoHistory,
   clear_connection_history: () => 0,
   dashboard_stats: () => ({
     totalSessions: mockState.sessions.length,
@@ -175,8 +176,8 @@ const handlers: Record<string, Handler> = {
     byEnvironment: Object.entries(
       mockState.sessions.reduce<Record<string, number>>((a, s) => ((a[s.environment] = (a[s.environment] ?? 0) + 1), a), {}),
     ),
-    failures24h: 0,
-    connections24h: 0,
+    failures24h: demoHistory.filter((h) => h.event === "error").length,
+    connections24h: demoHistory.filter((h) => h.event === "connected").length,
   }),
   recent_sessions: () => mockState.sessions.filter((s) => s.lastConnectedAt),
   app_info: () => ({
@@ -232,6 +233,15 @@ function mockTerminal(channel: { onmessage: (e: TerminalEvent) => void }, title:
 }
 
 Object.assign(handlers, fileHandlers);
+
+let demoHistory: import("@/types").ConnectionEvent[] = [];
+if (typeof window !== "undefined" && /[?&]demo\b/.test(window.location.search)) {
+  const d = demoData();
+  mockState.folders = d.folders;
+  mockState.sessions = d.sessions;
+  demoHistory = d.history;
+  (window as unknown as Record<string, unknown>).__nxSeedTransfers = seedPreviewTransfers;
+}
 
 export async function mockInvoke<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
   const h = handlers[cmd];
