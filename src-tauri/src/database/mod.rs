@@ -1,6 +1,7 @@
 //! SQLite persistence (SQLx). All writes that touch several tables run inside
 //! a transaction. Migrations are embedded in the binary.
 
+pub mod backup;
 pub mod credentials;
 pub mod folders;
 pub mod history;

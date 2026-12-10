@@ -445,6 +445,17 @@ export function netHandlers(
       m?.chan.onmessage({ type: "stopped" });
       return !!m;
     },
+    backup_list_auto: () => [
+      { path: "C:\\Users\\admin\\AppData\\Roaming\\NexTerm\\backups\\auto-2026-12-10.ntbak", bytes: 412_672, modified: new Date(Date.now() - 3_600_000).toISOString(), schemaVersion: 5, sessions: sessions().length, folders: 4, credentials: 3, sshKeys: 2, tunnels: 3, macros: 3 },
+      { path: "C:\\Users\\admin\\AppData\\Roaming\\NexTerm\\backups\\auto-2026-12-09.ntbak", bytes: 409_600, modified: new Date(Date.now() - 90_000_000).toISOString(), schemaVersion: 5, sessions: sessions().length, folders: 4, credentials: 3, sshKeys: 2, tunnels: 3, macros: 3 },
+    ],
+    backup_inspect: ({ path }) => ({ path, bytes: 409_600, modified: null, schemaVersion: 5, sessions: sessions().length, folders: 0, credentials: 0, sshKeys: 0, tunnels: 0, macros: 0 }),
+    backup_create: ({ path }) => ({ path, bytes: 409_600, modified: null, schemaVersion: 5, sessions: sessions().length, folders: 0, credentials: 0, sshKeys: 0, tunnels: 0, macros: 0 }),
+    backup_restore: ({ path }) => ({ info: { path, bytes: 409_600, modified: null, schemaVersion: 5, sessions: 0, folders: 0, credentials: 0, sshKeys: 0, tunnels: 0, macros: 0 }, restartRequired: true }),
+    backup_cancel_restore: () => false,
+    crash_reports_pending: () => [],
+    crash_reports_dismiss: () => 0,
+    log_frontend_error: () => null,
     monitor_list: (): MonitorSummary[] =>
       [...monitors.entries()].map(([id, m]) => ({
         id,

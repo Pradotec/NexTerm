@@ -11,20 +11,33 @@ runs without a browser, without a web server and without an internet connection.
 
 ## Status
 
-Version 0.1.0 — Phase 1 (foundation) complete, Phase 2 (terminal & SSH) implemented. See [ROADMAP.md](ROADMAP.md)
-for the detailed checklist. Modules that are not built yet (SFTP, tunnels, RDP/VNC, network tools, monitoring)
-are shown in the app as clearly-labelled roadmap entries and never pretend to work.
+Version 0.1.0 + unreleased Phases 3–7. See [ROADMAP.md](ROADMAP.md) for the detailed checklist, including
+what is tested against real servers and what is not yet.
 
-| Works today | |
+| Module | |
 |---|---|
 | Session manager | Create / edit / duplicate / delete, nested folders, drag & drop, favorites, tags, environments (PROD/STAGING/…), search with `tag:` `env:` `proto:` `is:fav`, sorting, multi-select & bulk actions, JSON import/export (never includes secrets) |
-| Local terminal | Native pseudo-console (ConPTY on Windows, openpty on Linux/macOS); auto-detected shells (PowerShell, Windows PowerShell, CMD, WSL, Git Bash, bash, zsh, fish) |
-| SSH terminal | Password, private key (+ passphrase), SSH agent (OpenSSH agent / Pageant on Windows), keyboard-interactive; strict host-key verification; bastion / jump host; keepalive; startup command; env vars; live resize |
-| Terminal UI | xterm.js with WebGL renderer (automatic fallback), tabs, horizontal/vertical splits, search, copy/paste, true color, Unicode 11, synchronized input across panes |
+| Terminals | Local (ConPTY / openpty, auto-detected shells), SSH, Telnet, Serial; xterm.js with WebGL, tabs, splits, search, synchronized input |
+| SSH | Password, key (+ passphrase), agent (OpenSSH agent / Pageant), keyboard-interactive; strict host-key verification; bastion; keepalive |
+| SFTP | Dual-pane explorer, transfer manager (pause/resume/retry, conflict handling), permissions, Monaco remote editor |
+| SSH keys & tunnels | Key generation/import/export; local, remote and SOCKS tunnels with live status |
+| Multi-exec & macros | Run commands on several servers with per-server results; macros with preview before running |
+| Remote desktop | Embedded VNC viewer; RDP launched through FreeRDP / mstsc (separate window, not yet tested against a real RDP server) |
+| Network tools | Ping, traceroute, DNS, WHOIS, TCP/UDP checks, HTTP tester, TLS inspection, bandwidth, routes, connections |
+| Monitoring | Off by default; SSH-based CPU/memory/disk/network/process charts |
 | Credential vault | Windows Credential Manager / macOS Keychain / Linux Secret Service. SQLite stores only references |
-| Workspace | Custom title bar, resizable/collapsible sidebar, details panel, Ctrl+K global search, command palette, restore closed tab, persisted layout and window state |
-| Dashboard & history | Real data only: configured servers, open connections, favorites, recent sessions, connection activity, failures; filterable history with date ranges |
-| Settings | Theme (dark / light / system), accent color, density, terminal font/cursor/scrollback/renderer, connection defaults, security, storage, shortcuts |
+| Dashboard & history | Real data only; customizable widgets; connections, activity, commands and transfers history |
+| Maintenance | Backup & restore, daily automatic backups, local crash reports, update check |
+
+## Screenshots
+
+| | |
+|---|---|
+| ![Dashboard](docs/screenshots/01-dashboard.png) | ![Split terminals](docs/screenshots/02-terminal-split.png) |
+| ![SFTP explorer](docs/screenshots/03-sftp.png) | ![Server monitoring](docs/screenshots/07-monitoring.png) |
+| ![Network tools](docs/screenshots/08-network-tls.png) | ![Light theme](docs/screenshots/17-dashboard-light.png) |
+
+More in [docs/screenshots](docs/screenshots). They are taken from the UI running on demo data.
 
 ## Install (Windows)
 
@@ -33,6 +46,9 @@ Download from the GitHub Actions artifacts (or a Release):
 - `NexTerm_x64-setup.exe` — NSIS installer (per-user or per-machine, Start Menu shortcut, uninstaller)
 - `NexTerm_x64.msi` — MSI package for managed deployment
 - `NexTerm.exe` — the application binary
+
+Optional: install [FreeRDP](https://www.freerdp.com/) to open RDP sessions on Linux/macOS (Windows can use
+the built-in Remote Desktop client).
 
 The installer embeds the WebView2 bootstrapper, so a clean Windows 10 machine gets the runtime installed
 automatically (Windows 11 ships with it). No Node.js, Rust or other developer tools are required.

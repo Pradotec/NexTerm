@@ -32,6 +32,7 @@ export function demoData(): { folders: Folder[]; sessions: Session[]; history: C
     s("s-stgdb", { name: "db-staging", host: "db.stg.example.internal", folderId: "f-stg", environment: "staging", tags: ["postgres"] }),
     s("s-win", { name: "win-ad-01", host: "10.0.9.5", protocol: "rdp", folderId: "f-lab", environment: "test", username: "Administrator", authMethod: "password", privateKeyPath: null, tags: ["windows"] }),
     s("s-pi", { name: "raspberry-lab", host: "192.168.1.40", folderId: "f-lab", environment: "development", favorite: true, username: "pi", tags: ["arm"] }),
+    s("s-vnc", { name: "kiosk-display", host: "10.0.7.20", protocol: "vnc", folderId: "f-lab", environment: "development", username: null, authMethod: "password", privateKeyPath: null, tags: ["vnc"] }),
     s("s-local", { name: "PowerShell", host: "", protocol: "local", environment: "local", username: null, authMethod: "none", privateKeyPath: null }),
   ];
   const ev = (i: number, sid: string, event: ConnectionEvent["event"], mins: number, message: string | null = null): ConnectionEvent => {

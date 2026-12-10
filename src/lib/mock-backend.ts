@@ -58,6 +58,8 @@ function validate(input: Record<string, unknown>) {
 
 type Handler = (args: Record<string, any>) => unknown;
 
+let demoMode = false;
+
 const handlers: Record<string, Handler> = {
   list_sessions: () => mockState.sessions,
   get_session: ({ id }) => mockState.sessions.find((s) => s.id === id) ?? fail("not_found", `session ${id}`),
@@ -164,11 +166,11 @@ const handlers: Record<string, Handler> = {
   delete_credential: ({ id }) => {
     mockState.credentials = mockState.credentials.filter((c) => c.id !== id);
   },
-  vault_info: () => ({ backend: "Preview (in-memory)", persistent: false }),
+  vault_info: () => (demoMode ? { backend: "Windows Credential Manager", persistent: true } : { backend: "Preview (in-memory)", persistent: false }),
   trust_host_key: () => undefined,
   list_known_hosts: () => [],
   remove_known_host: () => undefined,
-  list_connection_history: () => demoHistory,
+  list_connection_history: ({ query }) => demoHistory.filter((h) => !query?.event || h.event === query.event).slice(0, query?.limit ?? 500),
   clear_connection_history: () => 0,
   dashboard_stats: () => ({
     totalSessions: mockState.sessions.length,
@@ -187,12 +189,12 @@ const handlers: Record<string, Handler> = {
   app_info: () => ({
     name: "NexTerm",
     version: "0.1.0",
-    os: "preview",
-    arch: "",
-    dataDir: "(preview)",
-    databasePath: "(preview)",
-    logDir: "(preview)",
-    vaultBackend: "Preview (in-memory)",
+    os: demoMode ? "windows" : "preview",
+    arch: demoMode ? "x86_64" : "",
+    dataDir: demoMode ? "C:\\Users\\admin\\AppData\\Roaming\\NexTerm" : "(preview)",
+    databasePath: demoMode ? "C:\\Users\\admin\\AppData\\Roaming\\NexTerm\\nexterm.db" : "(preview)",
+    logDir: demoMode ? "C:\\Users\\admin\\AppData\\Local\\NexTerm\\logs" : "(preview)",
+    vaultBackend: demoMode ? "Windows Credential Manager" : "Preview (in-memory)",
   }),
   list_shells: () => [{ id: "preview", name: "Preview shell", program: "preview", args: [], isDefault: true }],
   open_local_terminal: ({ onEvent }) => mockTerminal(onEvent, "Preview shell"),
@@ -240,6 +242,7 @@ Object.assign(handlers, fileHandlers, toolHandlers(() => mockState.sessions), ne
 
 let demoHistory: import("@/types").ConnectionEvent[] = [];
 if (typeof window !== "undefined" && /[?&]demo\b/.test(window.location.search)) {
+  demoMode = true;
   const d = demoData();
   mockState.folders = d.folders;
   mockState.sessions = d.sessions;

@@ -5,10 +5,12 @@ import { useSettings, type Settings } from "@/stores/settings";
 import { useAppInfo, useShells } from "@/hooks/useData";
 import { Input, Select } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { confirmDialog } from "@/components/ui/prompt";
 import { Kbd, Switch } from "@/components/ui/misc";
 import { SHORTCUTS } from "@/lib/shortcuts";
 import { cn, shortcutLabel } from "@/lib/utils";
 import { writeClipboard } from "@/lib/clipboard";
+import { BackupSettings, UpdateCheck } from "@/features/maintenance/Maintenance";
 
 type SectionId = "appearance" | "terminal" | "connections" | "security" | "storage" | "shortcuts" | "advanced" | "about";
 
@@ -235,6 +237,8 @@ export function SettingsView() {
                 <BoolSetting k="workspace.restoreTabs" />
               </Row>
               <p className="pt-3 text-[0.82rem] text-muted">Session import/export is available from the sidebar menu. Exports never contain passwords or keys.</p>
+              <h3 className="pt-5 text-[0.95rem] font-semibold text-fg">Backup &amp; restore</h3>
+              <BackupSettings />
             </>
           )}
 
@@ -266,7 +270,7 @@ export function SettingsView() {
                   variant="danger"
                   size="sm"
                   onClick={async () => {
-                    if (!window.confirm("Reset all settings to defaults? Sessions and credentials are not affected.")) return;
+                    if (!(await confirmDialog({ title: "Reset all settings?", message: "Settings return to their defaults. Sessions and credentials are not affected.", confirmLabel: "Reset", danger: true }))) return;
                     await reset();
                     toast.success("Settings reset");
                   }}
@@ -284,7 +288,10 @@ export function SettingsView() {
               <div>
                 Platform: {info.data?.os} {info.data?.arch}
               </div>
-              <div>Logs: {info.data?.logDir}</div>
+              <div>Logs and crash reports: {info.data?.logDir}</div>
+              <div className="pt-3">
+                <UpdateCheck />
+              </div>
             </div>
           )}
         </div>

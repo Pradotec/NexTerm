@@ -54,8 +54,7 @@ import type {
   SessionInput,
   ShellInfo,
   TerminalEvent,
-  TerminalInfo,
-} from "@/types";
+  TerminalInfo, BackupInfo, CrashReport } from "@/types";
 
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   try {
@@ -314,4 +313,14 @@ export const api = {
   },
   monitorStop: (id: string) => call<boolean>("monitor_stop", { id }),
   monitorList: () => call<MonitorSummary[]>("monitor_list"),
+
+  // Maintenance
+  backupCreate: (path: string) => call<BackupInfo>("backup_create", { path }),
+  backupInspect: (path: string) => call<BackupInfo>("backup_inspect", { path }),
+  backupListAuto: () => call<BackupInfo[]>("backup_list_auto"),
+  backupRestore: (path: string) => call<{ info: BackupInfo; restartRequired: boolean }>("backup_restore", { path }),
+  backupCancelRestore: () => call<boolean>("backup_cancel_restore"),
+  crashReportsPending: () => call<CrashReport[]>("crash_reports_pending"),
+  crashReportsDismiss: () => call<number>("crash_reports_dismiss"),
+  logFrontendError: (message: string, stack: string | null) => call<void>("log_frontend_error", { message, stack }),
 };

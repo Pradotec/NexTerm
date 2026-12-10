@@ -35,6 +35,7 @@ import { Button } from "@/components/ui/button";
 import { openLocalShell } from "@/features/sessions/connect";
 import { SquareTerminal } from "lucide-react";
 import type { Tab } from "@/stores/workspace";
+import { CrashNotice, ViewErrorBoundary } from "@/features/maintenance/Maintenance";
 
 function TabContent({ tab, visible }: { tab: Tab; visible: boolean }) {
   switch (tab.kind) {
@@ -143,7 +144,9 @@ export default function App() {
                     className="absolute inset-0"
                     style={{ visibility: visible ? "visible" : "hidden", zIndex: visible ? 1 : 0 }}
                   >
-                    <TabContent tab={t} visible={visible} />
+                    <ViewErrorBoundary name={t.kind}>
+                      <TabContent tab={t} visible={visible} />
+                    </ViewErrorBoundary>
                   </div>
                 );
               })}
@@ -158,6 +161,7 @@ export default function App() {
       <PromptHost />
       <SshPromptHost />
       <MacroShortcutHost />
+      <CrashNotice />
       <Toaster
         theme={settings["appearance.theme"] === "light" ? "light" : "dark"}
         position="bottom-right"

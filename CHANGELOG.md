@@ -3,6 +3,15 @@
 All notable changes to NexTerm are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/),
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- **SFTP & editor (Phase 3):** dual-pane explorer, transfer queue with pause/resume/cancel/retry and conflict handling (replace/skip/rename/cancel), permissions, Monaco remote editor with conflict detection.
+- **SSH advanced (Phase 4):** SSH key manager (generate/import/export), local/remote/dynamic tunnels, multi-server execution with safeguards, macros with shortcut previews.
+- **Remote desktop (Phase 5):** embedded VNC viewer (Rust RFB client), RDP via FreeRDP/mstsc in a separate window, Telnet and Serial terminals.
+- **Network & monitoring (Phase 6):** network toolbox (ping, traceroute, DNS, WHOIS, port check, UDP, HTTP, TLS, bandwidth, local info, consented public IP), SSH-based server monitoring with charts, new dashboard widgets with customizable visibility.
+- **Production readiness (Phase 7):** database backup & restore (manual and daily automatic), local crash reports, error isolation per view, "Check for updates".
+
 ## [0.1.0] — 2026-12-10
 
 ### Added

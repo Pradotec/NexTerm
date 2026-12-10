@@ -7,6 +7,7 @@ pub mod commands;
 pub mod database;
 pub mod error;
 pub mod filesystem;
+pub mod logging;
 pub mod models;
 pub mod monitoring;
 pub mod network;
@@ -76,7 +77,15 @@ pub fn run() {
             let data_dir = app.path().app_data_dir()?;
             let log_dir = app.path().app_log_dir().unwrap_or_else(|_| data_dir.join("logs"));
             std::fs::create_dir_all(&data_dir)?;
+            logging::install_crash_handler(log_dir.clone(), app.package_info().version.to_string());
             let database = data_dir.join("nexterm.db");
+            match database::backup::apply_pending_restore(&database) {
+                Ok(Some(kept)) => tracing::info!(previous = %kept.display(), "restored database from backup"),
+                Ok(None) => {}
+                Err(e) => {
+                    tracing::error!(error = %e, "could not apply the pending restore; keeping the current database")
+                }
+            }
             tracing::info!(path = %database.display(), "opening database");
             let db = tauri::async_runtime::block_on(database::Db::open(&database))
                 .map_err(|e| Box::<dyn std::error::Error>::from(e.to_string()))?;
@@ -86,6 +95,16 @@ pub fn run() {
                 .and_then(|s| s.get("history.retentionDays").and_then(|v| v.as_i64()))
                 .unwrap_or(90);
             let _ = tauri::async_runtime::block_on(db.prune_history(retention));
+            // Daily automatic snapshot (kept: 7), off the startup path.
+            {
+                let db = db.clone();
+                let data_dir = data_dir.clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Err(e) = db.auto_backup(&data_dir).await {
+                        tracing::warn!(error = %e, "automatic backup failed");
+                    }
+                });
+            }
             let vault = tauri::async_runtime::block_on(async { tokio::task::spawn_blocking(select_vault).await })
                 .unwrap_or_else(|_| Arc::new(MemorySecretStore::default()));
             // Managed editor workspace: recreated empty at every start.
@@ -125,6 +144,14 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            commands::maintenance::backup_create,
+            commands::maintenance::backup_inspect,
+            commands::maintenance::backup_list_auto,
+            commands::maintenance::backup_restore,
+            commands::maintenance::backup_cancel_restore,
+            commands::maintenance::crash_reports_pending,
+            commands::maintenance::crash_reports_dismiss,
+            commands::maintenance::log_frontend_error,
             commands::sessions::list_sessions,
             commands::sessions::get_session,
             commands::sessions::create_session,

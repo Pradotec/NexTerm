@@ -8,7 +8,7 @@ export interface Series {
 }
 
 const H = 150;
-const PAD = { l: 44, r: 10, t: 10, b: 20 };
+const PAD = { l: 64, r: 10, t: 10, b: 20 };
 
 function niceMax(v: number) {
   if (v <= 0) return 1;

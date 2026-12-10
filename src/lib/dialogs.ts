@@ -49,3 +49,22 @@ export async function pickSavePath(defaultName: string, title?: string): Promise
   const { save } = await import("@tauri-apps/plugin-dialog");
   return save({ defaultPath: defaultName, title });
 }
+
+export async function pickBackupSave(defaultName: string): Promise<string | null> {
+  if (!isTauri()) return null;
+  const { save } = await import("@tauri-apps/plugin-dialog");
+  return save({ defaultPath: defaultName, title: "Save NexTerm backup", filters: [{ name: "NexTerm backup", extensions: ["ntbak"] }] });
+}
+
+export async function pickBackupOpen(): Promise<string | null> {
+  if (!isTauri()) return null;
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const r = await open({ multiple: false, title: "Restore NexTerm backup", filters: [{ name: "NexTerm backup", extensions: ["ntbak", "db"] }] });
+  return typeof r === "string" ? r : null;
+}
+
+export async function relaunchApp() {
+  if (!isTauri()) return;
+  const { relaunch } = await import("@tauri-apps/plugin-process");
+  await relaunch();
+}

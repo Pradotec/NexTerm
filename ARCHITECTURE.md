@@ -26,7 +26,9 @@ localhost port and no browser involvement at runtime. The Vite dev server is use
 src/                      React frontend (presentation only)
   components/ui/          shadcn-style primitives on Radix (dialog, menus, tooltip, switch…)
   layouts/                TitleBar, Sidebar, TabBar, RightPanel, StatusBar
-  features/               dashboard, sessions, terminal, settings, history, vault, palette, placeholder
+  features/               dashboard, sessions, terminal, sftp, editor, ssh-keys, tunnels, multi-exec,
+                          macros, remote-desktop, network, monitoring, history, settings, vault,
+                          palette, maintenance
   stores/                 Zustand stores: workspace (tabs/splits), ui, settings, terminals
   hooks/                  TanStack Query hooks, global shortcuts, layout persistence
   lib/                    ipc (typed command wrappers), transport, sessions logic, shortcuts, mock backend
@@ -38,6 +40,14 @@ src-tauri/
   src/security/           validation (hosts, paths, names), secret store (keyring)
   src/terminal/           terminal manager, local PTY, shell detection, UTF-8 stream decoder
   src/ssh/                SSH engine: connect, host-key check, auth, jump host, shell, exec
+  src/sftp/, transfer/    SFTP sessions and the transfer queue (pause/resume, conflicts)
+  src/tunnels/            local / remote / dynamic (SOCKS5) forwarding
+  src/vnc/                RFB client (protocol, decoders) streaming frame batches to the UI
+  src/rdp/                FreeRDP / mstsc launcher (separate process)
+  src/network/            diagnostics: DNS, port checks, HTTP, TLS, WHOIS, system tools
+  src/monitoring/         SSH probe + parser for server metrics
+  src/logging/            crash reports
+  src/database/backup.rs  snapshot (VACUUM INTO), inspection, staged restore
   migrations/             SQLite schema migrations (embedded at compile time)
   capabilities/           Tauri least-privilege permissions
   tests/                  integration tests (database, real SSH server)
@@ -45,8 +55,7 @@ docs/                     architecture, development, security, user guide
 ```
 
 The suggested `src/frontend/...` path from the original specification was flattened to `src/` (Vite/Tauri
-convention); the module split is otherwise as specified. `sftp/`, `tunnels/`, `rdp/`, `vnc/`, `monitoring/`
-and `network/` backend modules will be added in their phases.
+convention); the module split is otherwise as specified.
 
 ## IPC design
 
@@ -83,6 +92,34 @@ Built on [`russh`](https://github.com/Eugeny/russh) (pure Rust, Apache-2.0). Flo
 4. Authenticate (password / key / agent / keyboard-interactive / none).
 5. Open a session channel: env vars, PTY, shell, optional startup command; pump data both ways.
 
+## Remote desktop
+
+* **VNC** — implemented in Rust (`vnc/rfb.rs`) instead of binding LibVNCClient: no C dependency to ship on
+  Windows, and the protocol subset needed (RFB 3.3–3.8, VNC auth, ZRLE/CopyRect/Raw) is small. Decoded
+  rectangles are sent to the UI as compact binary batches over a channel and painted on a canvas.
+* **RDP** — FreeRDP is GPL-compatible but large; binding its library is planned. Today NexTerm starts
+  the system's FreeRDP client (or `mstsc` on Windows) as a separate, supervised process. Passwords go
+  through stdin (`/from-stdin`), never the command line; output lines are filtered before display.
+
+## Network tools and monitoring
+
+* System programs (ping, traceroute, route/netstat equivalents) are started with an argument vector, a
+  validated host and no shell; output streams line by line and can be cancelled.
+* DNS uses hickory-resolver; HTTP uses reqwest with rustls; TLS inspection records the certificate chain
+  and the platform verifier's verdict without sending any application data.
+* Monitoring runs one fixed, read-only command over SSH per interval and computes rates from deltas
+  in Rust. It is never started automatically.
+
+## Backup, restore and crash reports
+
+* Backups are SQLite snapshots made with `VACUUM INTO` into a temporary file renamed on success.
+* A restore is checked (SQLite header, `integrity_check`, schema version not newer than the app), copied
+  next to the database and applied at the next start *before* the pool opens; the previous database and
+  its WAL files are renamed, never deleted. One automatic snapshot per day is kept for 7 days.
+* A panic hook writes a local crash report (version, OS, location, truncated message, backtrace). The UI
+  mentions it at the next start. Each tab is wrapped in an error boundary so one broken view does not
+  blank the window; uncaught frontend errors go to the native log.
+
 ## Data model (SQLite)
 
 `sessions`, `folders`, `tags`, `session_tags`, `credentials` (metadata + vault reference only),
@@ -104,8 +141,10 @@ column with forward-compatible deserialization (unknown keys ignored, missing ke
 
 ## Testing
 
-* Rust unit tests (validation, models, UTF-8 decoder, PTY round-trip, secret store) and integration
-  tests (`tests/database.rs` against SQLite, `tests/ssh.rs` against a throwaway local `sshd`).
+* Rust unit tests (validation, models, UTF-8 decoder, PTY round-trip, secret store, RFB decoders, telnet,
+  network parsing, TLS, monitoring parser, backup/restore, crash reports) and integration tests:
+  `tests/database.rs` (SQLite), `tests/ssh.rs` (throwaway local `sshd`: SSH, SFTP, tunnels, telnet,
+  monitoring), `tests/vnc.rs` (Xvfb + x11vnc). Integration tests skip when the server binaries are absent.
 * Frontend tests with Vitest + Testing Library against an in-memory mock backend (`lib/mock-backend.ts`)
   that is only loaded outside the desktop runtime.
 * GitHub Actions: frontend checks, Rust fmt/clippy/tests on Windows/Linux/macOS, Windows installer build.

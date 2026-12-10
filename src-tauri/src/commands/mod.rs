@@ -5,6 +5,7 @@ pub mod credentials;
 pub mod files;
 pub mod folders;
 pub mod history;
+pub mod maintenance;
 pub mod network;
 pub mod remote;
 pub mod sessions;

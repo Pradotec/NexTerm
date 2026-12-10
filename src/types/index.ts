@@ -515,3 +515,22 @@ export interface MonitorSummary {
   sessionId: string;
   last: MonitorSample | null;
 }
+
+// Phase 7: maintenance
+export interface BackupInfo {
+  path: string;
+  bytes: number;
+  modified: string | null;
+  schemaVersion: number;
+  sessions: number;
+  folders: number;
+  credentials: number;
+  sshKeys: number;
+  tunnels: number;
+  macros: number;
+}
+export interface CrashReport {
+  path: string;
+  createdAt: string | null;
+  summary: string;
+}

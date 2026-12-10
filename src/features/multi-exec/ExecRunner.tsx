@@ -212,7 +212,7 @@ export function ExecRunner({
                       <span className="block truncate text-fg">{s.name}</span>
                       <span className="block truncate font-mono text-[0.75rem] text-muted">{s.host}</span>
                     </span>
-                    {s.environment !== "other" && <Badge color={envColor(s.environment)}>{s.environment.slice(0, 4)}</Badge>}
+                    {s.environment !== "other" && <Badge color={envColor(s.environment)}>{({ production: "PROD", staging: "STAG", development: "DEV", test: "TEST", local: "LOCAL" } as Record<string, string>)[s.environment] ?? s.environment}</Badge>}
                   </label>
                 </li>
               ))}
