@@ -1,0 +1,105 @@
+// Typed wrappers for every backend command. The frontend never calls
+// `invoke` with raw strings outside this file.
+
+import { createChannel, invoke } from "./transport";
+import { toAppError } from "./errors";
+import type {
+  AppInfo,
+  BulkSessionUpdate,
+  ConnectionEvent,
+  Credential,
+  CredentialInput,
+  DashboardStats,
+  Folder,
+  HistoryQuery,
+  HostKeyPrompt,
+  ImportReport,
+  KnownHost,
+  Session,
+  SessionInput,
+  ShellInfo,
+  TerminalEvent,
+  TerminalInfo,
+} from "@/types";
+
+async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  try {
+    return await invoke<T>(cmd, args);
+  } catch (e) {
+    throw toAppError(e);
+  }
+}
+
+export const api = {
+  // Sessions
+  listSessions: () => call<Session[]>("list_sessions"),
+  getSession: (id: string) => call<Session>("get_session", { id }),
+  createSession: (input: SessionInput) => call<Session>("create_session", { input }),
+  updateSession: (id: string, input: SessionInput) => call<Session>("update_session", { id, input }),
+  deleteSessions: (ids: string[]) => call<number>("delete_sessions", { ids }),
+  duplicateSession: (id: string) => call<Session>("duplicate_session", { id }),
+  setSessionFavorite: (id: string, favorite: boolean) => call<Session>("set_session_favorite", { id, favorite }),
+  moveSessions: (ids: string[], folderId: string | null) => call<void>("move_sessions", { ids, folderId }),
+  bulkUpdateSessions: (ids: string[], update: BulkSessionUpdate) => call<void>("bulk_update_sessions", { ids, update }),
+  listTags: () => call<string[]>("list_tags"),
+  exportSessions: (path: string, ids?: string[]) => call<number>("export_sessions", { path, ids: ids ?? null }),
+  importSessions: (path: string) => call<ImportReport>("import_sessions", { path }),
+
+  // Folders
+  listFolders: () => call<Folder[]>("list_folders"),
+  createFolder: (name: string, parentId: string | null = null) =>
+    call<Folder>("create_folder", { input: { name, parentId, color: null } }),
+  renameFolder: (id: string, name: string) => call<Folder>("rename_folder", { id, name }),
+  moveFolder: (id: string, parentId: string | null) => call<Folder>("move_folder", { id, parentId }),
+  setFolderExpanded: (id: string, expanded: boolean) => call<void>("set_folder_expanded", { id, expanded }),
+  deleteFolder: (id: string) => call<void>("delete_folder", { id }),
+
+  // Settings & layout
+  getSettings: () => call<Record<string, unknown>>("get_settings"),
+  setSettings: (values: Record<string, unknown>) => call<void>("set_settings", { values }),
+  resetSettings: () => call<void>("reset_settings"),
+  getLayout: (name: string) => call<unknown | null>("get_layout", { name }),
+  saveLayout: (name: string, layout: unknown) => call<void>("save_layout", { name, layout }),
+
+  // Vault
+  listCredentials: () => call<Credential[]>("list_credentials"),
+  createCredential: (input: CredentialInput) => call<Credential>("create_credential", { input }),
+  updateCredential: (id: string, input: CredentialInput) => call<Credential>("update_credential", { id, input }),
+  deleteCredential: (id: string) => call<void>("delete_credential", { id }),
+  vaultInfo: () => call<{ backend: string; persistent: boolean }>("vault_info"),
+  trustHostKey: (prompt: HostKeyPrompt) => call<void>("trust_host_key", { prompt }),
+  listKnownHosts: () => call<KnownHost[]>("list_known_hosts"),
+  removeKnownHost: (id: string) => call<void>("remove_known_host", { id }),
+
+  // History & dashboard
+  listConnectionHistory: (query: HistoryQuery) => call<ConnectionEvent[]>("list_connection_history", { query }),
+  clearConnectionHistory: () => call<number>("clear_connection_history"),
+  dashboardStats: () => call<DashboardStats>("dashboard_stats"),
+  recentSessions: (limit = 10) => call<Session[]>("recent_sessions", { limit }),
+
+  // System
+  appInfo: () => call<AppInfo>("app_info"),
+  listShells: () => call<ShellInfo[]>("list_shells"),
+
+  // Terminals
+  async openLocalTerminal(
+    req: { sessionId?: string | null; shellId?: string | null; cols: number; rows: number },
+    onEvent: (e: TerminalEvent) => void,
+  ) {
+    const onEventChannel = await createChannel<TerminalEvent>(onEvent);
+    return call<TerminalInfo>("open_local_terminal", { request: req, onEvent: onEventChannel });
+  },
+  async connectSsh(
+    req: { sessionId: string; cols: number; rows: number },
+    secret: { password?: string; passphrase?: string } | null,
+    onEvent: (e: TerminalEvent) => void,
+  ) {
+    const onEventChannel = await createChannel<TerminalEvent>(onEvent);
+    return call<TerminalInfo>("connect_ssh", { request: req, secret, onEvent: onEventChannel });
+  },
+  testSshConnection: (sessionId: string, secret: { password?: string; passphrase?: string } | null) =>
+    call<{ ok: boolean; elapsedMs: number; remoteInfo: string | null }>("test_ssh_connection", { sessionId, secret }),
+  terminalWrite: (id: string, data: string) => call<void>("terminal_write", { id, data }),
+  terminalResize: (id: string, cols: number, rows: number) => call<void>("terminal_resize", { id, cols, rows }),
+  terminalClose: (id: string) => call<void>("terminal_close", { id }),
+};

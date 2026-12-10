@@ -1,0 +1,134 @@
+import { Command } from "cmdk";
+import { Dialog as D } from "radix-ui";
+import {
+  Folder,
+  History,
+  LayoutDashboard,
+  Plus,
+  RotateCcw,
+  Settings,
+  ShieldCheck,
+  SquareTerminal,
+  Radio,
+  PanelLeft,
+  Maximize,
+} from "lucide-react";
+import { useUi } from "@/stores/ui";
+import { useWorkspace } from "@/stores/workspace";
+import { useTerminals } from "@/stores/terminals";
+import { useFolders, useSessions, useShells } from "@/hooks/useData";
+import { folderPath, sessionAddress } from "@/lib/sessions";
+import { ProtocolIcon } from "@/features/sessions/SessionIcon";
+import { connectSession, openLocalShell } from "@/features/sessions/connect";
+import { Kbd } from "@/components/ui/misc";
+import { shortcutLabel } from "@/lib/utils";
+import { windowControls } from "@/lib/window";
+
+const itemClass =
+  "flex h-9 cursor-default items-center gap-2.5 rounded-md px-2.5 text-fg-2 data-[selected=true]:bg-selected data-[selected=true]:text-fg [&>svg]:size-4";
+
+export function CommandPalette() {
+  const { paletteOpen, setPaletteOpen, openEditor, toggleSidebar, setSessionFilter } = useUi();
+  const ws = useWorkspace();
+  const sessions = useSessions();
+  const folders = useFolders();
+  const shells = useShells();
+  const toggleSync = useTerminals((s) => s.toggleSyncInput);
+  const run = (fn: () => void) => {
+    setPaletteOpen(false);
+    setTimeout(fn, 0);
+  };
+
+  return (
+    <D.Root open={paletteOpen} onOpenChange={setPaletteOpen}>
+      <D.Portal>
+        <D.Overlay className="fixed inset-0 z-50 bg-black/40" />
+        <D.Content className="fixed top-[12vh] left-1/2 z-50 w-[620px] max-w-[94vw] -translate-x-1/2 overflow-hidden rounded-lg border border-border bg-sidebar shadow-2xl">
+          <D.Title className="sr-only">Global search</D.Title>
+          <D.Description className="sr-only">Search sessions, folders and commands</D.Description>
+          <Command
+            label="Global search"
+            filter={(value, search, keywords) => {
+              const hay = `${value} ${(keywords ?? []).join(" ")}`.toLowerCase();
+              return search
+                .toLowerCase()
+                .split(/\s+/)
+                .filter(Boolean)
+                .every((t) => hay.includes(t))
+                ? 1
+                : 0;
+            }}
+          >
+            <Command.Input
+              autoFocus
+              placeholder="Search sessions, folders, actions…"
+              className="h-12 w-full border-b border-border bg-transparent px-4 text-[1rem] text-fg outline-none placeholder:text-muted"
+            />
+            <Command.List className="max-h-[420px] overflow-y-auto p-2">
+              <Command.Empty className="px-3 py-6 text-center text-muted">No results.</Command.Empty>
+              <Command.Group heading="Sessions" className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[0.75rem] [&_[cmdk-group-heading]]:text-muted [&_[cmdk-group-heading]]:uppercase">
+                {(sessions.data ?? []).map((s) => (
+                  <Command.Item
+                    key={s.id}
+                    value={`session ${s.name} ${s.id}`}
+                    keywords={[s.host, s.username ?? "", s.environment, s.protocol, ...s.tags, folderPath(folders.data ?? [], s.folderId)]}
+                    onSelect={() => run(() => connectSession(s))}
+                    className={itemClass}
+                  >
+                    <ProtocolIcon protocol={s.protocol} />
+                    <span className="text-fg">{s.name}</span>
+                    <span className="truncate font-mono text-[0.8rem] text-muted">{sessionAddress(s)}</span>
+                    <span className="ml-auto text-[0.75rem] text-muted">{folderPath(folders.data ?? [], s.folderId)}</span>
+                  </Command.Item>
+                ))}
+              </Command.Group>
+              <Command.Group heading="Folders" className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[0.75rem] [&_[cmdk-group-heading]]:text-muted [&_[cmdk-group-heading]]:uppercase">
+                {(folders.data ?? []).map((f) => (
+                  <Command.Item
+                    key={f.id}
+                    value={`folder ${folderPath(folders.data ?? [], f.id)} ${f.id}`}
+                    onSelect={() =>
+                      run(() => {
+                        setSessionFilter(f.name);
+                        window.dispatchEvent(new Event("nexterm:focus-session-search"));
+                      })
+                    }
+                    className={itemClass}
+                  >
+                    <Folder />
+                    {folderPath(folders.data ?? [], f.id)}
+                  </Command.Item>
+                ))}
+              </Command.Group>
+              <Command.Group heading="Actions" className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[0.75rem] [&_[cmdk-group-heading]]:text-muted [&_[cmdk-group-heading]]:uppercase">
+                <Action icon={<Plus />} label="New SSH session" shortcut="Ctrl+Shift+N" onSelect={() => run(() => openEditor({ mode: "new" }))} />
+                <Action icon={<Plus />} label="New local terminal session (saved)" onSelect={() => run(() => openEditor({ mode: "new", protocol: "local" }))} />
+                {(shells.data ?? []).map((sh) => (
+                  <Action key={sh.id} icon={<SquareTerminal />} label={`Open terminal: ${sh.name}`} shortcut={sh.isDefault ? "Ctrl+T" : undefined} onSelect={() => run(() => openLocalShell(sh.id, sh.name))} />
+                ))}
+                <Action icon={<RotateCcw />} label="Reopen closed tab" shortcut="Ctrl+Shift+T" onSelect={() => run(ws.reopenClosedTab)} />
+                <Action icon={<Radio />} label="Toggle synchronized input" shortcut="Ctrl+Shift+S" onSelect={() => run(toggleSync)} />
+                <Action icon={<PanelLeft />} label="Toggle sidebar" shortcut="Ctrl+B" onSelect={() => run(toggleSidebar)} />
+                <Action icon={<Maximize />} label="Toggle full screen" shortcut="F11" onSelect={() => run(() => windowControls.toggleFullscreen())} />
+                <Action icon={<LayoutDashboard />} label="Go to dashboard" onSelect={() => run(() => ws.openView("dashboard"))} />
+                <Action icon={<History />} label="Go to history" onSelect={() => run(() => ws.openView("history"))} />
+                <Action icon={<ShieldCheck />} label="Go to credential vault" onSelect={() => run(() => ws.openView("vault"))} />
+                <Action icon={<Settings />} label="Open settings" shortcut="Ctrl+," onSelect={() => run(() => ws.openView("settings"))} />
+              </Command.Group>
+            </Command.List>
+          </Command>
+        </D.Content>
+      </D.Portal>
+    </D.Root>
+  );
+}
+
+function Action({ icon, label, shortcut, onSelect }: { icon: React.ReactNode; label: string; shortcut?: string; onSelect: () => void }) {
+  return (
+    <Command.Item value={`action ${label}`} onSelect={onSelect} className={itemClass}>
+      {icon}
+      <span className="flex-1 text-fg">{label}</span>
+      {shortcut && <Kbd>{shortcutLabel(shortcut)}</Kbd>}
+    </Command.Item>
+  );
+}

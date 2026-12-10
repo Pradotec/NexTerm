@@ -1,0 +1,326 @@
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde::Deserialize;
+use tauri::ipc::Channel;
+use tauri::State;
+
+use crate::database::Db;
+use crate::error::{AppError, AppResult};
+use crate::models::{new_id, AuthMethod, Protocol, Session};
+use crate::security::secrets::SecretStore;
+use crate::ssh::{self, ShellOptions, SshAuth, SshTarget};
+use crate::state::AppState;
+use crate::terminal::local::{spawn_local, LocalSpawn};
+use crate::terminal::shells::detect_shells;
+use crate::terminal::{ConnectionStatus, OutputSink, TermInput, TerminalEvent, TerminalInfo, TerminalManager};
+
+const MAX_COLS: u16 = 1000;
+const MAX_ROWS: u16 = 500;
+
+fn clamp_size(cols: u16, rows: u16) -> (u16, u16) {
+    (cols.clamp(2, MAX_COLS), rows.clamp(1, MAX_ROWS))
+}
+
+/// Builds the output sink: forwards events to the frontend channel, and on
+/// exit unregisters the terminal and records history.
+fn make_sink(
+    channel: Channel<TerminalEvent>,
+    terminals: TerminalManager,
+    terminal_id: String,
+    db: Db,
+    session: Option<Session>,
+) -> OutputSink {
+    Arc::new(move |ev: TerminalEvent| {
+        if let TerminalEvent::Exit { code } = &ev {
+            terminals.unregister(&terminal_id);
+            if let Some(s) = session.clone() {
+                let db = db.clone();
+                let msg = code.map(|c| format!("exit status {c}"));
+                tauri::async_runtime::spawn(async move {
+                    let _ = db.record_connection_event(&s, "disconnected", msg.as_deref()).await;
+                });
+            }
+        }
+        let _ = channel.send(ev);
+    })
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenLocalRequest {
+    /// A saved local session, or none for an ad-hoc terminal.
+    pub session_id: Option<String>,
+    /// A shell id from `list_shells` (ignored when the session defines one).
+    pub shell_id: Option<String>,
+    pub cols: u16,
+    pub rows: u16,
+}
+
+#[tauri::command]
+pub async fn open_local_terminal(
+    state: State<'_, AppState>,
+    request: OpenLocalRequest,
+    on_event: Channel<TerminalEvent>,
+) -> AppResult<TerminalInfo> {
+    let (cols, rows) = clamp_size(request.cols, request.rows);
+    let session = match &request.session_id {
+        Some(id) => Some(state.db.get_session(id).await?),
+        None => None,
+    };
+    if let Some(s) = &session {
+        if s.protocol != Protocol::Local {
+            return Err(AppError::Validation("session is not a local terminal".into()));
+        }
+    }
+    let shells = tauri::async_runtime::spawn_blocking(detect_shells).await.unwrap_or_default();
+    let (program, args, title) = match session.as_ref().and_then(|s| s.options.shell.clone()) {
+        Some(program) => {
+            // A shell configured on the session: either a detected shell id or an explicit program path.
+            if let Some(sh) = shells.iter().find(|sh| sh.id == program) {
+                (sh.program.clone(), sh.args.clone(), sh.name.clone())
+            } else {
+                let p = std::path::Path::new(&program);
+                if !(p.is_absolute() && p.exists()) && which::which(&program).is_err() {
+                    return Err(AppError::Validation(format!("shell '{program}' was not found")));
+                }
+                (program.clone(), session.as_ref().unwrap().options.shell_args.clone(), program.clone())
+            }
+        }
+        None => {
+            let sh = match &request.shell_id {
+                Some(id) => shells.iter().find(|s| &s.id == id),
+                None => shells.iter().find(|s| s.is_default),
+            }
+            .or(shells.first())
+            .ok_or_else(|| AppError::Terminal("no local shell was found on this system".into()))?;
+            (sh.program.clone(), sh.args.clone(), sh.name.clone())
+        }
+    };
+    let title = session.as_ref().map(|s| s.name.clone()).unwrap_or(title);
+    let env = session
+        .as_ref()
+        .map(|s| s.options.env.iter().map(|e| (e.name.clone(), e.value.clone())).collect())
+        .unwrap_or_default();
+    let cwd = session.as_ref().and_then(|s| s.options.working_directory.clone());
+
+    let id = new_id();
+    let info = TerminalInfo { id: id.clone(), kind: "local".into(), session_id: request.session_id.clone(), title };
+    let sink = make_sink(on_event, state.terminals.clone(), id.clone(), state.db.clone(), session.clone());
+    let tx = spawn_local(LocalSpawn { program, args, cwd, env, cols, rows }, sink, Box::new(|| {}))?;
+    state.terminals.register(info.clone(), tx);
+    if let Some(s) = &session {
+        let _ = state.db.mark_session_connected(&s.id).await;
+        let _ = state.db.record_connection_event(s, "connected", None).await;
+    }
+    tracing::info!(terminal = %id, "local terminal opened");
+    Ok(info)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnectSshRequest {
+    pub session_id: String,
+    pub cols: u16,
+    pub rows: u16,
+}
+
+/// One-time secret typed by the user in a prompt. Never persisted.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OneTimeSecret {
+    pub password: Option<String>,
+    pub passphrase: Option<String>,
+}
+
+impl std::fmt::Debug for OneTimeSecret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OneTimeSecret(<redacted>)")
+    }
+}
+
+async fn resolve_target(
+    db: &Db,
+    vault: &dyn SecretStore,
+    s: &Session,
+    secret: Option<&OneTimeSecret>,
+) -> AppResult<SshTarget> {
+    let username = s
+        .username
+        .clone()
+        .filter(|u| !u.is_empty())
+        .ok_or_else(|| AppError::Validation(format!("session '{}' has no username", s.name)))?;
+    let stored = match &s.credential_id {
+        Some(cid) => db.resolve_secret(cid, vault).await?,
+        None => None,
+    };
+    let auth = match s.auth_method {
+        AuthMethod::Password => {
+            let pw = secret.and_then(|x| x.password.clone()).or(stored);
+            match pw {
+                Some(pw) => SshAuth::Password(pw),
+                None => return Err(AppError::AuthRequired(format!("password required for {username}@{}", s.host))),
+            }
+        }
+        AuthMethod::KeyboardInteractive => {
+            SshAuth::KeyboardInteractive(secret.and_then(|x| x.password.clone()).or(stored))
+        }
+        AuthMethod::Key => {
+            let path = s
+                .private_key_path
+                .clone()
+                .ok_or_else(|| AppError::Validation(format!("session '{}' has no private key file", s.name)))?;
+            SshAuth::Key { path, passphrase: secret.and_then(|x| x.passphrase.clone()).or(stored) }
+        }
+        AuthMethod::Agent => SshAuth::Agent,
+        AuthMethod::None => SshAuth::None,
+    };
+    Ok(SshTarget {
+        host: s.host.clone(),
+        port: s.effective_port().unwrap_or(22),
+        username,
+        auth,
+        connect_timeout: Duration::from_secs(s.options.connect_timeout_secs.unwrap_or(15) as u64),
+        keepalive: match s.options.keepalive_secs.unwrap_or(30) {
+            0 => None,
+            k => Some(Duration::from_secs(k as u64)),
+        },
+    })
+}
+
+async fn resolve_jump(db: &Db, vault: &dyn SecretStore, s: &Session) -> AppResult<Option<SshTarget>> {
+    let Some(jid) = s.options.jump_host.as_ref().and_then(|j| j.session_id.clone()) else {
+        return Ok(None);
+    };
+    if jid == s.id {
+        return Err(AppError::Validation("a session cannot be its own bastion".into()));
+    }
+    let js = db.get_session(&jid).await?;
+    if !matches!(js.protocol, Protocol::Ssh | Protocol::Sftp) {
+        return Err(AppError::Validation("the bastion must be an SSH session".into()));
+    }
+    let target = resolve_target(db, vault, &js, None).await.map_err(|e| match e {
+        AppError::AuthRequired(_) => {
+            AppError::Validation(format!("bastion '{}' needs a saved credential to be used as a jump host", js.name))
+        }
+        other => other,
+    })?;
+    Ok(Some(target))
+}
+
+#[tauri::command]
+pub async fn connect_ssh(
+    state: State<'_, AppState>,
+    request: ConnectSshRequest,
+    secret: Option<OneTimeSecret>,
+    on_event: Channel<TerminalEvent>,
+) -> AppResult<TerminalInfo> {
+    let (cols, rows) = clamp_size(request.cols, request.rows);
+    let session = state.db.get_session(&request.session_id).await?;
+    if session.protocol != Protocol::Ssh {
+        return Err(AppError::Validation("session is not an SSH session".into()));
+    }
+    let _ = on_event.send(TerminalEvent::Status {
+        status: ConnectionStatus::Connecting,
+        message: Some(format!("Connecting to {}:{}…", session.host, session.effective_port().unwrap_or(22))),
+    });
+    let _ = state.db.record_connection_event(&session, "attempt", None).await;
+
+    let result = async {
+        let target = resolve_target(&state.db, state.vault.as_ref(), &session, secret.as_ref()).await?;
+        let jump = resolve_jump(&state.db, state.vault.as_ref(), &session).await?;
+        ssh::connect(&state.db, target, jump).await
+    }
+    .await;
+
+    let (handle, jump) = match result {
+        Ok(h) => h,
+        Err(e) => {
+            // Prompts (password / host key) are user decisions, not failures.
+            if !matches!(e, AppError::AuthRequired(_) | AppError::HostKeyUnknown(_)) {
+                let _ = state.db.record_connection_event(&session, "error", Some(&e.to_string())).await;
+            }
+            return Err(e);
+        }
+    };
+
+    let id = new_id();
+    let info = TerminalInfo {
+        id: id.clone(),
+        kind: "ssh".into(),
+        session_id: Some(session.id.clone()),
+        title: session.name.clone(),
+    };
+    let sink = make_sink(on_event, state.terminals.clone(), id.clone(), state.db.clone(), Some(session.clone()));
+    let opts = ShellOptions {
+        term: session.options.terminal_type.clone().unwrap_or_else(|| "xterm-256color".into()),
+        cols,
+        rows,
+        env: session.options.env.iter().map(|e| (e.name.clone(), e.value.clone())).collect(),
+        startup_command: session.options.startup_command.clone(),
+    };
+    let tx = match ssh::start_shell(handle, jump, opts, sink).await {
+        Ok(tx) => tx,
+        Err(e) => {
+            let _ = state.db.record_connection_event(&session, "error", Some(&e.to_string())).await;
+            return Err(e);
+        }
+    };
+    state.terminals.register(info.clone(), tx);
+    let _ = state.db.mark_session_connected(&session.id).await;
+    let _ = state.db.record_connection_event(&session, "connected", None).await;
+    tracing::info!(terminal = %id, host = %session.host, "ssh session opened");
+    Ok(info)
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnectionTestResult {
+    pub ok: bool,
+    pub elapsed_ms: u128,
+    pub remote_info: Option<String>,
+}
+
+/// Connects, authenticates and runs `uname -a` (no user-supplied command).
+#[tauri::command]
+pub async fn test_ssh_connection(
+    state: State<'_, AppState>,
+    session_id: String,
+    secret: Option<OneTimeSecret>,
+) -> AppResult<ConnectionTestResult> {
+    let session = state.db.get_session(&session_id).await?;
+    let started = std::time::Instant::now();
+    let target = resolve_target(&state.db, state.vault.as_ref(), &session, secret.as_ref()).await?;
+    let jump = resolve_jump(&state.db, state.vault.as_ref(), &session).await?;
+    let (handle, jump) = ssh::connect(&state.db, target, jump).await?;
+    let info = ssh::exec(&handle, "uname -a", 4096).await.ok().map(|(_, out)| out.trim().to_string());
+    let _ = handle.disconnect(russh::Disconnect::ByApplication, "", "en").await;
+    if let Some(j) = jump {
+        let _ = j.disconnect(russh::Disconnect::ByApplication, "", "en").await;
+    }
+    Ok(ConnectionTestResult { ok: true, elapsed_ms: started.elapsed().as_millis(), remote_info: info })
+}
+
+#[tauri::command]
+pub fn terminal_write(state: State<'_, AppState>, id: String, data: String) -> AppResult<()> {
+    if data.len() > 1024 * 1024 {
+        return Err(AppError::Validation("input chunk too large".into()));
+    }
+    state.terminals.send(&id, TermInput::Data(data.into_bytes()))
+}
+
+#[tauri::command]
+pub fn terminal_resize(state: State<'_, AppState>, id: String, cols: u16, rows: u16) -> AppResult<()> {
+    let (cols, rows) = clamp_size(cols, rows);
+    state.terminals.send(&id, TermInput::Resize { cols, rows })
+}
+
+#[tauri::command]
+pub fn terminal_close(state: State<'_, AppState>, id: String) {
+    state.terminals.close(&id);
+}
+
+#[tauri::command]
+pub fn list_terminals(state: State<'_, AppState>) -> Vec<TerminalInfo> {
+    state.terminals.list()
+}

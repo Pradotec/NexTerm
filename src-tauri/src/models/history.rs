@@ -1,0 +1,36 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnectionEvent {
+    pub id: String,
+    pub session_id: Option<String>,
+    pub session_name: String,
+    pub protocol: String,
+    pub host: String,
+    pub event: String,
+    pub message: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HistoryQuery {
+    pub search: Option<String>,
+    pub event: Option<String>,
+    pub from: Option<String>,
+    pub to: Option<String>,
+    pub limit: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DashboardStats {
+    pub total_sessions: i64,
+    pub favorite_sessions: i64,
+    pub total_folders: i64,
+    pub by_protocol: Vec<(String, i64)>,
+    pub by_environment: Vec<(String, i64)>,
+    pub failures_24h: i64,
+    pub connections_24h: i64,
+}

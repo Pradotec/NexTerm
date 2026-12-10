@@ -1,0 +1,238 @@
+// In-memory implementation of the backend commands. Used ONLY outside the
+// desktop runtime: by unit tests and by UI previews. It never runs inside
+// the packaged application (see transport.ts).
+
+import type { Credential, Folder, Session, TerminalEvent } from "@/types";
+
+interface MockState {
+  sessions: Session[];
+  folders: Folder[];
+  settings: Record<string, unknown>;
+  credentials: (Credential & { secret?: string })[];
+  layouts: Record<string, unknown>;
+}
+
+const now = () => new Date().toISOString();
+const uid = () =>
+  typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+
+export const mockState: MockState = { sessions: [], folders: [], settings: {}, credentials: [], layouts: {} };
+
+export function resetMockBackend() {
+  mockState.sessions = [];
+  mockState.folders = [];
+  mockState.settings = {};
+  mockState.credentials = [];
+  mockState.layouts = {};
+}
+
+function fail(kind: string, message: string): never {
+  throw { kind, message, hostKey: null };
+}
+
+function validate(input: Record<string, unknown>) {
+  const name = String(input.name ?? "").trim();
+  if (!name) fail("validation", "session name is required");
+  const protocol = input.protocol as string;
+  const host = String(input.host ?? "").trim();
+  if (protocol !== "local" && protocol !== "serial") {
+    if (!host) fail("validation", "host is required");
+    if (!/^[A-Za-z0-9._:\-[\]]+$/.test(host)) fail("validation", `'${host}' is not a valid host name or IP address`);
+  }
+  const tags = Array.from(
+    new Map(
+      ((input.tags as string[]) ?? []).map((t) => t.trim()).filter(Boolean).map((t) => [t.toLowerCase(), t]),
+    ).values(),
+  ).sort((a, b) => a.localeCompare(b));
+  return { ...input, name, host, tags };
+}
+
+type Handler = (args: Record<string, any>) => unknown;
+
+const handlers: Record<string, Handler> = {
+  list_sessions: () => mockState.sessions,
+  get_session: ({ id }) => mockState.sessions.find((s) => s.id === id) ?? fail("not_found", `session ${id}`),
+  create_session: ({ input }) => {
+    const v = validate(input);
+    const s: Session = {
+      ...(v as unknown as Session),
+      id: uid(),
+      sortOrder: mockState.sessions.length + 1,
+      lastConnectedAt: null,
+      createdAt: now(),
+      updatedAt: now(),
+    };
+    mockState.sessions.push(s);
+    return s;
+  },
+  update_session: ({ id, input }) => {
+    const i = mockState.sessions.findIndex((s) => s.id === id);
+    if (i < 0) fail("not_found", `session ${id}`);
+    mockState.sessions[i] = { ...mockState.sessions[i], ...(validate(input) as object), updatedAt: now() };
+    return mockState.sessions[i];
+  },
+  delete_sessions: ({ ids }) => {
+    const before = mockState.sessions.length;
+    mockState.sessions = mockState.sessions.filter((s) => !ids.includes(s.id));
+    return before - mockState.sessions.length;
+  },
+  duplicate_session: ({ id }) => {
+    const s = mockState.sessions.find((x) => x.id === id) ?? fail("not_found", id);
+    return handlers.create_session({ input: { ...s, name: `${s.name} (copy)`, favorite: false } });
+  },
+  set_session_favorite: ({ id, favorite }) => {
+    const s = mockState.sessions.find((x) => x.id === id) ?? fail("not_found", id);
+    s.favorite = favorite;
+    return s;
+  },
+  move_sessions: ({ ids, folderId }) => {
+    mockState.sessions.forEach((s) => ids.includes(s.id) && (s.folderId = folderId));
+  },
+  bulk_update_sessions: ({ ids, update }) => {
+    mockState.sessions.forEach((s) => {
+      if (!ids.includes(s.id)) return;
+      if ("folderId" in update) s.folderId = update.folderId;
+      if (update.environment) s.environment = update.environment;
+      if (update.favorite !== undefined) s.favorite = update.favorite;
+    });
+  },
+  list_tags: () => Array.from(new Set(mockState.sessions.flatMap((s) => s.tags))).sort(),
+  export_sessions: () => mockState.sessions.length,
+  import_sessions: () => ({ folders: 0, sessions: 0, skipped: [] }),
+  list_folders: () => mockState.folders,
+  create_folder: ({ input }) => {
+    if (!String(input.name).trim()) fail("validation", "folder name is required");
+    const f: Folder = {
+      id: uid(),
+      parentId: input.parentId ?? null,
+      name: String(input.name).trim(),
+      color: null,
+      sortOrder: mockState.folders.length,
+      expanded: true,
+      createdAt: now(),
+      updatedAt: now(),
+    };
+    mockState.folders.push(f);
+    return f;
+  },
+  rename_folder: ({ id, name }) => {
+    const f = mockState.folders.find((x) => x.id === id) ?? fail("not_found", id);
+    f.name = name;
+    return f;
+  },
+  move_folder: ({ id, parentId }) => {
+    const f = mockState.folders.find((x) => x.id === id) ?? fail("not_found", id);
+    f.parentId = parentId;
+    return f;
+  },
+  set_folder_expanded: ({ id, expanded }) => {
+    const f = mockState.folders.find((x) => x.id === id);
+    if (f) f.expanded = expanded;
+  },
+  delete_folder: ({ id }) => {
+    const f = mockState.folders.find((x) => x.id === id);
+    mockState.folders = mockState.folders.filter((x) => x.id !== id);
+    mockState.sessions.forEach((s) => s.folderId === id && (s.folderId = f?.parentId ?? null));
+  },
+  get_settings: () => mockState.settings,
+  set_settings: ({ values }) => Object.assign(mockState.settings, values),
+  reset_settings: () => (mockState.settings = {}),
+  get_layout: ({ name }) => mockState.layouts[name] ?? null,
+  save_layout: ({ name, layout }) => (mockState.layouts[name] = layout),
+  list_credentials: () => mockState.credentials.map(({ secret: _s, ...c }) => c),
+  create_credential: ({ input }) => {
+    const c = { ...input, id: uid(), hasSecret: !!input.secret, createdAt: now(), updatedAt: now() };
+    mockState.credentials.push(c);
+    const { secret: _s, ...pub } = c;
+    return pub;
+  },
+  update_credential: ({ id, input }) => {
+    const c = mockState.credentials.find((x) => x.id === id) ?? fail("not_found", id);
+    Object.assign(c, input, { hasSecret: input.secret === undefined || input.secret === null ? c.hasSecret : !!input.secret });
+    const { secret: _s, ...pub } = c;
+    return pub;
+  },
+  delete_credential: ({ id }) => {
+    mockState.credentials = mockState.credentials.filter((c) => c.id !== id);
+  },
+  vault_info: () => ({ backend: "Preview (in-memory)", persistent: false }),
+  trust_host_key: () => undefined,
+  list_known_hosts: () => [],
+  remove_known_host: () => undefined,
+  list_connection_history: () => [],
+  clear_connection_history: () => 0,
+  dashboard_stats: () => ({
+    totalSessions: mockState.sessions.length,
+    favoriteSessions: mockState.sessions.filter((s) => s.favorite).length,
+    totalFolders: mockState.folders.length,
+    byProtocol: Object.entries(
+      mockState.sessions.reduce<Record<string, number>>((a, s) => ((a[s.protocol] = (a[s.protocol] ?? 0) + 1), a), {}),
+    ),
+    byEnvironment: Object.entries(
+      mockState.sessions.reduce<Record<string, number>>((a, s) => ((a[s.environment] = (a[s.environment] ?? 0) + 1), a), {}),
+    ),
+    failures24h: 0,
+    connections24h: 0,
+  }),
+  recent_sessions: () => mockState.sessions.filter((s) => s.lastConnectedAt),
+  app_info: () => ({
+    name: "NexTerm",
+    version: "0.1.0",
+    os: "preview",
+    arch: "",
+    dataDir: "(preview)",
+    databasePath: "(preview)",
+    logDir: "(preview)",
+    vaultBackend: "Preview (in-memory)",
+  }),
+  list_shells: () => [{ id: "preview", name: "Preview shell", program: "preview", args: [], isDefault: true }],
+  open_local_terminal: ({ onEvent }) => mockTerminal(onEvent, "Preview shell"),
+  connect_ssh: () =>
+    fail("ssh", "SSH connections are only available in the NexTerm desktop application"),
+  test_ssh_connection: () => fail("ssh", "SSH connections are only available in the NexTerm desktop application"),
+  terminal_write: ({ id, data }) => {
+    const t = terminals.get(id);
+    if (!t) return;
+    // Minimal line echo so previews show interaction.
+    for (const ch of data as string) {
+      if (ch === "\r") {
+        t({ type: "data", data: `\r\n(preview) ${"$"} ` });
+      } else if (ch === "\u007f") {
+        t({ type: "data", data: "\b \b" });
+      } else {
+        t({ type: "data", data: ch });
+      }
+    }
+  },
+  terminal_resize: () => undefined,
+  terminal_close: ({ id }) => {
+    terminals.get(id)?.({ type: "exit", code: 0 });
+    terminals.delete(id);
+  },
+};
+
+const terminals = new Map<string, (e: TerminalEvent) => void>();
+
+function mockTerminal(channel: { onmessage: (e: TerminalEvent) => void }, title: string) {
+  const id = uid();
+  const send = (e: TerminalEvent) => channel.onmessage(e);
+  terminals.set(id, send);
+  setTimeout(() => {
+    send({ type: "status", status: "connected", message: null });
+    send({
+      type: "data",
+      data: "\x1b[38;2;91;156;245mNexTerm preview terminal\x1b[0m — the real PTY runs in the desktop app.\r\n(preview) $ ",
+    });
+  }, 0);
+  return { id, kind: "local", sessionId: null, title };
+}
+
+export async function mockInvoke<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
+  const h = handlers[cmd];
+  if (!h) fail("other", `unknown command ${cmd}`);
+  // Return deep copies so callers cannot mutate the mock store.
+  const r = h(args);
+  return (r === undefined ? undefined : JSON.parse(JSON.stringify(r))) as T;
+}

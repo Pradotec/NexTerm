@@ -1,0 +1,215 @@
+//! End-to-end SSH tests against a throwaway local OpenSSH server.
+//!
+//! The test starts `sshd` on a random localhost port with temporary host and
+//! user keys. It is skipped (not failed) when `sshd` or `ssh-keygen` are not
+//! installed. No real credentials are ever used.
+
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use nexterm_lib::database::Db;
+use nexterm_lib::error::AppError;
+use nexterm_lib::ssh::{self, ShellOptions, SshAuth, SshTarget};
+use nexterm_lib::terminal::{OutputSink, TermInput, TerminalEvent};
+
+struct Sshd {
+    child: Child,
+    port: u16,
+    dir: tempfile::TempDir,
+    user: String,
+}
+
+impl Drop for Sshd {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn find(bin: &str, extra: &[&str]) -> Option<PathBuf> {
+    which::which(bin).ok().or_else(|| extra.iter().map(PathBuf::from).find(|p| p.exists()))
+}
+
+fn keygen(keygen: &Path, path: &Path, passphrase: &str) {
+    let ok = Command::new(keygen)
+        .args(["-q", "-t", "ed25519", "-N", passphrase, "-C", "nexterm-test", "-f"])
+        .arg(path)
+        .status()
+        .unwrap()
+        .success();
+    assert!(ok);
+}
+
+fn start_sshd() -> Option<Sshd> {
+    if !cfg!(unix) {
+        return None;
+    }
+    let sshd = find("sshd", &["/usr/sbin/sshd"])?;
+    let kg = find("ssh-keygen", &[])?;
+    let user = std::env::var("USER").ok().or_else(|| {
+        Command::new("id").arg("-un").output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+    })?;
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    keygen(&kg, &d.join("host_ed25519"), "");
+    keygen(&kg, &d.join("id_plain"), "");
+    keygen(&kg, &d.join("id_enc"), "correct horse");
+    let mut auth = std::fs::read_to_string(d.join("id_plain.pub")).unwrap();
+    auth.push_str(&std::fs::read_to_string(d.join("id_enc.pub")).unwrap());
+    std::fs::write(d.join("authorized_keys"), auth).unwrap();
+    let _ = std::fs::create_dir_all("/run/sshd");
+
+    let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let config = format!(
+        "Port {port}\nListenAddress 127.0.0.1\nHostKey {d}/host_ed25519\nPidFile {d}/sshd.pid\n\
+         AuthorizedKeysFile {d}/authorized_keys\nStrictModes no\nUsePAM no\nPasswordAuthentication no\n\
+         KbdInteractiveAuthentication no\nPubkeyAuthentication yes\nPermitRootLogin prohibit-password\n\
+         AllowTcpForwarding yes\nAcceptEnv NEXTERM_*\nLogLevel ERROR\n",
+        d = d.display()
+    );
+    std::fs::write(d.join("sshd_config"), config).unwrap();
+    let child = Command::new(&sshd)
+        .args(["-D", "-e", "-f"])
+        .arg(d.join("sshd_config"))
+        .stdout(Stdio::null())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .ok()?;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while std::net::TcpStream::connect(("127.0.0.1", port)).is_err() {
+        if Instant::now() > deadline {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    Some(Sshd { child, port, dir, user })
+}
+
+fn target(s: &Sshd, key: &str, passphrase: Option<&str>) -> SshTarget {
+    SshTarget {
+        host: "127.0.0.1".into(),
+        port: s.port,
+        username: s.user.clone(),
+        auth: SshAuth::Key {
+            path: s.dir.path().join(key).to_string_lossy().into_owned(),
+            passphrase: passphrase.map(String::from),
+        },
+        connect_timeout: Duration::from_secs(10),
+        keepalive: Some(Duration::from_secs(30)),
+    }
+}
+
+async fn trust_first(db: &Db, s: &Sshd) {
+    match ssh::connect(db, target(s, "id_plain", None), None).await {
+        Err(AppError::HostKeyUnknown(prompt)) => {
+            assert_eq!(prompt.port, s.port);
+            assert!(prompt.fingerprint.starts_with("SHA256:"));
+            assert_eq!(prompt.key_type, "ssh-ed25519");
+            db.trust_host_key(&prompt).await.unwrap();
+        }
+        Err(e) => panic!("expected an unknown host key prompt, got {e}"),
+        Ok(_) => panic!("an unknown host must never be trusted silently"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ssh_end_to_end() {
+    let Some(server) = start_sshd() else {
+        eprintln!("sshd not available — skipping SSH integration test");
+        return;
+    };
+    let db = Db::open_memory().await.unwrap();
+
+    // 1. Unknown host keys are reported, then trusted explicitly.
+    trust_first(&db, &server).await;
+
+    // 2. Key authentication + remote command execution.
+    let (h, _) = ssh::connect(&db, target(&server, "id_plain", None), None).await.unwrap();
+    let (code, out) = ssh::exec(&h, "echo nexterm-ok", 1024).await.unwrap();
+    assert_eq!(code, Some(0));
+    assert_eq!(out.trim(), "nexterm-ok");
+
+    // 3. Encrypted keys require the passphrase.
+    let err = match ssh::connect(&db, target(&server, "id_enc", None), None).await {
+        Err(e) => e.to_string(),
+        Ok(_) => panic!("encrypted key without passphrase must fail"),
+    };
+    assert!(err.contains("passphrase is required"), "{err}");
+    assert!(ssh::connect(&db, target(&server, "id_enc", Some("wrong")), None).await.is_err());
+    let (h2, _) = ssh::connect(&db, target(&server, "id_enc", Some("correct horse")), None).await.unwrap();
+    assert_eq!(ssh::exec(&h2, "true", 16).await.unwrap().0, Some(0));
+
+    // 4. Interactive shell with PTY, resize and exit status.
+    let events = Arc::new(Mutex::new(Vec::<TerminalEvent>::new()));
+    let ev = events.clone();
+    let sink: OutputSink = Arc::new(move |e| ev.lock().unwrap().push(e));
+    let (h3, _) = ssh::connect(&db, target(&server, "id_plain", None), None).await.unwrap();
+    let tx = ssh::start_shell(
+        h3,
+        None,
+        ShellOptions {
+            term: "xterm-256color".into(),
+            cols: 80,
+            rows: 24,
+            env: vec![("NEXTERM_TEST".into(), "env-ok".into())],
+            startup_command: Some("echo startup-ok".into()),
+        },
+        sink,
+    )
+    .await
+    .unwrap();
+    tx.send(TermInput::Resize { cols: 120, rows: 40 }).unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    tx.send(TermInput::Data(b"echo calc=$((6*7)) $NEXTERM_TEST; stty size; exit 5\n".to_vec())).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        if events.lock().unwrap().iter().any(|e| matches!(e, TerminalEvent::Exit { .. })) || Instant::now() > deadline {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let evs = events.lock().unwrap().clone();
+    let out: String = evs
+        .iter()
+        .filter_map(|e| if let TerminalEvent::Data { data } = e { Some(data.as_str()) } else { None })
+        .collect();
+    assert!(out.contains("startup-ok"), "{out}");
+    assert!(out.contains("calc=42 env-ok"), "{out}");
+    assert!(out.contains("40 120"), "window change not applied: {out}");
+    assert!(evs.iter().any(|e| matches!(e, TerminalEvent::Exit { code: Some(5) })), "{evs:?}");
+
+    // 5. Jump host: tunnel through the same server to itself.
+    let (h4, jump) =
+        ssh::connect(&db, target(&server, "id_plain", None), Some(target(&server, "id_plain", None))).await.unwrap();
+    assert!(jump.is_some());
+    let (_, out) = ssh::exec(&h4, "echo via-bastion", 64).await.unwrap();
+    assert_eq!(out.trim(), "via-bastion");
+
+    // 6. A changed host key is refused (possible MITM).
+    let db2 = Db::open_memory().await.unwrap();
+    db2.trust_host_key(&nexterm_lib::models::HostKeyPrompt {
+        host: "127.0.0.1".into(),
+        port: server.port,
+        key_type: "ssh-ed25519".into(),
+        fingerprint: "SHA256:forged".into(),
+        public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIForgedKeyForgedKeyForgedKeyForgedKey00".into(),
+    })
+    .await
+    .unwrap();
+    match ssh::connect(&db2, target(&server, "id_plain", None), None).await {
+        Err(AppError::HostKeyMismatch(_)) => {}
+        Err(e) => panic!("expected host key mismatch, got {e}"),
+        Ok(_) => panic!("connection with a changed host key must be refused"),
+    }
+
+    // 7. Wrong user key is rejected with a clear message.
+    keygen(&find("ssh-keygen", &[]).unwrap(), &server.dir.path().join("id_other"), "");
+    let err = match ssh::connect(&db, target(&server, "id_other", None), None).await {
+        Err(e) => e.to_string(),
+        Ok(_) => panic!("unauthorized key accepted"),
+    };
+    assert!(err.contains("rejected"), "{err}");
+}

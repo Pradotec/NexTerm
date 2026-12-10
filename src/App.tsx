@@ -1,0 +1,136 @@
+import { useEffect } from "react";
+import { Toaster } from "sonner";
+import { TitleBar } from "@/layouts/TitleBar";
+import { Sidebar } from "@/layouts/Sidebar";
+import { TabBar } from "@/layouts/TabBar";
+import { RightPanel } from "@/layouts/RightPanel";
+import { StatusBar } from "@/layouts/StatusBar";
+import { TooltipProvider } from "@/components/ui/misc";
+import { useWorkspace } from "@/stores/workspace";
+import { useUi } from "@/stores/ui";
+import { applyAppearance, useSettings } from "@/stores/settings";
+import { useGlobalShortcuts } from "@/hooks/useGlobalShortcuts";
+import { useLayoutPersistence } from "@/hooks/useLayoutPersistence";
+import { Dashboard } from "@/features/dashboard/Dashboard";
+import { TerminalWorkspace } from "@/features/terminal/TerminalWorkspace";
+import { SettingsView } from "@/features/settings/SettingsView";
+import { HistoryView } from "@/features/history/HistoryView";
+import { VaultView } from "@/features/vault/VaultView";
+import { PlannedView } from "@/features/placeholder/PlannedView";
+import { SessionEditor } from "@/features/sessions/SessionEditor";
+import { CommandPalette } from "@/features/palette/CommandPalette";
+import { EmptyState } from "@/components/ui/misc";
+import { Button } from "@/components/ui/button";
+import { openLocalShell } from "@/features/sessions/connect";
+import { SquareTerminal } from "lucide-react";
+import type { Tab } from "@/stores/workspace";
+
+function TabContent({ tab, visible }: { tab: Tab; visible: boolean }) {
+  switch (tab.kind) {
+    case "dashboard":
+      return <Dashboard />;
+    case "terminal":
+      return <TerminalWorkspace tab={tab} visible={visible} />;
+    case "settings":
+      return <SettingsView />;
+    case "history":
+      return <HistoryView />;
+    case "vault":
+      return <VaultView />;
+    default:
+      return <PlannedView kind={tab.kind} />;
+  }
+}
+
+export default function App() {
+  const { tabs, activeTabId } = useWorkspace();
+  const rightPanelOpen = useUi((s) => s.rightPanelOpen);
+  const settings = useSettings((s) => s.values);
+  const loaded = useSettings((s) => s.loaded);
+
+  useGlobalShortcuts();
+  useLayoutPersistence(loaded);
+
+  useEffect(() => {
+    useSettings.getState().load().catch(() => useSettings.setState({ loaded: true }));
+  }, []);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const apply = () => applyAppearance(settings, mq.matches);
+    apply();
+    mq.addEventListener("change", apply);
+    return () => mq.removeEventListener("change", apply);
+  }, [settings]);
+
+  // Block the webview's default context menu & reload shortcuts: this is a desktop app.
+  useEffect(() => {
+    const onContext = (e: MouseEvent) => {
+      const t = e.target as HTMLElement;
+      if (!t.closest("input, textarea, [data-selectable]")) e.preventDefault();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "F5" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "r" && !e.shiftKey)) {
+        if (!(e.target as HTMLElement)?.closest(".xterm")) e.preventDefault();
+      }
+    };
+    window.addEventListener("contextmenu", onContext);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("contextmenu", onContext);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, []);
+
+  return (
+    <TooltipProvider>
+      <div className="flex h-full flex-col">
+        <TitleBar />
+        <div className="flex min-h-0 flex-1">
+          <Sidebar />
+          <main className="flex min-w-0 flex-1 flex-col">
+            <TabBar />
+            <div className="relative min-h-0 flex-1">
+              {tabs.length === 0 && (
+                <EmptyState
+                  icon={<SquareTerminal />}
+                  title="No open tabs"
+                  action={
+                    <Button onClick={() => openLocalShell()}>
+                      <SquareTerminal /> Open a terminal
+                    </Button>
+                  }
+                >
+                  Double-click a session in the sidebar, or press Ctrl+K to search.
+                </EmptyState>
+              )}
+              {tabs.map((t) => {
+                const visible = t.id === activeTabId;
+                return (
+                  <div
+                    key={t.id}
+                    role="tabpanel"
+                    aria-hidden={!visible}
+                    className="absolute inset-0"
+                    style={{ visibility: visible ? "visible" : "hidden", zIndex: visible ? 1 : 0 }}
+                  >
+                    <TabContent tab={t} visible={visible} />
+                  </div>
+                );
+              })}
+            </div>
+          </main>
+          {rightPanelOpen && <RightPanel />}
+        </div>
+        <StatusBar />
+      </div>
+      <SessionEditor />
+      <CommandPalette />
+      <Toaster
+        theme={settings["appearance.theme"] === "light" ? "light" : "dark"}
+        position="bottom-right"
+        toastOptions={{ style: { background: "var(--nx-panel)", border: "1px solid var(--nx-border)", color: "var(--nx-text)" } }}
+      />
+    </TooltipProvider>
+  );
+}

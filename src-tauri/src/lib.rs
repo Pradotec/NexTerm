@@ -1,0 +1,148 @@
+//! NexTerm native backend.
+//!
+//! Layering: `commands` (IPC surface) → `database` / protocol engines
+//! (`terminal`, `ssh`) → `security` (validation, OS vault).
+
+pub mod commands;
+pub mod database;
+pub mod error;
+pub mod models;
+pub mod security;
+pub mod ssh;
+pub mod state;
+pub mod terminal;
+
+use std::sync::Arc;
+
+use tauri::Manager;
+
+use crate::security::secrets::{MemorySecretStore, OsSecretStore, SecretStore};
+use crate::state::{AppPaths, AppState};
+
+fn init_tracing() {
+    use tracing_subscriber::{fmt, EnvFilter};
+    let filter = EnvFilter::try_from_env("NEXTERM_LOG").unwrap_or_else(|_| EnvFilter::new("info,russh=warn,sqlx=warn"));
+    let _ = fmt().with_env_filter(filter).with_target(false).try_init();
+}
+
+/// Probes the OS vault once at startup; falls back to an in-memory store
+/// (reported in the UI) when no keyring service is available.
+fn select_vault() -> Arc<dyn SecretStore> {
+    let os = OsSecretStore;
+    let probe_key = "nexterm:probe";
+    match os.set(probe_key, "ok").and_then(|_| os.get(probe_key)) {
+        Ok(Some(_)) => {
+            let _ = os.delete(probe_key);
+            Arc::new(os)
+        }
+        other => {
+            tracing::warn!(error = ?other.err(), "OS credential store unavailable; secrets will not persist");
+            Arc::new(MemorySecretStore::default())
+        }
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    init_tracing();
+
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_process::init());
+
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+
+    builder
+        .setup(|app| {
+            let data_dir = app.path().app_data_dir()?;
+            let log_dir = app.path().app_log_dir().unwrap_or_else(|_| data_dir.join("logs"));
+            std::fs::create_dir_all(&data_dir)?;
+            let database = data_dir.join("nexterm.db");
+            tracing::info!(path = %database.display(), "opening database");
+            let db = tauri::async_runtime::block_on(database::Db::open(&database))
+                .map_err(|e| Box::<dyn std::error::Error>::from(e.to_string()))?;
+            // Apply history retention (default 90 days).
+            let retention = tauri::async_runtime::block_on(db.get_settings())
+                .ok()
+                .and_then(|s| s.get("history.retentionDays").and_then(|v| v.as_i64()))
+                .unwrap_or(90);
+            let _ = tauri::async_runtime::block_on(db.prune_history(retention));
+            let vault = tauri::async_runtime::block_on(async { tokio::task::spawn_blocking(select_vault).await })
+                .unwrap_or_else(|_| Arc::new(MemorySecretStore::default()));
+            app.manage(AppState {
+                db,
+                vault,
+                terminals: terminal::TerminalManager::default(),
+                paths: AppPaths { data_dir, database, log_dir },
+            });
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::Destroyed = event {
+                if window.label() == "main" {
+                    if let Some(state) = window.try_state::<AppState>() {
+                        state.terminals.close_all();
+                    }
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::sessions::list_sessions,
+            commands::sessions::get_session,
+            commands::sessions::create_session,
+            commands::sessions::update_session,
+            commands::sessions::delete_sessions,
+            commands::sessions::duplicate_session,
+            commands::sessions::set_session_favorite,
+            commands::sessions::move_sessions,
+            commands::sessions::bulk_update_sessions,
+            commands::sessions::list_tags,
+            commands::sessions::export_sessions,
+            commands::sessions::import_sessions,
+            commands::folders::list_folders,
+            commands::folders::create_folder,
+            commands::folders::rename_folder,
+            commands::folders::move_folder,
+            commands::folders::set_folder_expanded,
+            commands::folders::delete_folder,
+            commands::settings::get_settings,
+            commands::settings::set_settings,
+            commands::settings::reset_settings,
+            commands::settings::get_layout,
+            commands::settings::save_layout,
+            commands::credentials::list_credentials,
+            commands::credentials::create_credential,
+            commands::credentials::update_credential,
+            commands::credentials::delete_credential,
+            commands::credentials::vault_info,
+            commands::credentials::trust_host_key,
+            commands::credentials::list_known_hosts,
+            commands::credentials::remove_known_host,
+            commands::history::list_connection_history,
+            commands::history::clear_connection_history,
+            commands::history::dashboard_stats,
+            commands::history::recent_sessions,
+            commands::system::app_info,
+            commands::system::list_shells,
+            commands::terminal::open_local_terminal,
+            commands::terminal::connect_ssh,
+            commands::terminal::test_ssh_connection,
+            commands::terminal::terminal_write,
+            commands::terminal::terminal_resize,
+            commands::terminal::terminal_close,
+            commands::terminal::list_terminals,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running NexTerm");
+}

@@ -1,0 +1,422 @@
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use russh::client::{self, AuthResult, KeyboardInteractiveAuthResponse};
+use russh::keys::{HashAlg, PrivateKeyWithHashAlg, PublicKey};
+use russh::ChannelMsg;
+use tokio::sync::mpsc;
+
+use crate::database::known_hosts::HostKeyStatus;
+use crate::database::Db;
+use crate::error::{AppError, AppResult};
+use crate::models::HostKeyPrompt;
+use crate::terminal::{ConnectionStatus, OutputSink, TermInput, TerminalEvent, Utf8Decoder};
+
+/// Authentication material, resolved from the vault just before connecting.
+pub enum SshAuth {
+    Password(String),
+    Key { path: String, passphrase: Option<String> },
+    Agent,
+    KeyboardInteractive(Option<String>),
+    None,
+}
+
+impl std::fmt::Debug for SshAuth {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Never print secrets.
+        match self {
+            SshAuth::Password(_) => write!(f, "Password(<redacted>)"),
+            SshAuth::Key { path, .. } => write!(f, "Key({path})"),
+            SshAuth::Agent => write!(f, "Agent"),
+            SshAuth::KeyboardInteractive(_) => write!(f, "KeyboardInteractive"),
+            SshAuth::None => write!(f, "None"),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct SshTarget {
+    pub host: String,
+    pub port: u16,
+    pub username: String,
+    pub auth: SshAuth,
+    pub connect_timeout: Duration,
+    pub keepalive: Option<Duration>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ShellOptions {
+    pub term: String,
+    pub cols: u16,
+    pub rows: u16,
+    pub env: Vec<(String, String)>,
+    pub startup_command: Option<String>,
+}
+
+#[derive(Default)]
+struct KeyCheck {
+    outcome: Option<(HostKeyStatus, HostKeyPrompt)>,
+}
+
+pub struct ClientHandler {
+    db: Db,
+    host: String,
+    port: u16,
+    check: Arc<Mutex<KeyCheck>>,
+}
+
+pub fn describe_key(host: &str, port: u16, key: &PublicKey) -> HostKeyPrompt {
+    let openssh = key.to_openssh().unwrap_or_default();
+    // Strip the comment, keep "<type> <base64>".
+    let public_key = openssh.split_whitespace().take(2).collect::<Vec<_>>().join(" ");
+    HostKeyPrompt {
+        host: host.to_lowercase(),
+        port,
+        key_type: key.algorithm().as_str().to_string(),
+        fingerprint: key.fingerprint(HashAlg::Sha256).to_string(),
+        public_key,
+    }
+}
+
+impl client::Handler for ClientHandler {
+    type Error = russh::Error;
+
+    async fn check_server_key(
+        &mut self,
+        server_public_key: &russh::keys::PublicKeyOrCertificate,
+    ) -> Result<bool, Self::Error> {
+        let key: PublicKey = match server_public_key {
+            russh::keys::PublicKeyOrCertificate::PublicKey { key, .. } => key.clone(),
+            russh::keys::PublicKeyOrCertificate::Certificate(cert) => cert.public_key().clone().into(),
+        };
+        let prompt = describe_key(&self.host, self.port, &key);
+        let status = self
+            .db
+            .check_host_key(&prompt.host, prompt.port, &prompt.key_type, &prompt.public_key)
+            .await
+            .unwrap_or(HostKeyStatus::Unknown);
+        let trusted = status == HostKeyStatus::Trusted;
+        self.check.lock().unwrap().outcome = Some((status, prompt));
+        Ok(trusted)
+    }
+}
+
+pub type SshHandle = client::Handle<ClientHandler>;
+
+fn config(target: &SshTarget) -> Arc<client::Config> {
+    Arc::new(client::Config {
+        inactivity_timeout: None,
+        keepalive_interval: target.keepalive,
+        keepalive_max: 3,
+        nodelay: true,
+        ..Default::default()
+    })
+}
+
+fn map_connect_error(e: russh::Error, check: &Arc<Mutex<KeyCheck>>) -> AppError {
+    if let Some((status, prompt)) = check.lock().unwrap().outcome.take() {
+        match status {
+            HostKeyStatus::Unknown => return AppError::HostKeyUnknown(prompt),
+            HostKeyStatus::Mismatch => {
+                return AppError::HostKeyMismatch(format!("{}:{} ({})", prompt.host, prompt.port, prompt.fingerprint))
+            }
+            HostKeyStatus::Trusted => {}
+        }
+    }
+    AppError::Ssh(e.to_string())
+}
+
+/// Opens a transport to `target` (directly, or tunnelled through `jump`) and
+/// authenticates. Returns the authenticated handle plus the jump handle,
+/// which must be kept alive for as long as the session is used.
+pub async fn connect(db: &Db, target: SshTarget, jump: Option<SshTarget>) -> AppResult<(SshHandle, Option<SshHandle>)> {
+    match jump {
+        None => {
+            let h = connect_direct(db, &target).await?;
+            let h = authenticate(h, &target).await?;
+            Ok((h, None))
+        }
+        Some(j) => {
+            let jh = connect_direct(db, &j).await?;
+            let jh = authenticate(jh, &j).await?;
+            let channel =
+                jh.channel_open_direct_tcpip(target.host.clone(), target.port as u32, "127.0.0.1", 0).await.map_err(
+                    |e| AppError::Ssh(format!("bastion could not reach {}:{}: {e}", target.host, target.port)),
+                )?;
+            let stream = channel.into_stream();
+            let check = Arc::new(Mutex::new(KeyCheck::default()));
+            let handler =
+                ClientHandler { db: db.clone(), host: target.host.clone(), port: target.port, check: check.clone() };
+            let fut = client::connect_stream(config(&target), stream, handler);
+            let h = tokio::time::timeout(target.connect_timeout, fut)
+                .await
+                .map_err(|_| AppError::Ssh("connection timed out".into()))?
+                .map_err(|e| map_connect_error(e, &check))?;
+            let h = authenticate(h, &target).await?;
+            Ok((h, Some(jh)))
+        }
+    }
+}
+
+async fn connect_direct(db: &Db, target: &SshTarget) -> AppResult<SshHandle> {
+    let check = Arc::new(Mutex::new(KeyCheck::default()));
+    let handler = ClientHandler { db: db.clone(), host: target.host.clone(), port: target.port, check: check.clone() };
+    let host = target.host.trim_start_matches('[').trim_end_matches(']').to_string();
+    let fut = client::connect(config(target), (host, target.port), handler);
+    tokio::time::timeout(target.connect_timeout, fut)
+        .await
+        .map_err(|_| AppError::Ssh(format!("connection to {}:{} timed out", target.host, target.port)))?
+        .map_err(|e| map_connect_error(e, &check))
+}
+
+fn auth_failed(r: &AuthResult, method: &str) -> AppError {
+    match r {
+        AuthResult::Failure { remaining_methods, .. } => {
+            let methods: Vec<String> = remaining_methods.iter().map(|m| format!("{m:?}").to_lowercase()).collect();
+            AppError::Ssh(format!(
+                "{method} authentication was rejected by the server{}",
+                if methods.is_empty() { String::new() } else { format!(" (server accepts: {})", methods.join(", ")) }
+            ))
+        }
+        AuthResult::Success => AppError::Ssh("unexpected authentication state".into()),
+    }
+}
+
+async fn authenticate(mut h: SshHandle, target: &SshTarget) -> AppResult<SshHandle> {
+    let user = target.username.clone();
+    let ssh = |e: russh::Error| AppError::Ssh(e.to_string());
+    match &target.auth {
+        SshAuth::Password(pw) => {
+            let r = h.authenticate_password(user, pw.clone()).await.map_err(ssh)?;
+            if !r.success() {
+                // Many servers only allow keyboard-interactive for passwords.
+                if try_keyboard_interactive(&mut h, &target.username, Some(pw)).await? {
+                    return Ok(h);
+                }
+                return Err(auth_failed(&r, "password"));
+            }
+        }
+        SshAuth::KeyboardInteractive(pw) => {
+            if !try_keyboard_interactive(&mut h, &target.username, pw.as_deref()).await? {
+                return Err(AppError::Ssh("keyboard-interactive authentication failed".into()));
+            }
+        }
+        SshAuth::Key { path, passphrase } => {
+            let path = expand_home(path);
+            let key = russh::keys::load_secret_key(&path, passphrase.as_deref()).map_err(|e| {
+                AppError::Ssh(match e {
+                    russh::keys::Error::KeyIsEncrypted => {
+                        "the private key is encrypted: a passphrase is required".into()
+                    }
+                    other => format!("cannot load private key '{path}': {other}"),
+                })
+            })?;
+            let hash = h.best_supported_rsa_hash().await.map_err(ssh)?.flatten();
+            let r =
+                h.authenticate_publickey(user, PrivateKeyWithHashAlg::new(Arc::new(key), hash)).await.map_err(ssh)?;
+            if !r.success() {
+                return Err(auth_failed(&r, "public key"));
+            }
+        }
+        SshAuth::Agent => authenticate_agent(&mut h, &user).await?,
+        SshAuth::None => {
+            let r = h.authenticate_none(user).await.map_err(ssh)?;
+            if !r.success() {
+                return Err(auth_failed(&r, "none"));
+            }
+        }
+    }
+    Ok(h)
+}
+
+async fn try_keyboard_interactive(h: &mut SshHandle, user: &str, password: Option<&str>) -> AppResult<bool> {
+    let ssh = |e: russh::Error| AppError::Ssh(e.to_string());
+    let mut resp = h.authenticate_keyboard_interactive_start(user, None).await.map_err(ssh)?;
+    for _ in 0..5 {
+        match resp {
+            KeyboardInteractiveAuthResponse::Success => return Ok(true),
+            KeyboardInteractiveAuthResponse::Failure { .. } => return Ok(false),
+            KeyboardInteractiveAuthResponse::InfoRequest { prompts, .. } => {
+                // Only answer password-style prompts with the stored password;
+                // never send it to an unexpected question.
+                let answers: Vec<String> = prompts
+                    .iter()
+                    .map(|p| {
+                        let lower = p.prompt.to_lowercase();
+                        if !p.echo && (lower.contains("password") || lower.contains("passcode")) {
+                            password.unwrap_or_default().to_string()
+                        } else {
+                            String::new()
+                        }
+                    })
+                    .collect();
+                resp = h.authenticate_keyboard_interactive_respond(answers).await.map_err(ssh)?;
+            }
+        }
+    }
+    Ok(false)
+}
+
+#[cfg(unix)]
+async fn authenticate_agent(h: &mut SshHandle, user: &str) -> AppResult<()> {
+    let mut agent = russh::keys::agent::client::AgentClient::connect_env()
+        .await
+        .map_err(|e| AppError::Ssh(format!("SSH agent unavailable: {e}")))?;
+    run_agent_auth(h, user, &mut agent).await
+}
+
+#[cfg(windows)]
+async fn authenticate_agent(h: &mut SshHandle, user: &str) -> AppResult<()> {
+    // Prefer the Windows OpenSSH agent, fall back to Pageant.
+    match russh::keys::agent::client::AgentClient::connect_named_pipe(r"\\.\pipe\openssh-ssh-agent").await {
+        Ok(mut agent) => run_agent_auth(h, user, &mut agent).await,
+        Err(_) => {
+            let mut agent = russh::keys::agent::client::AgentClient::connect_pageant()
+                .await
+                .map_err(|e| AppError::Ssh(format!("no SSH agent available (OpenSSH agent or Pageant): {e}")))?;
+            run_agent_auth(h, user, &mut agent).await
+        }
+    }
+}
+
+async fn run_agent_auth<R>(
+    h: &mut SshHandle,
+    user: &str,
+    agent: &mut russh::keys::agent::client::AgentClient<R>,
+) -> AppResult<()>
+where
+    R: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+{
+    let identities = agent.request_identities().await.map_err(|e| AppError::Ssh(format!("SSH agent error: {e}")))?;
+    if identities.is_empty() {
+        return Err(AppError::Ssh("the SSH agent holds no keys".into()));
+    }
+    let hash = h.best_supported_rsa_hash().await.map_err(|e| AppError::Ssh(e.to_string()))?.flatten();
+    for id in identities {
+        let key = match id {
+            russh::keys::agent::AgentIdentity::PublicKey { key, .. } => key,
+            _ => continue,
+        };
+        match h.authenticate_publickey_with(user, key, hash, agent).await {
+            Ok(r) if r.success() => return Ok(()),
+            _ => continue,
+        }
+    }
+    Err(AppError::Ssh("no key in the SSH agent was accepted by the server".into()))
+}
+
+pub fn expand_home(path: &str) -> String {
+    if let Some(rest) = path.strip_prefix("~/").or_else(|| path.strip_prefix("~\\")) {
+        let home = std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_default();
+        return std::path::Path::new(&home).join(rest).to_string_lossy().into_owned();
+    }
+    path.to_string()
+}
+
+/// Opens an interactive shell on an authenticated connection and pumps data
+/// between the channel and the frontend until either side closes.
+pub async fn start_shell(
+    handle: SshHandle,
+    jump: Option<SshHandle>,
+    opts: ShellOptions,
+    sink: OutputSink,
+) -> AppResult<mpsc::UnboundedSender<TermInput>> {
+    let ssh = |e: russh::Error| AppError::Ssh(e.to_string());
+    let channel = handle.channel_open_session().await.map_err(ssh)?;
+    for (k, v) in &opts.env {
+        // Servers commonly restrict accepted variables (AcceptEnv); ignore refusals.
+        let _ = channel.set_env(false, k.as_str(), v.as_str()).await;
+    }
+    channel.request_pty(false, &opts.term, opts.cols as u32, opts.rows as u32, 0, 0, &[]).await.map_err(ssh)?;
+    channel.request_shell(true).await.map_err(ssh)?;
+    if let Some(cmd) = &opts.startup_command {
+        // Sent exactly once, at session start — never replayed on reconnect.
+        let mut line = cmd.clone().into_bytes();
+        line.push(b'\n');
+        channel.data_bytes(line).await.map_err(ssh)?;
+    }
+    sink(TerminalEvent::Status { status: ConnectionStatus::Connected, message: None });
+
+    let (tx, mut rx) = mpsc::unbounded_channel::<TermInput>();
+    tokio::spawn(async move {
+        let mut channel = channel;
+        let mut dec = Utf8Decoder::default();
+        let mut exit_code: Option<i32> = None;
+        loop {
+            tokio::select! {
+                msg = channel.wait() => match msg {
+                    Some(ChannelMsg::Data { data }) | Some(ChannelMsg::ExtendedData { data, .. }) => {
+                        let s = dec.decode(&data);
+                        if !s.is_empty() {
+                            sink(TerminalEvent::Data { data: s });
+                        }
+                    }
+                    Some(ChannelMsg::ExitStatus { exit_status }) => exit_code = Some(exit_status as i32),
+                    // EOF comes before the exit status: keep reading until the channel closes.
+                    Some(ChannelMsg::Eof) => {}
+                    Some(ChannelMsg::Close) | None => break,
+                    Some(_) => {}
+                },
+                input = rx.recv() => match input {
+                    Some(TermInput::Data(d)) => {
+                        if channel.data_bytes(d).await.is_err() { break; }
+                    }
+                    Some(TermInput::Resize { cols, rows }) => {
+                        let _ = channel.window_change(cols as u32, rows as u32, 0, 0).await;
+                    }
+                    Some(TermInput::Close) | None => {
+                        let _ = channel.close().await;
+                        break;
+                    }
+                }
+            }
+        }
+        let _ = handle.disconnect(russh::Disconnect::ByApplication, "", "en").await;
+        if let Some(j) = jump {
+            let _ = j.disconnect(russh::Disconnect::ByApplication, "", "en").await;
+        }
+        sink(TerminalEvent::Exit { code: exit_code });
+    });
+    Ok(tx)
+}
+
+/// Runs a single non-interactive command and returns (exit status, stdout+stderr).
+pub async fn exec(handle: &SshHandle, command: &str, max_output: usize) -> AppResult<(Option<u32>, String)> {
+    let ssh = |e: russh::Error| AppError::Ssh(e.to_string());
+    let mut channel = handle.channel_open_session().await.map_err(ssh)?;
+    channel.exec(true, command).await.map_err(ssh)?;
+    let mut out = Vec::new();
+    let mut code = None;
+    while let Some(msg) = channel.wait().await {
+        match msg {
+            ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. } => {
+                if out.len() < max_output {
+                    out.extend_from_slice(&data[..data.len().min(max_output - out.len())]);
+                }
+            }
+            ChannelMsg::ExitStatus { exit_status } => code = Some(exit_status),
+            ChannelMsg::Close => break,
+            _ => {}
+        }
+    }
+    Ok((code, String::from_utf8_lossy(&out).into_owned()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn expand_home_only_touches_tilde_prefix() {
+        assert_eq!(expand_home("/etc/key"), "/etc/key");
+        assert!(!expand_home("~/.ssh/id_ed25519").starts_with('~'));
+    }
+
+    #[test]
+    fn auth_debug_never_shows_secret() {
+        let s = format!("{:?}", SshAuth::Password("hunter2".into()));
+        assert!(!s.contains("hunter2"));
+        let s = format!("{:?}", SshAuth::Key { path: "/k".into(), passphrase: Some("pp".into()) });
+        assert!(!s.contains("pp"));
+    }
+}

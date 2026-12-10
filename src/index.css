@@ -1,0 +1,123 @@
+@import "tailwindcss";
+@import "@xterm/xterm/css/xterm.css";
+
+/* NexTerm design tokens. Dark is the reference theme. */
+:root,
+[data-theme="dark"] {
+  --nx-bg: #101216;
+  --nx-sidebar: #15191f;
+  --nx-secondary: #1b2028;
+  --nx-panel: #202630;
+  --nx-border: #303844;
+  --nx-text: #e8edf3;
+  --nx-text-2: #9ba7b5;
+  --nx-muted: #657181;
+  --nx-accent: #5b9cf5;
+  --nx-success: #36b879;
+  --nx-warning: #e5ad4e;
+  --nx-error: #e45c68;
+  --nx-hover: rgba(255, 255, 255, 0.05);
+  --nx-selected: rgba(91, 156, 245, 0.14);
+  color-scheme: dark;
+}
+
+[data-theme="light"] {
+  --nx-bg: #f6f7f9;
+  --nx-sidebar: #eceef2;
+  --nx-secondary: #ffffff;
+  --nx-panel: #ffffff;
+  --nx-border: #d5dae1;
+  --nx-text: #161b22;
+  --nx-text-2: #4a5563;
+  --nx-muted: #7d8794;
+  --nx-hover: rgba(0, 0, 0, 0.045);
+  --nx-selected: rgba(46, 116, 222, 0.12);
+  color-scheme: light;
+}
+
+@theme inline {
+  --color-bg: var(--nx-bg);
+  --color-sidebar: var(--nx-sidebar);
+  --color-secondary: var(--nx-secondary);
+  --color-panel: var(--nx-panel);
+  --color-border: var(--nx-border);
+  --color-fg: var(--nx-text);
+  --color-fg-2: var(--nx-text-2);
+  --color-muted: var(--nx-muted);
+  --color-accent: var(--nx-accent);
+  --color-success: var(--nx-success);
+  --color-warning: var(--nx-warning);
+  --color-error: var(--nx-error);
+  --color-hover: var(--nx-hover);
+  --color-selected: var(--nx-selected);
+  --font-sans: "Inter", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "Cascadia Code", "JetBrains Mono", "Fira Code", Consolas, "DejaVu Sans Mono", monospace;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+body {
+  background: var(--nx-bg);
+  color: var(--nx-text);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+[data-density="compact"] body {
+  font-size: 12px;
+}
+
+input,
+textarea,
+[data-selectable] {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+*:focus-visible {
+  outline: 1px solid var(--nx-accent);
+  outline-offset: 1px;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--nx-text-2) 25%, transparent);
+  border-radius: 8px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--nx-text-2) 40%, transparent);
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.xterm {
+  padding: 6px 0 0 8px;
+  height: 100%;
+}
+.xterm .xterm-viewport {
+  background-color: transparent !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

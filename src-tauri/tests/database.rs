@@ -1,0 +1,369 @@
+//! Integration tests for the persistence layer against a real (in-memory) SQLite database.
+
+use std::collections::HashMap;
+
+use nexterm_lib::database::known_hosts::HostKeyStatus;
+use nexterm_lib::database::sessions::BulkSessionUpdate;
+use nexterm_lib::database::Db;
+use nexterm_lib::models::*;
+use nexterm_lib::security::secrets::{MemorySecretStore, SecretStore};
+use sqlx::Row;
+
+fn ssh_input(name: &str, host: &str) -> SessionInput {
+    SessionInput {
+        name: name.into(),
+        protocol: Protocol::Ssh,
+        host: host.into(),
+        port: Some(2222),
+        username: Some("deploy".into()),
+        auth_method: AuthMethod::Password,
+        credential_id: None,
+        ssh_key_id: None,
+        private_key_path: None,
+        folder_id: None,
+        environment: Environment::Staging,
+        favorite: false,
+        color: Some("#5B9CF5".into()),
+        icon: None,
+        description: Some("api node".into()),
+        options: SessionOptions {
+            keepalive_secs: Some(20),
+            startup_command: Some("uptime".into()),
+            ..Default::default()
+        },
+        tags: vec!["api".into(), "eu".into()],
+    }
+}
+
+#[tokio::test]
+async fn session_crud_and_tags() {
+    let db = Db::open_memory().await.unwrap();
+    let s = db.create_session(ssh_input("api-1", "10.0.0.5")).await.unwrap();
+    assert_eq!(s.name, "api-1");
+    assert_eq!(s.port, Some(2222));
+    assert_eq!(s.tags, vec!["api", "eu"]);
+    assert_eq!(s.options.startup_command.as_deref(), Some("uptime"));
+
+    let mut upd = ssh_input("api-1b", "api.internal");
+    upd.tags = vec!["EU".into(), "prod".into()];
+    let s2 = db.update_session(&s.id, upd).await.unwrap();
+    assert_eq!(s2.name, "api-1b");
+    assert_eq!(s2.host, "api.internal");
+    // Tags are case-insensitive and reuse existing tag rows.
+    assert_eq!(s2.tags, vec!["eu", "prod"]);
+
+    let dup = db.duplicate_session(&s.id).await.unwrap();
+    assert_eq!(dup.name, "api-1b (copy)");
+    assert_ne!(dup.id, s.id);
+    assert_eq!(db.list_sessions().await.unwrap().len(), 2);
+
+    let fav = db.set_session_favorite(&s.id, true).await.unwrap();
+    assert!(fav.favorite);
+
+    assert_eq!(db.delete_sessions(&[s.id.clone(), dup.id.clone()]).await.unwrap(), 2);
+    assert!(db.list_sessions().await.unwrap().is_empty());
+    assert!(matches!(db.get_session(&s.id).await, Err(nexterm_lib::error::AppError::NotFound(_))));
+}
+
+#[tokio::test]
+async fn invalid_sessions_are_rejected() {
+    let db = Db::open_memory().await.unwrap();
+    assert!(db.create_session(ssh_input("", "x")).await.is_err());
+    assert!(db.create_session(ssh_input("x", "evil;rm -rf /")).await.is_err());
+    let mut i = ssh_input("x", "h");
+    i.folder_id = Some("does-not-exist".into());
+    assert!(db.create_session(i).await.is_err());
+}
+
+#[tokio::test]
+async fn sessions_persist_across_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nexterm.db");
+    let id = {
+        let db = Db::open(&path).await.unwrap();
+        let f = db.create_folder(FolderInput { name: "Prod".into(), parent_id: None, color: None }).await.unwrap();
+        let mut i = ssh_input("persisted", "10.1.1.1");
+        i.folder_id = Some(f.id.clone());
+        i.favorite = true;
+        let s = db.create_session(i).await.unwrap();
+        db.pool.close().await;
+        s.id
+    };
+    let db = Db::open(&path).await.unwrap();
+    let s = db.get_session(&id).await.unwrap();
+    assert_eq!(s.name, "persisted");
+    assert!(s.favorite);
+    assert_eq!(db.list_folders().await.unwrap()[0].name, "Prod");
+}
+
+#[tokio::test]
+async fn folders_nesting_cycles_and_delete() {
+    let db = Db::open_memory().await.unwrap();
+    let a = db.create_folder(FolderInput { name: "A".into(), parent_id: None, color: None }).await.unwrap();
+    let b =
+        db.create_folder(FolderInput { name: "B".into(), parent_id: Some(a.id.clone()), color: None }).await.unwrap();
+    let c =
+        db.create_folder(FolderInput { name: "C".into(), parent_id: Some(b.id.clone()), color: None }).await.unwrap();
+
+    // Moving A under C would create a cycle.
+    assert!(db.move_folder(&a.id, Some(&c.id)).await.is_err());
+    assert!(db.move_folder(&a.id, Some(&a.id)).await.is_err());
+
+    let mut i = ssh_input("in-c", "h");
+    i.folder_id = Some(c.id.clone());
+    let s = db.create_session(i).await.unwrap();
+
+    // Deleting B removes B and C, and the session moves up to A (B's parent).
+    db.delete_folder(&b.id).await.unwrap();
+    let folders = db.list_folders().await.unwrap();
+    assert_eq!(folders.len(), 1);
+    assert_eq!(db.get_session(&s.id).await.unwrap().folder_id.as_deref(), Some(a.id.as_str()));
+
+    let renamed = db.rename_folder(&a.id, "  Alpha ").await.unwrap();
+    assert_eq!(renamed.name, "Alpha");
+    assert!(db.rename_folder(&a.id, "   ").await.is_err());
+}
+
+#[tokio::test]
+async fn bulk_update_and_move() {
+    let db = Db::open_memory().await.unwrap();
+    let f = db.create_folder(FolderInput { name: "F".into(), parent_id: None, color: None }).await.unwrap();
+    let s1 = db.create_session(ssh_input("s1", "h1")).await.unwrap();
+    let s2 = db.create_session(ssh_input("s2", "h2")).await.unwrap();
+    let ids = vec![s1.id.clone(), s2.id.clone()];
+    db.bulk_update_sessions(
+        &ids,
+        BulkSessionUpdate {
+            folder_id: Some(Some(f.id.clone())),
+            environment: Some(Environment::Production),
+            favorite: Some(true),
+            add_tags: vec!["critical".into()],
+            remove_tags: vec!["EU".into()],
+        },
+    )
+    .await
+    .unwrap();
+    for id in &ids {
+        let s = db.get_session(id).await.unwrap();
+        assert_eq!(s.folder_id.as_deref(), Some(f.id.as_str()));
+        assert_eq!(s.environment, Environment::Production);
+        assert!(s.favorite);
+        assert_eq!(s.tags, vec!["api", "critical"]);
+    }
+    db.move_sessions(&ids, None).await.unwrap();
+    assert!(db.get_session(&s1.id).await.unwrap().folder_id.is_none());
+}
+
+#[tokio::test]
+async fn credentials_never_reach_the_database() {
+    let db = Db::open_memory().await.unwrap();
+    let vault = MemorySecretStore::default();
+    let c = db
+        .create_credential(
+            CredentialInput {
+                name: "root pw".into(),
+                kind: CredentialKind::Password,
+                username: Some("root".into()),
+                description: None,
+                secret: Some("S3cr3t-Value!".into()),
+            },
+            &vault,
+        )
+        .await
+        .unwrap();
+    assert!(c.has_secret);
+    assert_eq!(db.resolve_secret(&c.id, &vault).await.unwrap().as_deref(), Some("S3cr3t-Value!"));
+
+    // Scan every text column of every table: the secret must not appear anywhere.
+    let tables: Vec<String> =
+        sqlx::query_scalar("SELECT name FROM sqlite_master WHERE type='table'").fetch_all(&db.pool).await.unwrap();
+    for t in tables {
+        let rows = sqlx::query(&format!("SELECT * FROM \"{t}\"")).fetch_all(&db.pool).await.unwrap();
+        for r in rows {
+            for i in 0..r.len() {
+                if let Ok(Some(v)) = r.try_get::<Option<String>, _>(i) {
+                    assert!(!v.contains("S3cr3t-Value!"), "secret leaked into table {t}");
+                }
+            }
+        }
+    }
+
+    // Update without secret keeps it; empty secret clears it.
+    let c2 = db
+        .update_credential(
+            &c.id,
+            CredentialInput {
+                name: "root".into(),
+                kind: CredentialKind::Password,
+                username: None,
+                description: None,
+                secret: None,
+            },
+            &vault,
+        )
+        .await
+        .unwrap();
+    assert!(c2.has_secret);
+    let c3 = db
+        .update_credential(
+            &c.id,
+            CredentialInput {
+                name: "root".into(),
+                kind: CredentialKind::Password,
+                username: None,
+                description: None,
+                secret: Some(String::new()),
+            },
+            &vault,
+        )
+        .await
+        .unwrap();
+    assert!(!c3.has_secret);
+
+    // Sessions referencing a deleted credential fall back to "ask".
+    let mut i = ssh_input("uses-cred", "h");
+    i.credential_id = Some(c.id.clone());
+    let s = db.create_session(i).await.unwrap();
+    db.delete_credential(&c.id, &vault).await.unwrap();
+    assert!(db.get_session(&s.id).await.unwrap().credential_id.is_none());
+    assert_eq!(vault.get(&nexterm_lib::security::secrets::vault_ref(&c.id)).unwrap(), None);
+}
+
+#[tokio::test]
+async fn export_import_roundtrip_without_secrets() {
+    let db = Db::open_memory().await.unwrap();
+    let vault = MemorySecretStore::default();
+    let cred = db
+        .create_credential(
+            CredentialInput {
+                name: "pw".into(),
+                kind: CredentialKind::Password,
+                username: None,
+                description: None,
+                secret: Some("hunter2".into()),
+            },
+            &vault,
+        )
+        .await
+        .unwrap();
+    let parent = db.create_folder(FolderInput { name: "Clients".into(), parent_id: None, color: None }).await.unwrap();
+    let child = db
+        .create_folder(FolderInput { name: "ACME".into(), parent_id: Some(parent.id.clone()), color: None })
+        .await
+        .unwrap();
+    let mut i = ssh_input("acme-web", "acme.example.com");
+    i.folder_id = Some(child.id.clone());
+    i.credential_id = Some(cred.id.clone());
+    db.create_session(i).await.unwrap();
+
+    let export = db.export_sessions(None).await.unwrap();
+    let json = serde_json::to_string(&export).unwrap();
+    assert!(!json.contains("hunter2"));
+    assert!(!json.contains(&cred.id), "credential references must not be exported");
+
+    let target = Db::open_memory().await.unwrap();
+    let back: nexterm_lib::database::sessions::SessionExport = serde_json::from_str(&json).unwrap();
+    let report = target.import_sessions(back).await.unwrap();
+    assert_eq!(report.sessions, 1);
+    assert_eq!(report.folders, 2);
+    let s = &target.list_sessions().await.unwrap()[0];
+    let folders = target.list_folders().await.unwrap();
+    let acme = folders.iter().find(|f| f.name == "ACME").unwrap();
+    let clients = folders.iter().find(|f| f.name == "Clients").unwrap();
+    assert_eq!(s.folder_id.as_deref(), Some(acme.id.as_str()));
+    assert_eq!(acme.parent_id.as_deref(), Some(clients.id.as_str()));
+    assert_eq!(s.tags, vec!["api", "eu"]);
+
+    let mut bad: nexterm_lib::database::sessions::SessionExport = serde_json::from_str(&json).unwrap();
+    bad.format = "something-else".into();
+    assert!(target.import_sessions(bad).await.is_err());
+}
+
+#[tokio::test]
+async fn known_hosts_trust_flow() {
+    let db = Db::open_memory().await.unwrap();
+    let prompt = HostKeyPrompt {
+        host: "Server.Example.com".into(),
+        port: 22,
+        key_type: "ssh-ed25519".into(),
+        fingerprint: "SHA256:abc".into(),
+        public_key: "ssh-ed25519 AAAAkey1".into(),
+    };
+    assert_eq!(
+        db.check_host_key("server.example.com", 22, "ssh-ed25519", "ssh-ed25519 AAAAkey1").await.unwrap(),
+        HostKeyStatus::Unknown
+    );
+    db.trust_host_key(&prompt).await.unwrap();
+    assert_eq!(
+        db.check_host_key("server.example.com", 22, "ssh-ed25519", "ssh-ed25519 AAAAkey1").await.unwrap(),
+        HostKeyStatus::Trusted
+    );
+    assert_eq!(
+        db.check_host_key("server.example.com", 22, "ssh-ed25519", "ssh-ed25519 AAAAother").await.unwrap(),
+        HostKeyStatus::Mismatch
+    );
+    assert_eq!(
+        db.check_host_key("server.example.com", 2222, "ssh-ed25519", "ssh-ed25519 AAAAkey1").await.unwrap(),
+        HostKeyStatus::Unknown
+    );
+    let list = db.list_known_hosts().await.unwrap();
+    assert_eq!(list.len(), 1);
+    db.remove_known_host(&list[0].id).await.unwrap();
+    assert!(db.list_known_hosts().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn settings_and_layouts() {
+    let db = Db::open_memory().await.unwrap();
+    let mut v = HashMap::new();
+    v.insert("terminal.fontSize".to_string(), serde_json::json!(15));
+    v.insert("appearance.theme".to_string(), serde_json::json!("light"));
+    db.set_settings(v).await.unwrap();
+    let s = db.get_settings().await.unwrap();
+    assert_eq!(s["terminal.fontSize"], serde_json::json!(15));
+
+    let mut bad = HashMap::new();
+    bad.insert("bad key; drop table".to_string(), serde_json::json!(1));
+    assert!(db.set_settings(bad).await.is_err());
+
+    db.save_layout("main", &serde_json::json!({"tabs": []})).await.unwrap();
+    db.save_layout("main", &serde_json::json!({"tabs": [1]})).await.unwrap();
+    assert_eq!(db.get_layout("main").await.unwrap(), Some(serde_json::json!({"tabs": [1]})));
+    db.reset_settings().await.unwrap();
+    assert!(db.get_settings().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn history_filtering_stats_and_recent() {
+    let db = Db::open_memory().await.unwrap();
+    let s = db.create_session(ssh_input("hist", "10.9.9.9")).await.unwrap();
+    db.record_connection_event(&s, "attempt", None).await.unwrap();
+    db.record_connection_event(&s, "error", Some("connection refused")).await.unwrap();
+    db.record_connection_event(&s, "connected", None).await.unwrap();
+    db.mark_session_connected(&s.id).await.unwrap();
+
+    let all = db.list_connection_history(HistoryQuery::default()).await.unwrap();
+    assert_eq!(all.len(), 3);
+    let errs =
+        db.list_connection_history(HistoryQuery { event: Some("error".into()), ..Default::default() }).await.unwrap();
+    assert_eq!(errs.len(), 1);
+    let search = db
+        .list_connection_history(HistoryQuery { search: Some("refused".into()), ..Default::default() })
+        .await
+        .unwrap();
+    assert_eq!(search.len(), 1);
+    // LIKE wildcards in user input are escaped.
+    let wildcard =
+        db.list_connection_history(HistoryQuery { search: Some("%".into()), ..Default::default() }).await.unwrap();
+    assert_eq!(wildcard.len(), 0);
+
+    let stats = db.dashboard_stats().await.unwrap();
+    assert_eq!(stats.total_sessions, 1);
+    assert_eq!(stats.failures_24h, 1);
+    assert_eq!(stats.connections_24h, 1);
+    assert_eq!(db.recent_session_ids(5).await.unwrap(), vec![s.id.clone()]);
+    assert!(db.get_session(&s.id).await.unwrap().last_connected_at.is_some());
+
+    assert_eq!(db.prune_history(0).await.unwrap(), 0);
+    assert_eq!(db.clear_connection_history().await.unwrap(), 3);
+}

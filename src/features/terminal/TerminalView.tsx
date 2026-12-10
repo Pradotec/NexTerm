@@ -1,0 +1,166 @@
+import { useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { ArrowDown, ArrowUp, ClipboardPaste, Columns2, Copy, Eraser, Loader2, RotateCw, Rows2, Search, TextSelect, X } from "lucide-react";
+import { useTerminals } from "@/stores/terminals";
+import { useWorkspace, type TerminalSpec } from "@/stores/workspace";
+import { qk } from "@/hooks/useData";
+import { ContextMenu } from "@/components/ui/menu";
+import { Button } from "@/components/ui/button";
+import { getPaneSession } from "./session";
+import { HostKeyDialog, SecretPrompt } from "./prompts";
+
+/**
+ * Visual host for a pane session. The xterm instance and its connection live
+ * in `session.ts`; this component only attaches it to the DOM, so re-rendering
+ * or splitting never reconnects.
+ */
+export function TerminalView({
+  tabId,
+  paneId,
+  spec,
+  visible,
+  focused,
+}: {
+  tabId: string;
+  paneId: string;
+  spec: TerminalSpec;
+  visible: boolean;
+  focused: boolean;
+}) {
+  const host = useRef<HTMLDivElement>(null);
+  const session = getPaneSession(paneId, tabId, spec);
+  const runtime = useTerminals((s) => s.panes[paneId]);
+  const ws = useWorkspace();
+  const qc = useQueryClient();
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState("");
+
+  useEffect(() => {
+    session.setHandlers({
+      onSearchRequest: () => setSearchOpen(true),
+      onChanged: () => {
+        qc.invalidateQueries({ queryKey: qk.recent });
+        qc.invalidateQueries({ queryKey: qk.sessions });
+        qc.invalidateQueries({ queryKey: qk.stats });
+        qc.invalidateQueries({ queryKey: ["history"] });
+      },
+    });
+    session.attach(host.current!);
+  }, [session, qc]);
+
+  // Keep dimensions right on container resize, tab switches and DPI changes.
+  useEffect(() => {
+    const el = host.current;
+    if (!el) return;
+    let frame = 0;
+    const refit = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => session.refit());
+    };
+    const ro = new ResizeObserver(refit);
+    ro.observe(el);
+    const mq = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+    mq.addEventListener?.("change", refit);
+    return () => {
+      cancelAnimationFrame(frame);
+      ro.disconnect();
+      mq.removeEventListener?.("change", refit);
+    };
+  }, [session]);
+
+  useEffect(() => {
+    if (!visible) return;
+    const f = requestAnimationFrame(() => {
+      session.refit();
+      if (focused) session.term.focus();
+    });
+    return () => cancelAnimationFrame(f);
+  }, [visible, focused, session]);
+
+  const status = runtime?.status ?? "idle";
+  const prompt = runtime?.prompt ?? null;
+  const runSearch = (dir: 1 | -1) => {
+    if (!query) return;
+    if (dir === 1) session.search.findNext(query);
+    else session.search.findPrevious(query);
+  };
+  const closeSearch = () => {
+    setSearchOpen(false);
+    session.search.clearDecorations();
+    session.term.focus();
+  };
+
+  return (
+    <ContextMenu
+      entries={[
+        { label: "Copy", icon: <Copy />, shortcut: "Ctrl+Shift+C", onSelect: () => session.copySelection() },
+        { label: "Paste", icon: <ClipboardPaste />, shortcut: "Ctrl+Shift+V", onSelect: () => session.paste() },
+        { label: "Select all", icon: <TextSelect />, onSelect: () => session.term.selectAll() },
+        { label: "Find…", icon: <Search />, shortcut: "Ctrl+Shift+F", onSelect: () => setSearchOpen(true) },
+        { label: "Clear", icon: <Eraser />, onSelect: () => session.term.clear() },
+        { separator: true },
+        { label: "Split right", icon: <Columns2 />, shortcut: "Ctrl+Shift+D", onSelect: () => ws.splitPane(tabId, paneId, "horizontal") },
+        { label: "Split down", icon: <Rows2 />, shortcut: "Ctrl+Shift+E", onSelect: () => ws.splitPane(tabId, paneId, "vertical") },
+        { label: "Reconnect", icon: <RotateCw />, disabled: status === "connected" || status === "connecting", onSelect: () => session.connect() },
+        { separator: true },
+        { label: "Close pane", icon: <X />, danger: true, onSelect: () => ws.closePane(tabId, paneId) },
+      ]}
+    >
+      <div className="relative h-full w-full bg-bg" onMouseDown={() => ws.focusPane(tabId, paneId)} data-testid="terminal-pane">
+        <div ref={host} className="h-full w-full" />
+
+        {status === "connecting" && (
+          <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center pt-6">
+            <div className="flex items-center gap-2 rounded-md border border-border bg-panel px-3 py-1.5 text-fg-2 shadow-lg">
+              <Loader2 className="size-4 animate-spin text-accent" />
+              {runtime?.message ?? "Connecting…"}
+            </div>
+          </div>
+        )}
+
+        {searchOpen && (
+          <div className="absolute top-2 right-4 z-10 flex items-center gap-1 rounded-md border border-border bg-panel p-1 shadow-lg">
+            <input
+              autoFocus
+              value={query}
+              aria-label="Find in terminal"
+              placeholder="Find"
+              onChange={(e) => {
+                setQuery(e.target.value);
+                if (e.target.value) session.search.findNext(e.target.value, { incremental: true });
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") runSearch(e.shiftKey ? -1 : 1);
+                if (e.key === "Escape") closeSearch();
+              }}
+              className="h-6 w-48 rounded border border-border bg-secondary px-2 text-fg outline-none focus:border-accent"
+            />
+            <Button size="icon-sm" variant="ghost" aria-label="Previous match" onClick={() => runSearch(-1)}>
+              <ArrowUp />
+            </Button>
+            <Button size="icon-sm" variant="ghost" aria-label="Next match" onClick={() => runSearch(1)}>
+              <ArrowDown />
+            </Button>
+            <Button size="icon-sm" variant="ghost" aria-label="Close search" onClick={closeSearch}>
+              <X />
+            </Button>
+          </div>
+        )}
+
+        <SecretPrompt
+          open={prompt?.type === "secret"}
+          kind={prompt?.type === "secret" ? prompt.kind : "password"}
+          title={prompt?.type === "secret" && prompt.kind === "passphrase" ? "Key passphrase" : "Authentication"}
+          message={prompt?.type === "secret" ? prompt.message : ""}
+          onCancel={() => session.cancelPrompt()}
+          onSubmit={(secret) => session.submitSecret(prompt?.type === "secret" ? prompt.kind : "password", secret)}
+        />
+        <HostKeyDialog
+          prompt={prompt?.type === "hostkey" ? prompt.prompt : null}
+          onCancel={() => session.cancelPrompt()}
+          onTrust={() => session.trustHostKeyAndConnect()}
+        />
+      </div>
+    </ContextMenu>
+  );
+}

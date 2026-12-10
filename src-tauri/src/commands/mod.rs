@@ -1,0 +1,10 @@
+//! Strongly-typed IPC surface exposed to the frontend. Only the commands
+//! registered in `lib.rs` are callable; every input is validated in Rust.
+
+pub mod credentials;
+pub mod folders;
+pub mod history;
+pub mod sessions;
+pub mod settings;
+pub mod system;
+pub mod terminal;
