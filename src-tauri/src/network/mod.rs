@@ -514,7 +514,8 @@ mod tests {
         let r = check_port(open, Duration::from_secs(2)).await;
         assert_eq!(r.state, PortState::Open);
         drop(l);
-        let r = check_port(open, Duration::from_secs(2)).await;
+        // Windows retries SYNs to a refused local port for ~2 s before reporting it.
+        let r = check_port(open, Duration::from_secs(6)).await;
         assert_eq!(r.state, PortState::Closed);
 
         let echo = UdpSocket::bind("127.0.0.1:0").await.unwrap();

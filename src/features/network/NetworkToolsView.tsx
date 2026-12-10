@@ -419,7 +419,7 @@ function DnsTool({ reverse }: { reverse?: boolean }) {
 function PortsTool() {
   const [host, setHost] = useState("");
   const [ports, setPorts] = useState("22,80,443");
-  const [timeout, setTimeoutMs] = useState(2000);
+  const [timeout, setTimeoutMs] = useState(3000);
   const [rows, setRows] = useState<PortResult[]>([]);
   const [summary, setSummary] = useState<string | null>(null);
   const [run, setRun] = useState<string | null>(null);
@@ -494,7 +494,7 @@ function PortsTool() {
             type="number"
             className="w-24"
             value={timeout}
-            onChange={(e) => setTimeoutMs(Number(e.target.value) || 2000)}
+            onChange={(e) => setTimeoutMs(Number(e.target.value) || 3000)}
           />
         </Field>
         {run ? (

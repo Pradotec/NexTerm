@@ -521,6 +521,7 @@ async fn telnet_end_to_end() {
 
 /// Monitoring probe against a real Linux host over SSH: values come from the
 /// server, CPU usage only appears from the second sample.
+#[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread")]
 async fn monitoring_end_to_end() {
     use nexterm_lib::monitoring::{MonitorEvent, MonitorManager};
