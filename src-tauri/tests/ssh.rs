@@ -67,7 +67,7 @@ fn start_sshd() -> Option<Sshd> {
         "Port {port}\nListenAddress 127.0.0.1\nHostKey {d}/host_ed25519\nPidFile {d}/sshd.pid\n\
          AuthorizedKeysFile {d}/authorized_keys\nStrictModes no\nUsePAM no\nPasswordAuthentication no\n\
          KbdInteractiveAuthentication no\nPubkeyAuthentication yes\nPermitRootLogin prohibit-password\n\
-         AllowTcpForwarding yes\nAcceptEnv NEXTERM_*\nLogLevel ERROR\n",
+         AllowTcpForwarding yes\nAcceptEnv NEXTERM_*\nSubsystem sftp internal-sftp\nLogLevel ERROR\n",
         d = d.display()
     );
     std::fs::write(d.join("sshd_config"), config).unwrap();
@@ -212,4 +212,138 @@ async fn ssh_end_to_end() {
         Ok(_) => panic!("unauthorized key accepted"),
     };
     assert!(err.contains("rejected"), "{err}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sftp_end_to_end() {
+    use nexterm_lib::sftp::SftpConn;
+    use nexterm_lib::transfer::{ConflictPolicy, Direction, TransferManager, TransferStatus};
+
+    let Some(server) = start_sshd() else {
+        eprintln!("sshd not available — skipping SFTP integration test");
+        return;
+    };
+    let db = Db::open_memory().await.unwrap();
+    trust_first(&db, &server).await;
+    let (h, _) = ssh::connect(&db, target(&server, "id_plain", None), None).await.unwrap();
+    let conn = SftpConn::open("c1".into(), "s1".into(), "test".into(), h, None).await.unwrap();
+    let conn = std::sync::Arc::new(conn);
+
+    let remote = tempfile::tempdir().unwrap();
+    let rdir = remote.path().to_string_lossy().into_owned();
+
+    // Directory operations.
+    conn.mkdir(&rdir, "sub").await.unwrap();
+    assert!(conn.mkdir(&rdir, "sub").await.is_err(), "mkdir must not succeed twice");
+    let f = conn.create_file(&rdir, "a.txt").await.unwrap();
+    assert!(conn.create_file(&rdir, "a.txt").await.is_err(), "create must never truncate an existing file");
+    assert!(conn.mkdir(&rdir, "../escape").await.is_err());
+    conn.write_text(&f.path, b"hello\n").await.unwrap();
+    let (data, entry) = conn.read_text(&f.path, 1024).await.unwrap();
+    assert_eq!(data, b"hello\n");
+    assert_eq!(entry.size, 6);
+    conn.chmod(&f.path, 0o640, false).await.unwrap();
+    assert_eq!(conn.stat(&f.path).await.unwrap().permissions, Some(0o640));
+    let listing = conn.list(&rdir).await.unwrap();
+    let mut names: Vec<_> = listing.entries.iter().map(|e| e.name.clone()).collect();
+    names.sort();
+    assert_eq!(names, vec!["a.txt", "sub"]);
+    let renamed = conn.rename(&f.path, Some(&format!("{rdir}/sub")), "b.txt").await.unwrap();
+    assert!(renamed.path.ends_with("sub/b.txt"));
+    conn.copy(&format!("{rdir}/sub"), &rdir).await.expect_err("copy onto itself must conflict");
+
+    // Transfers: upload a folder, download it back, check contents.
+    let local = tempfile::tempdir().unwrap();
+    let src = local.path().join("payload");
+    std::fs::create_dir_all(src.join("nested")).unwrap();
+    let big: Vec<u8> = (0..1_500_000u32).map(|i| (i % 251) as u8).collect();
+    std::fs::write(src.join("big.bin"), &big).unwrap();
+    std::fs::write(src.join("nested/small.txt"), b"small").unwrap();
+
+    let tm = TransferManager::new(None);
+    let wait = |tm: &TransferManager, ids: &[String]| {
+        let tm = tm.clone();
+        let ids = ids.to_vec();
+        async move {
+            let deadline = Instant::now() + Duration::from_secs(30);
+            loop {
+                let all = tm.list();
+                let done: Vec<_> = all
+                    .iter()
+                    .filter(|t| ids.contains(&t.id))
+                    .filter(|t| !matches!(t.status, TransferStatus::Queued | TransferStatus::Running))
+                    .cloned()
+                    .collect();
+                if done.len() == ids.len() {
+                    return done;
+                }
+                assert!(Instant::now() < deadline, "transfer timed out: {all:?}");
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        }
+    };
+
+    let ids = tm
+        .enqueue(
+            conn.clone(),
+            Direction::Upload,
+            vec![src.to_string_lossy().into_owned()],
+            rdir.clone(),
+            ConflictPolicy::Skip,
+        )
+        .unwrap();
+    let done = wait(&tm, &ids).await;
+    assert_eq!(done[0].status, TransferStatus::Completed, "{:?}", done[0].error);
+    assert_eq!(done[0].files_done, 2);
+    assert_eq!(done[0].transferred_bytes, big.len() as u64 + 5);
+    assert_eq!(std::fs::read(remote.path().join("payload/big.bin")).unwrap(), big);
+    assert!(!remote.path().join("payload/big.bin.nxpart").exists());
+
+    // Same upload with "skip": nothing is rewritten.
+    let ids = tm
+        .enqueue(
+            conn.clone(),
+            Direction::Upload,
+            vec![src.to_string_lossy().into_owned()],
+            rdir.clone(),
+            ConflictPolicy::Skip,
+        )
+        .unwrap();
+    let done = wait(&tm, &ids).await;
+    assert_eq!(done[0].files_skipped, 2);
+
+    // "rename": a second copy appears next to the first.
+    let ids = tm
+        .enqueue(
+            conn.clone(),
+            Direction::Upload,
+            vec![src.join("big.bin").to_string_lossy().into_owned()],
+            format!("{rdir}/payload"),
+            ConflictPolicy::Rename,
+        )
+        .unwrap();
+    let done = wait(&tm, &ids).await;
+    assert!(done[0].destination.ends_with("big (1).bin"), "{}", done[0].destination);
+    assert_eq!(std::fs::read(remote.path().join("payload/big (1).bin")).unwrap(), big);
+
+    // Download back.
+    let dl = tempfile::tempdir().unwrap();
+    let ids = tm
+        .enqueue(
+            conn.clone(),
+            Direction::Download,
+            vec![format!("{rdir}/payload")],
+            dl.path().to_string_lossy().into_owned(),
+            ConflictPolicy::Replace,
+        )
+        .unwrap();
+    let done = wait(&tm, &ids).await;
+    assert_eq!(done[0].status, TransferStatus::Completed, "{:?}", done[0].error);
+    assert_eq!(std::fs::read(dl.path().join("payload/big.bin")).unwrap(), big);
+    assert_eq!(std::fs::read(dl.path().join("payload/nested/small.txt")).unwrap(), b"small");
+
+    // Recursive delete.
+    conn.remove(&format!("{rdir}/payload")).await.unwrap();
+    assert!(!remote.path().join("payload").exists());
+    conn.close().await;
 }

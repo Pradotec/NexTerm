@@ -40,7 +40,7 @@ import {
 } from "@/hooks/useData";
 import { api } from "@/lib/ipc";
 import { ProtocolIcon } from "./SessionIcon";
-import { connectSession } from "./connect";
+import { connectSession, sessionExtraActions } from "./connect";
 
 const DRAG_MIME = "application/x-nexterm";
 
@@ -153,6 +153,7 @@ export function SessionTree({
         const x = sessions.find((y) => y.id === id);
         if (x) connectSession(x);
       }) },
+      ...(many ? [] : sessionExtraActions(s)),
       { separator: true },
       { label: "Edit…", icon: <Pencil />, disabled: many, onSelect: () => openEditor({ mode: "edit", id: s.id }) },
       { label: "Duplicate", icon: <Copy />, disabled: many, onSelect: () => duplicate.mutate(s.id) },

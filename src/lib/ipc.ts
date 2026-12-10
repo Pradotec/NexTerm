@@ -6,7 +6,16 @@ import { toAppError } from "./errors";
 import type {
   AppInfo,
   BulkSessionUpdate,
+  ConflictPolicy,
   ConnectionEvent,
+  DirListing,
+  EditorFile,
+  FileEntry,
+  Place,
+  SftpInfo,
+  TransferDirection,
+  TransferInfo,
+  TransferRecord,
   Credential,
   CredentialInput,
   DashboardStats,
@@ -102,4 +111,64 @@ export const api = {
   terminalWrite: (id: string, data: string) => call<void>("terminal_write", { id, data }),
   terminalResize: (id: string, cols: number, rows: number) => call<void>("terminal_resize", { id, cols, rows }),
   terminalClose: (id: string) => call<void>("terminal_close", { id }),
+
+  // Local filesystem
+  fsList: (path: string) => call<DirListing>("fs_list", { path }),
+  fsPlaces: () => call<Place[]>("fs_places"),
+  fsHome: () => call<string>("fs_home"),
+  fsMkdir: (dir: string, name: string) => call<FileEntry>("fs_mkdir", { dir, name }),
+  fsCreateFile: (dir: string, name: string) => call<FileEntry>("fs_create_file", { dir, name }),
+  fsRename: (path: string, newName: string, newDir: string | null = null) =>
+    call<FileEntry>("fs_rename", { path, newDir, newName }),
+  fsDelete: (paths: string[]) => call<number>("fs_delete", { paths }),
+  fsCopy: (paths: string[], destDir: string) => call<number>("fs_copy", { paths, destDir }),
+  fsChmod: (path: string, mode: number) => call<void>("fs_chmod", { path, mode }),
+  fsStat: (path: string) => call<FileEntry>("fs_stat", { path }),
+
+  // SFTP
+  sftpOpen: (sessionId: string, secret: { password?: string; passphrase?: string } | null) =>
+    call<SftpInfo>("sftp_open", { sessionId, secret }),
+  sftpClose: (id: string) => call<void>("sftp_close", { id }),
+  sftpList: (id: string, path: string) => call<DirListing>("sftp_list", { id, path }),
+  sftpStat: (id: string, path: string) => call<FileEntry>("sftp_stat", { id, path }),
+  sftpMkdir: (id: string, dir: string, name: string) => call<FileEntry>("sftp_mkdir", { id, dir, name }),
+  sftpCreateFile: (id: string, dir: string, name: string) => call<FileEntry>("sftp_create_file", { id, dir, name }),
+  sftpRename: (id: string, path: string, newName: string, newDir: string | null = null) =>
+    call<FileEntry>("sftp_rename", { id, path, newDir, newName }),
+  sftpDelete: (id: string, paths: string[]) => call<number>("sftp_delete", { id, paths }),
+  sftpCopy: (id: string, paths: string[], destDir: string) => call<number>("sftp_copy", { id, paths, destDir }),
+  sftpChmod: (id: string, path: string, mode: number, recursive: boolean) =>
+    call<void>("sftp_chmod", { id, path, mode, recursive }),
+
+  // Editor
+  editorOpen: (sftpId: string | null, path: string) => call<EditorFile>("editor_open", { sftpId, path }),
+  editorSave: (
+    sftpId: string | null,
+    path: string,
+    content: string,
+    expected: { size: number; modified: number | null } | null,
+    force = false,
+  ) => call<FileEntry>("editor_save", { sftpId, path, content, expected, force }),
+
+  // Transfers
+  transferCheckConflicts: (sftpId: string, direction: TransferDirection, sources: string[], destDir: string) =>
+    call<string[]>("transfer_check_conflicts", { sftpId, direction, sources, destDir }),
+  transferStart: (request: {
+    sftpId: string;
+    direction: TransferDirection;
+    sources: string[];
+    destDir: string;
+    conflict: ConflictPolicy;
+  }) => call<string[]>("transfer_start", { request }),
+  async transfersSubscribe(onEvent: (t: TransferInfo) => void) {
+    const onEventChannel = await createChannel<TransferInfo>(onEvent);
+    return call<TransferInfo[]>("transfers_subscribe", { onEvent: onEventChannel });
+  },
+  transferPause: (id: string) => call<void>("transfer_pause", { id }),
+  transferResume: (id: string) => call<void>("transfer_resume", { id }),
+  transferCancel: (id: string) => call<void>("transfer_cancel", { id }),
+  transferRetry: (id: string) => call<void>("transfer_retry", { id }),
+  transfersClearFinished: () => call<void>("transfers_clear_finished"),
+  listTransferHistory: (limit = 500) => call<TransferRecord[]>("list_transfer_history", { limit }),
+  clearTransferHistory: () => call<number>("clear_transfer_history"),
 };

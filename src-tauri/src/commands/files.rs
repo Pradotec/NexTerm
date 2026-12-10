@@ -1,0 +1,410 @@
+//! File explorer, SFTP, editor and transfer commands.
+
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+use tauri::ipc::Channel;
+use tauri::State;
+
+use crate::commands::terminal::{open_ssh, OneTimeSecret};
+use crate::error::{AppError, AppResult};
+use crate::filesystem::{self, looks_binary, DirListing, FileEntry, Place, MAX_EDIT_BYTES};
+use crate::models::new_id;
+use crate::sftp::{SftpConn, SftpInfo};
+use crate::state::AppState;
+use crate::transfer::{ConflictPolicy, Direction, TransferInfo};
+
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> AppResult<T> + Send + 'static) -> AppResult<T> {
+    tokio::task::spawn_blocking(f).await.map_err(|e| AppError::Other(e.to_string()))?
+}
+
+// ---------------------------------------------------------------- local ---
+
+#[tauri::command]
+pub async fn fs_list(path: String) -> AppResult<DirListing> {
+    blocking(move || filesystem::list_dir(&path)).await
+}
+
+#[tauri::command]
+pub fn fs_places() -> Vec<Place> {
+    filesystem::places()
+}
+
+#[tauri::command]
+pub fn fs_home() -> String {
+    filesystem::home_dir()
+}
+
+#[tauri::command]
+pub async fn fs_mkdir(dir: String, name: String) -> AppResult<FileEntry> {
+    blocking(move || filesystem::make_dir(&dir, &name)).await
+}
+
+#[tauri::command]
+pub async fn fs_create_file(dir: String, name: String) -> AppResult<FileEntry> {
+    blocking(move || filesystem::create_file(&dir, &name)).await
+}
+
+#[tauri::command]
+pub async fn fs_rename(path: String, new_dir: Option<String>, new_name: String) -> AppResult<FileEntry> {
+    blocking(move || filesystem::rename(&path, new_dir.as_deref(), &new_name)).await
+}
+
+#[tauri::command]
+pub async fn fs_delete(paths: Vec<String>) -> AppResult<u64> {
+    blocking(move || {
+        for p in &paths {
+            filesystem::remove(p)?;
+        }
+        Ok(paths.len() as u64)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn fs_copy(paths: Vec<String>, dest_dir: String) -> AppResult<u64> {
+    blocking(move || {
+        for p in &paths {
+            filesystem::copy(p, &dest_dir)?;
+        }
+        Ok(paths.len() as u64)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn fs_chmod(path: String, mode: u32) -> AppResult<()> {
+    blocking(move || filesystem::chmod(&path, mode)).await
+}
+
+#[tauri::command]
+pub async fn fs_stat(path: String) -> AppResult<FileEntry> {
+    blocking(move || filesystem::entry_from_path(&filesystem::require_absolute(&path)?)).await
+}
+
+// ----------------------------------------------------------------- sftp ---
+
+#[tauri::command]
+pub async fn sftp_open(
+    state: State<'_, AppState>,
+    session_id: String,
+    secret: Option<OneTimeSecret>,
+) -> AppResult<SftpInfo> {
+    let session = state.db.get_session(&session_id).await?;
+    let (handle, jump) = open_ssh(&state, &session, secret.as_ref()).await?;
+    let conn = SftpConn::open(new_id(), session.id.clone(), session.name.clone(), handle, jump).await?;
+    let info = state.sftp.insert(conn).info();
+    tracing::info!(sftp = %info.id, host = %session.host, "sftp session opened");
+    Ok(info)
+}
+
+#[tauri::command]
+pub async fn sftp_close(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    state.transfers.cancel_for(&id);
+    if let Some(conn) = state.sftp.remove(&id) {
+        conn.close().await;
+        if let Ok(s) = state.db.get_session(&conn.session_id).await {
+            let _ = state.db.record_connection_event(&s, "disconnected", None).await;
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn sftp_list_open(state: State<'_, AppState>) -> Vec<SftpInfo> {
+    state.sftp.list()
+}
+
+#[tauri::command]
+pub async fn sftp_list(state: State<'_, AppState>, id: String, path: String) -> AppResult<DirListing> {
+    state.sftp.get(&id)?.list(&path).await
+}
+
+#[tauri::command]
+pub async fn sftp_stat(state: State<'_, AppState>, id: String, path: String) -> AppResult<FileEntry> {
+    state.sftp.get(&id)?.stat(&path).await
+}
+
+#[tauri::command]
+pub async fn sftp_mkdir(state: State<'_, AppState>, id: String, dir: String, name: String) -> AppResult<FileEntry> {
+    state.sftp.get(&id)?.mkdir(&dir, &name).await
+}
+
+#[tauri::command]
+pub async fn sftp_create_file(
+    state: State<'_, AppState>,
+    id: String,
+    dir: String,
+    name: String,
+) -> AppResult<FileEntry> {
+    state.sftp.get(&id)?.create_file(&dir, &name).await
+}
+
+#[tauri::command]
+pub async fn sftp_rename(
+    state: State<'_, AppState>,
+    id: String,
+    path: String,
+    new_dir: Option<String>,
+    new_name: String,
+) -> AppResult<FileEntry> {
+    state.sftp.get(&id)?.rename(&path, new_dir.as_deref(), &new_name).await
+}
+
+#[tauri::command]
+pub async fn sftp_delete(state: State<'_, AppState>, id: String, paths: Vec<String>) -> AppResult<u64> {
+    let conn = state.sftp.get(&id)?;
+    let mut n = 0;
+    for p in &paths {
+        n += conn.remove(p).await?;
+    }
+    Ok(n)
+}
+
+#[tauri::command]
+pub async fn sftp_copy(state: State<'_, AppState>, id: String, paths: Vec<String>, dest_dir: String) -> AppResult<u64> {
+    let conn = state.sftp.get(&id)?;
+    for p in &paths {
+        conn.copy(p, &dest_dir).await?;
+    }
+    Ok(paths.len() as u64)
+}
+
+#[tauri::command]
+pub async fn sftp_chmod(
+    state: State<'_, AppState>,
+    id: String,
+    path: String,
+    mode: u32,
+    recursive: bool,
+) -> AppResult<()> {
+    if mode > 0o7777 {
+        return Err(AppError::Validation("invalid permission mode".into()));
+    }
+    state.sftp.get(&id)?.chmod(&path, mode, recursive).await
+}
+
+// --------------------------------------------------------------- editor ---
+
+/// A file opened in the editor. `version` (mtime + size) detects remote
+/// changes made by someone else before saving.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EditorFile {
+    pub path: String,
+    pub name: String,
+    pub content: String,
+    pub size: u64,
+    pub modified: Option<i64>,
+    pub readonly: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileVersion {
+    pub size: u64,
+    pub modified: Option<i64>,
+}
+
+/// Copies the downloaded file into the managed edit workspace (owner-only
+/// permissions) so a local copy survives a failed upload.
+fn stash_copy(edit_dir: &Path, name: &str, data: &[u8]) {
+    let dir = edit_dir.join(new_id());
+    if std::fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+    }
+    if crate::security::validation::validate_file_name(name).is_ok() {
+        let _ = std::fs::write(dir.join(name), data);
+    }
+}
+
+fn decode(data: Vec<u8>) -> AppResult<String> {
+    if looks_binary(&data) {
+        return Err(AppError::Validation("this looks like a binary file and cannot be edited as text".into()));
+    }
+    String::from_utf8(data).map_err(|_| AppError::Validation("the file is not valid UTF-8 text".into()))
+}
+
+#[tauri::command]
+pub async fn editor_open(state: State<'_, AppState>, sftp_id: Option<String>, path: String) -> AppResult<EditorFile> {
+    match sftp_id {
+        Some(id) => {
+            let conn = state.sftp.get(&id)?;
+            let (data, entry) = conn.read_text(&path, MAX_EDIT_BYTES).await?;
+            stash_copy(&state.paths.edit_dir, &entry.name, &data);
+            Ok(EditorFile {
+                path,
+                name: entry.name,
+                content: decode(data)?,
+                size: entry.size,
+                modified: entry.modified,
+                readonly: false,
+            })
+        }
+        None => {
+            blocking(move || {
+                let p = filesystem::require_absolute(&path)?;
+                let entry = filesystem::entry_from_path(&p)?;
+                if entry.size > MAX_EDIT_BYTES {
+                    return Err(AppError::Validation("file is too large to edit".into()));
+                }
+                let data = std::fs::read(&p)?;
+                Ok(EditorFile {
+                    path,
+                    name: entry.name,
+                    content: decode(data)?,
+                    size: entry.size,
+                    modified: entry.modified,
+                    readonly: entry.readonly,
+                })
+            })
+            .await
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn editor_save(
+    state: State<'_, AppState>,
+    sftp_id: Option<String>,
+    path: String,
+    content: String,
+    expected: Option<FileVersion>,
+    force: bool,
+) -> AppResult<FileEntry> {
+    if content.len() as u64 > MAX_EDIT_BYTES {
+        return Err(AppError::Validation("file is too large to save from the editor".into()));
+    }
+    let expected = expected.map(|v| (v.size, v.modified));
+    let changed =
+        move |e: &FileEntry| expected.is_some_and(|(size, modified)| e.size != size || e.modified != modified);
+    const CONFLICT: &str = "the file was modified on the server since it was opened";
+    match sftp_id {
+        Some(id) => {
+            let conn = state.sftp.get(&id)?;
+            if !force {
+                if let Ok(current) = conn.stat(&path).await {
+                    if changed(&current) {
+                        return Err(AppError::Conflict(CONFLICT.into()));
+                    }
+                }
+            }
+            stash_copy(&state.paths.edit_dir, &crate::sftp::rname(&path), content.as_bytes());
+            conn.write_text(&path, content.as_bytes()).await
+        }
+        None => {
+            blocking(move || {
+                let p = filesystem::require_absolute(&path)?;
+                if !force {
+                    if let Ok(current) = filesystem::entry_from_path(&p) {
+                        if changed(&current) {
+                            return Err(AppError::Conflict("the file was modified on disk since it was opened".into()));
+                        }
+                    }
+                }
+                std::fs::write(&p, content.as_bytes())?;
+                filesystem::entry_from_path(&p)
+            })
+            .await
+        }
+    }
+}
+
+// ------------------------------------------------------------ transfers ---
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransferRequest {
+    pub sftp_id: String,
+    pub direction: Direction,
+    pub sources: Vec<String>,
+    pub dest_dir: String,
+    pub conflict: ConflictPolicy,
+}
+
+/// Returns the names that already exist at the destination, so the user
+/// can choose a policy before anything is written.
+#[tauri::command]
+pub async fn transfer_check_conflicts(
+    state: State<'_, AppState>,
+    sftp_id: String,
+    direction: Direction,
+    sources: Vec<String>,
+    dest_dir: String,
+) -> AppResult<Vec<String>> {
+    let conn = state.sftp.get(&sftp_id)?;
+    let mut out = Vec::new();
+    for s in sources {
+        let name = match direction {
+            Direction::Upload => {
+                Path::new(&s).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+            }
+            Direction::Download => crate::sftp::rname(&s),
+        };
+        let exists = match direction {
+            Direction::Upload => conn.exists(&crate::sftp::rjoin(&dest_dir, &name)?).await,
+            Direction::Download => {
+                filesystem::child(&filesystem::require_absolute(&dest_dir)?, &name)?.symlink_metadata().is_ok()
+            }
+        };
+        if exists {
+            out.push(name);
+        }
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+pub async fn transfer_start(state: State<'_, AppState>, request: TransferRequest) -> AppResult<Vec<String>> {
+    let conn = state.sftp.get(&request.sftp_id)?;
+    state.transfers.enqueue(conn, request.direction, request.sources, request.dest_dir, request.conflict)
+}
+
+#[tauri::command]
+pub fn transfers_subscribe(state: State<'_, AppState>, on_event: Channel<TransferInfo>) -> Vec<TransferInfo> {
+    state.transfers.subscribe(on_event);
+    state.transfers.list()
+}
+
+#[tauri::command]
+pub fn transfer_pause(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    state.transfers.pause(&id)
+}
+
+#[tauri::command]
+pub fn transfer_resume(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    state.transfers.resume(&id)
+}
+
+#[tauri::command]
+pub fn transfer_cancel(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    state.transfers.cancel(&id)
+}
+
+#[tauri::command]
+pub fn transfer_retry(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    state.transfers.retry(&id)
+}
+
+#[tauri::command]
+pub fn transfers_clear_finished(state: State<'_, AppState>) {
+    state.transfers.clear_finished()
+}
+
+#[tauri::command]
+pub async fn list_transfer_history(
+    state: State<'_, AppState>,
+    limit: Option<i64>,
+) -> AppResult<Vec<crate::models::TransferRecord>> {
+    state.db.list_transfer_history(limit.unwrap_or(500)).await
+}
+
+#[tauri::command]
+pub async fn clear_transfer_history(state: State<'_, AppState>) -> AppResult<u64> {
+    state.db.clear_transfer_history().await
+}

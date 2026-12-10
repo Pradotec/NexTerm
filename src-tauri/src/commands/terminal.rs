@@ -139,7 +139,7 @@ impl std::fmt::Debug for OneTimeSecret {
     }
 }
 
-async fn resolve_target(
+pub(crate) async fn resolve_target(
     db: &Db,
     vault: &dyn SecretStore,
     s: &Session,
@@ -188,7 +188,7 @@ async fn resolve_target(
     })
 }
 
-async fn resolve_jump(db: &Db, vault: &dyn SecretStore, s: &Session) -> AppResult<Option<SshTarget>> {
+pub(crate) async fn resolve_jump(db: &Db, vault: &dyn SecretStore, s: &Session) -> AppResult<Option<SshTarget>> {
     let Some(jid) = s.options.jump_host.as_ref().and_then(|j| j.session_id.clone()) else {
         return Ok(None);
     };
@@ -206,6 +206,36 @@ async fn resolve_jump(db: &Db, vault: &dyn SecretStore, s: &Session) -> AppResul
         other => other,
     })?;
     Ok(Some(target))
+}
+
+/// Opens an authenticated SSH connection for a saved SSH/SFTP session
+/// (used by SFTP, tunnels, monitoring and multi-execution).
+pub(crate) async fn open_ssh(
+    state: &AppState,
+    session: &Session,
+    secret: Option<&OneTimeSecret>,
+) -> AppResult<(ssh::SshHandle, Option<ssh::SshHandle>)> {
+    if !matches!(session.protocol, Protocol::Ssh | Protocol::Sftp) {
+        return Err(AppError::Validation(format!("'{}' is not an SSH or SFTP session", session.name)));
+    }
+    let _ = state.db.record_connection_event(session, "attempt", None).await;
+    let result = async {
+        let target = resolve_target(&state.db, state.vault.as_ref(), session, secret).await?;
+        let jump = resolve_jump(&state.db, state.vault.as_ref(), session).await?;
+        ssh::connect(&state.db, target, jump).await
+    }
+    .await;
+    match &result {
+        Ok(_) => {
+            let _ = state.db.mark_session_connected(&session.id).await;
+            let _ = state.db.record_connection_event(session, "connected", None).await;
+        }
+        Err(e) if !matches!(e, AppError::AuthRequired(_) | AppError::HostKeyUnknown(_)) => {
+            let _ = state.db.record_connection_event(session, "error", Some(&e.to_string())).await;
+        }
+        Err(_) => {}
+    }
+    result
 }
 
 #[tauri::command]

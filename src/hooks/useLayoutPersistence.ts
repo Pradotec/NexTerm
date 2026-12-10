@@ -5,6 +5,8 @@ import { useWorkspace, type Tab } from "@/stores/workspace";
 import { useSettings } from "@/stores/settings";
 
 const LAYOUT_KEY = "main";
+/** Tabs holding live connections are never restored automatically. */
+const CONNECTED_KINDS = ["terminal", "sftp", "editor", "remote-desktop", "monitor"];
 
 interface StoredLayout {
   version: 1;
@@ -53,7 +55,7 @@ export function useLayoutPersistence(ready: boolean) {
           },
           // Terminal tabs are not restored: reconnecting automatically on startup is surprising
           // (and could hit production servers). Views are restored.
-          tabs: ws.tabs.filter((t) => t.kind !== "terminal"),
+          tabs: ws.tabs.filter((t) => !CONNECTED_KINDS.includes(t.kind)),
           activeTabId: ws.activeTabId,
         };
         api.saveLayout(LAYOUT_KEY, layout).catch(() => {});

@@ -25,3 +25,7 @@ if (!window.matchMedia) {
     }) as unknown as MediaQueryList;
 }
 Element.prototype.scrollIntoView = Element.prototype.scrollIntoView || function () {};
+
+// Virtualized lists measure their scroll container: give elements a size.
+Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 600 });
+Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 800 });

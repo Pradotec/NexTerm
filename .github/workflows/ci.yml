@@ -62,7 +62,8 @@ jobs:
 
   windows-installer:
     name: Windows installers (NSIS + MSI)
-    needs: [frontend, rust]
+    # Only the frontend gate: a missing macOS runner must not block Windows deliverables.
+    needs: [frontend]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4

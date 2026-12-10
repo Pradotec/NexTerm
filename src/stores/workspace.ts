@@ -19,7 +19,22 @@ export type ViewKind =
   | "tunnels"
   | "macros"
   | "network-tools"
-  | "sessions";
+  | "multi-exec"
+  | "sessions"
+  | "sftp"
+  | "editor"
+  | "remote-desktop"
+  | "monitor";
+
+/** Views opened at most once (no connection attached). */
+export type SingletonKind = Exclude<ViewKind, "terminal" | "sftp" | "editor" | "remote-desktop" | "monitor">;
+
+/** A file opened in the editor: remote (sftpId) or local (sftpId null). */
+export interface EditorTarget {
+  sftpId: string | null;
+  path: string;
+  name: string;
+}
 
 export interface Tab {
   id: string;
@@ -31,6 +46,10 @@ export interface Tab {
   sessionId?: string | null;
   environment?: string | null;
   color?: string | null;
+  /** Editor tabs only. */
+  file?: EditorTarget;
+  /** Unsaved changes (editor). */
+  dirty?: boolean;
 }
 
 const SINGLETON_TITLES: Partial<Record<ViewKind, string>> = {
@@ -43,6 +62,7 @@ const SINGLETON_TITLES: Partial<Record<ViewKind, string>> = {
   macros: "Macros",
   "network-tools": "Network Tools",
   sessions: "Sessions",
+  "multi-exec": "Multi-Execution",
 };
 
 let counter = 0;
@@ -92,7 +112,11 @@ interface WorkspaceState {
   tabs: Tab[];
   activeTabId: string | null;
   closedTabs: Tab[];
-  openView: (kind: Exclude<ViewKind, "terminal">) => void;
+  openView: (kind: SingletonKind) => void;
+  /** Opens a session-bound view (SFTP, remote desktop, monitor). */
+  openSessionView: (kind: "sftp" | "remote-desktop" | "monitor", title: string, meta: Partial<Tab>) => string;
+  openEditor: (file: EditorTarget) => string;
+  setTabDirty: (id: string, dirty: boolean) => void;
   openTerminal: (spec: TerminalSpec, title: string, meta?: Partial<Tab>) => string;
   closeTab: (id: string) => void;
   closeOtherTabs: (id: string) => void;
@@ -123,6 +147,29 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     set((s) => ({ tabs: [...s.tabs, tab], activeTabId: tab.id }));
   },
 
+  openSessionView(kind, title, meta) {
+    const tab: Tab = { id: newId(kind), kind, title, ...meta };
+    set((s) => ({ tabs: [...s.tabs, tab], activeTabId: tab.id }));
+    return tab.id;
+  },
+
+  openEditor(file) {
+    const existing = get().tabs.find(
+      (t) => t.kind === "editor" && t.file?.path === file.path && t.file?.sftpId === file.sftpId,
+    );
+    if (existing) {
+      set({ activeTabId: existing.id });
+      return existing.id;
+    }
+    const tab: Tab = { id: newId("editor"), kind: "editor", title: file.name, file };
+    set((s) => ({ tabs: [...s.tabs, tab], activeTabId: tab.id }));
+    return tab.id;
+  },
+
+  setTabDirty(id, dirty) {
+    set((s) => ({ tabs: s.tabs.map((t) => (t.id === id && t.dirty !== dirty ? { ...t, dirty } : t)) }));
+  },
+
   openTerminal(spec, title, meta) {
     const paneId = newId("pane");
     const tab: Tab = {
@@ -142,6 +189,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       const idx = s.tabs.findIndex((t) => t.id === id);
       if (idx < 0) return s;
       const tab = s.tabs[idx];
+      if (tab.dirty && typeof window !== "undefined" && !window.confirm(`"${tab.title}" has unsaved changes. Close anyway?`)) {
+        return s;
+      }
       const tabs = s.tabs.filter((t) => t.id !== id);
       let activeTabId = s.activeTabId;
       if (activeTabId === id) activeTabId = tabs[Math.min(idx, tabs.length - 1)]?.id ?? null;

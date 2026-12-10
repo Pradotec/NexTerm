@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  Rows3,
   ArrowDownAZ,
   Clock,
   Download,
@@ -23,7 +24,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useUi, type SidebarSection } from "@/stores/ui";
-import { useWorkspace, type ViewKind } from "@/stores/workspace";
+import { useWorkspace, type SingletonKind } from "@/stores/workspace";
 import { qk, useCreateFolder, useFolders, useInvalidateSessions, useSessions } from "@/hooks/useData";
 import { api } from "@/lib/ipc";
 import { cn } from "@/lib/utils";
@@ -35,10 +36,11 @@ import { pickOpenJson, pickSaveJson } from "@/lib/dialogs";
 import { errorMessage } from "@/lib/errors";
 import type { SortKey } from "@/lib/sessions";
 
-const NAV: { kind: Exclude<ViewKind, "terminal">; label: string; icon: React.ReactNode }[] = [
+const NAV: { kind: SingletonKind; label: string; icon: React.ReactNode }[] = [
   { kind: "dashboard", label: "Dashboard", icon: <LayoutDashboard /> },
   { kind: "ssh-keys", label: "SSH Keys", icon: <KeyRound /> },
   { kind: "tunnels", label: "Tunnels", icon: <Waypoints /> },
+  { kind: "multi-exec", label: "Multi-Execution", icon: <Rows3 /> },
   { kind: "macros", label: "Macros", icon: <Workflow /> },
   { kind: "network-tools", label: "Network Tools", icon: <Network /> },
   { kind: "history", label: "History", icon: <History /> },

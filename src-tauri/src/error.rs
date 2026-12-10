@@ -27,6 +27,12 @@ pub enum AppError {
     HostKeyUnknown(crate::models::HostKeyPrompt),
     #[error("host key mismatch for {0} — possible man-in-the-middle attack")]
     HostKeyMismatch(String),
+    #[error("{0}")]
+    Conflict(String),
+    #[error("operation cancelled")]
+    Cancelled,
+    #[error("sftp error: {0}")]
+    Sftp(String),
     #[error("i/o error: {0}")]
     Io(#[from] std::io::Error),
     #[error("serialization error: {0}")]
@@ -47,6 +53,9 @@ impl AppError {
             AppError::AuthRequired(_) => "auth_required",
             AppError::HostKeyUnknown(_) => "host_key_unknown",
             AppError::HostKeyMismatch(_) => "host_key_mismatch",
+            AppError::Conflict(_) => "conflict",
+            AppError::Cancelled => "cancelled",
+            AppError::Sftp(_) => "sftp",
             AppError::Io(_) => "io",
             AppError::Json(_) => "serialization",
             AppError::Other(_) => "other",
@@ -65,6 +74,12 @@ impl Serialize for AppError {
             _ => s.serialize_field("hostKey", &Option::<()>::None)?,
         }
         s.end()
+    }
+}
+
+impl From<russh_sftp::client::error::Error> for AppError {
+    fn from(e: russh_sftp::client::error::Error) -> Self {
+        AppError::Sftp(e.to_string())
     }
 }
 

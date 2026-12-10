@@ -1,6 +1,11 @@
 import { useRef, useState } from "react";
 import {
   ChevronDown,
+  FileCode2,
+  FolderTree,
+  Gauge,
+  Monitor,
+  Rows3,
   Columns2,
   Copy,
   History,
@@ -39,6 +44,11 @@ const VIEW_ICONS: Record<string, React.ReactNode> = {
   macros: <Workflow />,
   "network-tools": <Network />,
   sessions: <Server />,
+  sftp: <FolderTree />,
+  editor: <FileCode2 />,
+  "remote-desktop": <Monitor />,
+  monitor: <Gauge />,
+  "multi-exec": <Rows3 />,
 };
 
 const STATUS_COLOR: Record<string, string> = {

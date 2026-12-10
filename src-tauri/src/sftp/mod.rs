@@ -1,0 +1,387 @@
+//! SFTP engine: one SFTP subsystem per explorer tab, on its own
+//! authenticated SSH connection (host keys verified like terminals).
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use russh_sftp::client::fs::Metadata;
+use russh_sftp::client::SftpSession;
+use russh_sftp::protocol::{FileAttributes, FileType, OpenFlags};
+use serde::Serialize;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+use crate::error::{AppError, AppResult};
+use crate::filesystem::{DirListing, EntryKind, FileEntry, MAX_ENTRIES};
+use crate::ssh::SshHandle;
+
+/// Validates a remote file name (one component) and joins it onto `dir`.
+pub fn rjoin(dir: &str, name: &str) -> AppResult<String> {
+    if name.is_empty() || name == "." || name == ".." || name.contains('/') || name.contains('\0') {
+        return Err(AppError::Validation(format!("invalid remote file name '{name}'")));
+    }
+    Ok(if dir.ends_with('/') { format!("{dir}{name}") } else { format!("{dir}/{name}") })
+}
+
+pub fn rparent(path: &str) -> Option<String> {
+    let trimmed = path.trim_end_matches('/');
+    if trimmed.is_empty() {
+        return None;
+    }
+    match trimmed.rfind('/') {
+        Some(0) => Some("/".into()),
+        Some(i) => Some(trimmed[..i].to_string()),
+        None => None,
+    }
+}
+
+pub fn rname(path: &str) -> String {
+    path.trim_end_matches('/').rsplit('/').next().unwrap_or_default().to_string()
+}
+
+pub fn validate_remote_path(path: &str) -> AppResult<()> {
+    if path.is_empty() || path.contains('\0') {
+        return Err(AppError::Validation("invalid remote path".into()));
+    }
+    Ok(())
+}
+
+pub struct SftpConn {
+    pub id: String,
+    pub session_id: String,
+    pub title: String,
+    pub sftp: SftpSession,
+    pub home: String,
+    handle: SshHandle,
+    jump: Option<SshHandle>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SftpInfo {
+    pub id: String,
+    pub session_id: String,
+    pub title: String,
+    pub home: String,
+}
+
+impl SftpConn {
+    pub async fn open(
+        id: String,
+        session_id: String,
+        title: String,
+        handle: SshHandle,
+        jump: Option<SshHandle>,
+    ) -> AppResult<Self> {
+        let channel = handle.channel_open_session().await.map_err(|e| AppError::Ssh(e.to_string()))?;
+        channel
+            .request_subsystem(true, "sftp")
+            .await
+            .map_err(|e| AppError::Sftp(format!("the server refused the SFTP subsystem: {e}")))?;
+        let cfg = russh_sftp::client::Config { request_timeout_secs: 30, ..Default::default() };
+        let sftp = SftpSession::new_with_config(channel.into_stream(), cfg).await?;
+        let home = sftp.canonicalize(".").await.unwrap_or_else(|_| "/".into());
+        Ok(Self { id, session_id, title, sftp, home, handle, jump })
+    }
+
+    pub fn info(&self) -> SftpInfo {
+        SftpInfo {
+            id: self.id.clone(),
+            session_id: self.session_id.clone(),
+            title: self.title.clone(),
+            home: self.home.clone(),
+        }
+    }
+
+    pub async fn close(&self) {
+        let _ = self.sftp.close().await;
+        let _ = self.handle.disconnect(russh::Disconnect::ByApplication, "", "en").await;
+        if let Some(j) = &self.jump {
+            let _ = j.disconnect(russh::Disconnect::ByApplication, "", "en").await;
+        }
+    }
+
+    fn to_entry(&self, name: String, path: String, meta: &Metadata, target: Option<&Metadata>) -> FileEntry {
+        let kind = match meta.file_type() {
+            FileType::Dir => EntryKind::Dir,
+            FileType::File => EntryKind::File,
+            FileType::Symlink => EntryKind::Symlink,
+            FileType::Other => EntryKind::Other,
+        };
+        let size = match (kind, target) {
+            (EntryKind::Symlink, Some(t)) => t.size.unwrap_or(0),
+            (EntryKind::Dir, _) => 0,
+            _ => meta.size.unwrap_or(0),
+        };
+        let perms = meta.permissions.map(|p| p & 0o7777);
+        FileEntry {
+            hidden: name.starts_with('.'),
+            readonly: perms.is_some_and(|p| p & 0o200 == 0),
+            target_is_dir: target.is_some_and(|t| t.file_type() == FileType::Dir),
+            name,
+            path,
+            kind,
+            size,
+            modified: meta.mtime.map(|m| m as i64),
+            permissions: perms,
+            owner: meta.user.clone().or(meta.uid.map(|u| u.to_string())),
+            group: meta.group.clone().or(meta.gid.map(|g| g.to_string())),
+        }
+    }
+
+    pub async fn list(&self, path: &str) -> AppResult<DirListing> {
+        validate_remote_path(path)?;
+        let dir = self.sftp.canonicalize(path).await?;
+        let mut entries = Vec::new();
+        for item in self.sftp.read_dir(dir.clone()).await? {
+            let name = item.file_name();
+            if name == "." || name == ".." {
+                continue;
+            }
+            let path = rjoin(&dir, &name).unwrap_or_else(|_| format!("{dir}/{name}"));
+            let meta = item.metadata();
+            let target =
+                if meta.file_type() == FileType::Symlink { self.sftp.metadata(path.clone()).await.ok() } else { None };
+            entries.push(self.to_entry(name, path, &meta, target.as_ref()));
+            if entries.len() >= MAX_ENTRIES {
+                break;
+            }
+        }
+        Ok(DirListing { parent: rparent(&dir), path: dir, entries })
+    }
+
+    pub async fn stat(&self, path: &str) -> AppResult<FileEntry> {
+        validate_remote_path(path)?;
+        let meta = self.sftp.symlink_metadata(path).await?;
+        let target = if meta.file_type() == FileType::Symlink { self.sftp.metadata(path).await.ok() } else { None };
+        Ok(self.to_entry(rname(path), path.to_string(), &meta, target.as_ref()))
+    }
+
+    pub async fn exists(&self, path: &str) -> bool {
+        self.sftp.symlink_metadata(path).await.is_ok()
+    }
+
+    pub async fn mkdir(&self, dir: &str, name: &str) -> AppResult<FileEntry> {
+        let p = rjoin(dir, name)?;
+        if self.exists(&p).await {
+            return Err(AppError::Conflict(format!("'{name}' already exists")));
+        }
+        self.sftp.create_dir(p.clone()).await?;
+        self.stat(&p).await
+    }
+
+    pub async fn create_file(&self, dir: &str, name: &str) -> AppResult<FileEntry> {
+        let p = rjoin(dir, name)?;
+        // EXCLUDE: fails if the file exists — never truncates.
+        let f = self
+            .sftp
+            .open_with_flags(p.clone(), OpenFlags::CREATE | OpenFlags::EXCLUDE | OpenFlags::WRITE)
+            .await
+            .map_err(|e| AppError::Conflict(format!("cannot create '{name}' (it may already exist): {e}")))?;
+        let _ = f.close().await;
+        self.stat(&p).await
+    }
+
+    pub async fn rename(&self, path: &str, new_dir: Option<&str>, new_name: &str) -> AppResult<FileEntry> {
+        validate_remote_path(path)?;
+        let dir = match new_dir {
+            Some(d) => d.to_string(),
+            None => rparent(path).ok_or_else(|| AppError::Validation("cannot rename the root".into()))?,
+        };
+        let dst = rjoin(&dir, new_name)?;
+        if self.exists(&dst).await {
+            return Err(AppError::Conflict(format!("'{new_name}' already exists")));
+        }
+        if dst.starts_with(&format!("{}/", path.trim_end_matches('/'))) {
+            return Err(AppError::Validation("cannot move a folder into itself".into()));
+        }
+        self.sftp.rename(path, dst.clone()).await?;
+        self.stat(&dst).await
+    }
+
+    /// Deletes a file, or a directory tree (symlinks are removed, not followed).
+    pub async fn remove(&self, path: &str) -> AppResult<u64> {
+        validate_remote_path(path)?;
+        if path.trim_end_matches('/').is_empty() {
+            return Err(AppError::Validation("refusing to delete the remote root".into()));
+        }
+        let mut count = 0u64;
+        self.remove_tree(path.to_string(), &mut count).await?;
+        Ok(count)
+    }
+
+    fn remove_tree<'a>(
+        &'a self,
+        path: String,
+        count: &'a mut u64,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = AppResult<()>> + Send + 'a>> {
+        Box::pin(async move {
+            let meta = self.sftp.symlink_metadata(path.clone()).await?;
+            if meta.file_type() == FileType::Dir {
+                for item in self.sftp.read_dir(path.clone()).await? {
+                    let name = item.file_name();
+                    if name == "." || name == ".." {
+                        continue;
+                    }
+                    self.remove_tree(rjoin(&path, &name)?, count).await?;
+                }
+                self.sftp.remove_dir(path).await?;
+            } else {
+                self.sftp.remove_file(path).await?;
+            }
+            *count += 1;
+            Ok(())
+        })
+    }
+
+    pub async fn chmod(&self, path: &str, mode: u32, recursive: bool) -> AppResult<()> {
+        validate_remote_path(path)?;
+        let attrs = FileAttributes { permissions: Some(mode & 0o7777), ..Default::default() };
+        self.sftp.set_metadata(path, attrs.clone()).await?;
+        if recursive && self.sftp.symlink_metadata(path).await?.file_type() == FileType::Dir {
+            for item in self.sftp.read_dir(path).await? {
+                let name = item.file_name();
+                if name == "." || name == ".." || item.metadata().file_type() == FileType::Symlink {
+                    continue;
+                }
+                Box::pin(self.chmod(&rjoin(path, &name)?, mode, true)).await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Server-side copy (streamed through the client: SFTP v3 has no copy op).
+    pub async fn copy(&self, path: &str, dest_dir: &str) -> AppResult<FileEntry> {
+        validate_remote_path(path)?;
+        let dst = rjoin(dest_dir, &rname(path))?;
+        if self.exists(&dst).await {
+            return Err(AppError::Conflict(format!("'{}' already exists", rname(path))));
+        }
+        if dst.starts_with(&format!("{}/", path.trim_end_matches('/'))) {
+            return Err(AppError::Validation("cannot copy a folder into itself".into()));
+        }
+        self.copy_tree(path.to_string(), dst.clone()).await?;
+        self.stat(&dst).await
+    }
+
+    fn copy_tree<'a>(
+        &'a self,
+        src: String,
+        dst: String,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = AppResult<()>> + Send + 'a>> {
+        Box::pin(async move {
+            let meta = self.sftp.symlink_metadata(src.clone()).await?;
+            match meta.file_type() {
+                FileType::Dir => {
+                    self.sftp.create_dir(dst.clone()).await?;
+                    for item in self.sftp.read_dir(src.clone()).await? {
+                        let name = item.file_name();
+                        if name == "." || name == ".." {
+                            continue;
+                        }
+                        self.copy_tree(rjoin(&src, &name)?, rjoin(&dst, &name)?).await?;
+                    }
+                }
+                FileType::File => {
+                    let mut r = self.sftp.open(src).await?;
+                    let mut w = self
+                        .sftp
+                        .open_with_flags(dst.clone(), OpenFlags::CREATE | OpenFlags::EXCLUDE | OpenFlags::WRITE)
+                        .await?;
+                    tokio::io::copy(&mut r, &mut w).await?;
+                    w.shutdown().await?;
+                    if let Some(p) = meta.permissions {
+                        let _ = self
+                            .sftp
+                            .set_metadata(dst, FileAttributes { permissions: Some(p & 0o7777), ..Default::default() })
+                            .await;
+                    }
+                }
+                _ => {}
+            }
+            Ok(())
+        })
+    }
+
+    /// Reads a text file for the editor.
+    pub async fn read_text(&self, path: &str, max: u64) -> AppResult<(Vec<u8>, FileEntry)> {
+        let entry = self.stat(path).await?;
+        if entry.kind == EntryKind::Dir {
+            return Err(AppError::Validation("cannot edit a directory".into()));
+        }
+        if entry.size > max {
+            return Err(AppError::Validation(format!(
+                "file is too large to edit ({} bytes, limit {} bytes)",
+                entry.size, max
+            )));
+        }
+        let mut f = self.sftp.open(path).await?;
+        let mut buf = Vec::with_capacity(entry.size as usize);
+        (&mut f).take(max + 1).read_to_end(&mut buf).await?;
+        if buf.len() as u64 > max {
+            return Err(AppError::Validation("file is too large to edit".into()));
+        }
+        Ok((buf, entry))
+    }
+
+    /// Writes the editor buffer in place (keeps the file's owner and mode).
+    pub async fn write_text(&self, path: &str, data: &[u8]) -> AppResult<FileEntry> {
+        validate_remote_path(path)?;
+        let mut f = self.sftp.open_with_flags(path, OpenFlags::CREATE | OpenFlags::TRUNCATE | OpenFlags::WRITE).await?;
+        f.write_all(data).await?;
+        f.shutdown().await?;
+        self.stat(path).await
+    }
+}
+
+/// Registry of open SFTP connections.
+#[derive(Clone, Default)]
+pub struct SftpManager {
+    inner: Arc<Mutex<HashMap<String, Arc<SftpConn>>>>,
+}
+
+impl SftpManager {
+    pub fn insert(&self, conn: SftpConn) -> Arc<SftpConn> {
+        let conn = Arc::new(conn);
+        self.inner.lock().unwrap().insert(conn.id.clone(), conn.clone());
+        conn
+    }
+
+    pub fn get(&self, id: &str) -> AppResult<Arc<SftpConn>> {
+        self.inner
+            .lock()
+            .unwrap()
+            .get(id)
+            .cloned()
+            .ok_or_else(|| AppError::NotFound("the SFTP connection is closed — reconnect the tab".into()))
+    }
+
+    pub fn remove(&self, id: &str) -> Option<Arc<SftpConn>> {
+        self.inner.lock().unwrap().remove(id)
+    }
+
+    pub fn list(&self) -> Vec<SftpInfo> {
+        self.inner.lock().unwrap().values().map(|c| c.info()).collect()
+    }
+
+    pub fn drain(&self) -> Vec<Arc<SftpConn>> {
+        self.inner.lock().unwrap().drain().map(|(_, v)| v).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn remote_paths() {
+        assert_eq!(rjoin("/home/u", "a").unwrap(), "/home/u/a");
+        assert_eq!(rjoin("/", "etc").unwrap(), "/etc");
+        assert!(rjoin("/x", "../etc").is_err());
+        assert!(rjoin("/x", "a/b").is_err());
+        assert!(rjoin("/x", "..").is_err());
+        assert_eq!(rparent("/home/u/a").as_deref(), Some("/home/u"));
+        assert_eq!(rparent("/home").as_deref(), Some("/"));
+        assert_eq!(rparent("/"), None);
+        assert_eq!(rname("/home/u/file.txt"), "file.txt");
+    }
+}

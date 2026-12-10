@@ -191,8 +191,104 @@ export interface AppErrorPayload {
     | "host_key_unknown"
     | "host_key_mismatch"
     | "io"
+    | "conflict"
+    | "cancelled"
+    | "sftp"
     | "serialization"
     | "other";
   message: string;
   hostKey: HostKeyPrompt | null;
+}
+
+// ---------------------------------------------------------------- files ---
+
+export type EntryKind = "file" | "dir" | "symlink" | "other";
+
+export interface FileEntry {
+  name: string;
+  path: string;
+  kind: EntryKind;
+  targetIsDir: boolean;
+  size: number;
+  /** Unix seconds. */
+  modified: number | null;
+  permissions: number | null;
+  owner: string | null;
+  group: string | null;
+  hidden: boolean;
+  readonly: boolean;
+}
+
+export interface DirListing {
+  path: string;
+  parent: string | null;
+  entries: FileEntry[];
+}
+
+export interface Place {
+  name: string;
+  path: string;
+}
+
+export interface SftpInfo {
+  id: string;
+  sessionId: string;
+  title: string;
+  home: string;
+}
+
+export type TransferDirection = "upload" | "download";
+export type ConflictPolicy = "replace" | "skip" | "rename";
+export type TransferStatus = "queued" | "running" | "paused" | "completed" | "failed" | "cancelled";
+
+export interface TransferInfo {
+  id: string;
+  sftpId: string;
+  sessionId: string;
+  direction: TransferDirection;
+  name: string;
+  source: string;
+  destination: string;
+  totalBytes: number;
+  transferredBytes: number;
+  filesTotal: number;
+  filesDone: number;
+  filesSkipped: number;
+  currentFile: string | null;
+  status: TransferStatus;
+  error: string | null;
+  speed: number;
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+
+export interface TransferRecord {
+  id: string;
+  sessionId: string | null;
+  direction: TransferDirection;
+  source: string;
+  destination: string;
+  bytes: number;
+  status: string;
+  message: string | null;
+  createdAt: string;
+}
+
+export interface EditorFile {
+  path: string;
+  name: string;
+  content: string;
+  size: number;
+  modified: number | null;
+  readonly: boolean;
+}
+
+export interface ActivityEntry {
+  id: string;
+  category: "tunnel" | "macro" | "multi_exec" | "network" | "monitoring" | "transfer" | "system";
+  sessionId: string | null;
+  title: string;
+  detail: string | null;
+  status: string;
+  createdAt: string;
 }

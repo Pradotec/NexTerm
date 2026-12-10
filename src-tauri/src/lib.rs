@@ -6,11 +6,14 @@
 pub mod commands;
 pub mod database;
 pub mod error;
+pub mod filesystem;
 pub mod models;
 pub mod security;
+pub mod sftp;
 pub mod ssh;
 pub mod state;
 pub mod terminal;
+pub mod transfer;
 
 use std::sync::Arc;
 
@@ -80,11 +83,17 @@ pub fn run() {
             let _ = tauri::async_runtime::block_on(db.prune_history(retention));
             let vault = tauri::async_runtime::block_on(async { tokio::task::spawn_blocking(select_vault).await })
                 .unwrap_or_else(|_| Arc::new(MemorySecretStore::default()));
+            // Managed editor workspace: recreated empty at every start.
+            let edit_dir = app.path().app_cache_dir().unwrap_or_else(|_| data_dir.join("cache")).join("edit");
+            let _ = std::fs::remove_dir_all(&edit_dir);
+            let _ = std::fs::create_dir_all(&edit_dir);
             app.manage(AppState {
+                transfers: transfer::TransferManager::new(Some(db.clone())),
                 db,
                 vault,
                 terminals: terminal::TerminalManager::default(),
-                paths: AppPaths { data_dir, database, log_dir },
+                sftp: sftp::SftpManager::default(),
+                paths: AppPaths { data_dir, database, log_dir, edit_dir },
             });
             Ok(())
         })
@@ -93,6 +102,9 @@ pub fn run() {
                 if window.label() == "main" {
                     if let Some(state) = window.try_state::<AppState>() {
                         state.terminals.close_all();
+                        for conn in state.sftp.drain() {
+                            tauri::async_runtime::block_on(conn.close());
+                        }
                     }
                 }
             }
@@ -142,6 +154,39 @@ pub fn run() {
             commands::terminal::terminal_resize,
             commands::terminal::terminal_close,
             commands::terminal::list_terminals,
+            commands::files::fs_list,
+            commands::files::fs_places,
+            commands::files::fs_home,
+            commands::files::fs_mkdir,
+            commands::files::fs_create_file,
+            commands::files::fs_rename,
+            commands::files::fs_delete,
+            commands::files::fs_copy,
+            commands::files::fs_chmod,
+            commands::files::fs_stat,
+            commands::files::sftp_open,
+            commands::files::sftp_close,
+            commands::files::sftp_list_open,
+            commands::files::sftp_list,
+            commands::files::sftp_stat,
+            commands::files::sftp_mkdir,
+            commands::files::sftp_create_file,
+            commands::files::sftp_rename,
+            commands::files::sftp_delete,
+            commands::files::sftp_copy,
+            commands::files::sftp_chmod,
+            commands::files::editor_open,
+            commands::files::editor_save,
+            commands::files::transfer_check_conflicts,
+            commands::files::transfer_start,
+            commands::files::transfers_subscribe,
+            commands::files::transfer_pause,
+            commands::files::transfer_resume,
+            commands::files::transfer_cancel,
+            commands::files::transfer_retry,
+            commands::files::transfers_clear_finished,
+            commands::files::list_transfer_history,
+            commands::files::clear_transfer_history,
         ])
         .run(tauri::generate_context!())
         .expect("error while running NexTerm");

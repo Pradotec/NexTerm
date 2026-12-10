@@ -27,3 +27,19 @@ export async function notify(title: string, body: string) {
   if (!granted) granted = (await n.requestPermission()) === "granted";
   if (granted) n.sendNotification({ title, body });
 }
+
+/** Native picker for files (or a folder) to upload. */
+export async function pickPaths(opts: { directory?: boolean; title?: string }): Promise<string[]> {
+  if (!isTauri()) return [];
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const r = await open({ multiple: true, directory: opts.directory ?? false, title: opts.title });
+  if (!r) return [];
+  return Array.isArray(r) ? r : [r];
+}
+
+export async function pickDirectory(title: string): Promise<string | null> {
+  if (!isTauri()) return null;
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const r = await open({ directory: true, multiple: false, title });
+  return typeof r === "string" ? r : null;
+}

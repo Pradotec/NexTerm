@@ -19,6 +19,10 @@ import { VaultView } from "@/features/vault/VaultView";
 import { PlannedView } from "@/features/placeholder/PlannedView";
 import { SessionEditor } from "@/features/sessions/SessionEditor";
 import { CommandPalette } from "@/features/palette/CommandPalette";
+import { SftpView } from "@/features/sftp/SftpView";
+import { EditorView } from "@/features/editor/EditorView";
+import { PromptHost } from "@/components/ui/prompt";
+import { SshPromptHost } from "@/features/connect/auth";
 import { EmptyState } from "@/components/ui/misc";
 import { Button } from "@/components/ui/button";
 import { openLocalShell } from "@/features/sessions/connect";
@@ -37,6 +41,10 @@ function TabContent({ tab, visible }: { tab: Tab; visible: boolean }) {
       return <HistoryView />;
     case "vault":
       return <VaultView />;
+    case "sftp":
+      return <SftpView tab={tab} />;
+    case "editor":
+      return <EditorView tab={tab} visible={visible} />;
     default:
       return <PlannedView kind={tab.kind} />;
   }
@@ -126,6 +134,8 @@ export default function App() {
       </div>
       <SessionEditor />
       <CommandPalette />
+      <PromptHost />
+      <SshPromptHost />
       <Toaster
         theme={settings["appearance.theme"] === "light" ? "light" : "dark"}
         position="bottom-right"

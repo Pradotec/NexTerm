@@ -2,6 +2,7 @@
 //! registered in `lib.rs` are callable; every input is validated in Rust.
 
 pub mod credentials;
+pub mod files;
 pub mod folders;
 pub mod history;
 pub mod sessions;

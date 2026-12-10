@@ -2,6 +2,7 @@
 // desktop runtime: by unit tests and by UI previews. It never runs inside
 // the packaged application (see transport.ts).
 
+import { fileHandlers, resetMockFiles } from "./mock-files";
 import type { Credential, Folder, Session, TerminalEvent } from "@/types";
 
 interface MockState {
@@ -21,6 +22,7 @@ const uid = () =>
 export const mockState: MockState = { sessions: [], folders: [], settings: {}, credentials: [], layouts: {} };
 
 export function resetMockBackend() {
+  resetMockFiles();
   mockState.sessions = [];
   mockState.folders = [];
   mockState.settings = {};
@@ -228,6 +230,8 @@ function mockTerminal(channel: { onmessage: (e: TerminalEvent) => void }, title:
   }, 0);
   return { id, kind: "local", sessionId: null, title };
 }
+
+Object.assign(handlers, fileHandlers);
 
 export async function mockInvoke<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
   const h = handlers[cmd];

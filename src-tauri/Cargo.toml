@@ -38,6 +38,7 @@ russh = "0.66"
 base64 = "0.22"
 async-trait = "0.1"
 which = "7"
+russh-sftp = "4.0.0"
 
 [dev-dependencies]
 tempfile = "3"
