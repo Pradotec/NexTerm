@@ -7,6 +7,12 @@ import type {
   AppInfo,
   BulkSessionUpdate,
   ActivityEntry,
+  RdpClient,
+  RdpEvent,
+  RdpLaunch,
+  VncEvent,
+  VncInfo,
+  VncInput,
   CommandRecord,
   ConflictPolicy,
   ExecEvent,
@@ -116,6 +122,15 @@ export const api = {
     const onEventChannel = await createChannel<TerminalEvent>(onEvent);
     return call<TerminalInfo>("connect_ssh", { request: req, secret, onEvent: onEventChannel });
   },
+  async connectTelnet(req: { sessionId: string; cols: number; rows: number }, onEvent: (e: TerminalEvent) => void) {
+    const onEventChannel = await createChannel<TerminalEvent>(onEvent);
+    return call<TerminalInfo>("connect_telnet", { request: req, onEvent: onEventChannel });
+  },
+  async openSerial(req: { sessionId: string; cols: number; rows: number }, onEvent: (e: TerminalEvent) => void) {
+    const onEventChannel = await createChannel<TerminalEvent>(onEvent);
+    return call<TerminalInfo>("open_serial", { request: req, onEvent: onEventChannel });
+  },
+  listSerialPorts: () => call<{ name: string; description: string | null }[]>("list_serial_ports"),
   testSshConnection: (sessionId: string, secret: { password?: string; passphrase?: string } | null) =>
     call<{ ok: boolean; elapsedMs: number; remoteInfo: string | null }>("test_ssh_connection", { sessionId, secret }),
   terminalWrite: (id: string, data: string) => call<void>("terminal_write", { id, data }),
@@ -243,4 +258,19 @@ export const api = {
   listActivity: (query: { category?: string; search?: string; from?: string; to?: string; limit?: number }) =>
     call<ActivityEntry[]>("list_activity", { query }),
   clearActivity: () => call<number>("clear_activity"),
+
+  // Remote desktop
+  async vncConnect(sessionId: string, secret: { password?: string } | null, onEvent: (e: VncEvent) => void, onFrame: (f: ArrayBuffer) => void) {
+    const ev = await createChannel<VncEvent>(onEvent);
+    const fr = await createChannel<ArrayBuffer>(onFrame);
+    return call<VncInfo>("vnc_connect", { sessionId, secret, onEvent: ev, onFrame: fr });
+  },
+  vncInput: (id: string, input: VncInput) => call<void>("vnc_input", { id, input }),
+  vncDisconnect: (id: string) => call<void>("vnc_disconnect", { id }),
+  rdpClientInfo: () => call<RdpClient | null>("rdp_client_info"),
+  async rdpLaunch(sessionId: string, secret: { password?: string } | null, onEvent: (e: RdpEvent) => void) {
+    const ev = await createChannel<RdpEvent>(onEvent);
+    return call<RdpLaunch>("rdp_launch", { sessionId, secret, onEvent: ev });
+  },
+  rdpStop: (id: string) => call<boolean>("rdp_stop", { id }),
 };

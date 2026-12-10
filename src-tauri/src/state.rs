@@ -2,11 +2,13 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::database::Db;
+use crate::rdp::RdpManager;
 use crate::security::secrets::SecretStore;
 use crate::sftp::SftpManager;
 use crate::terminal::TerminalManager;
 use crate::transfer::TransferManager;
 use crate::tunnels::TunnelManager;
+use crate::vnc::VncManager;
 
 pub struct AppPaths {
     pub data_dir: PathBuf,
@@ -23,5 +25,7 @@ pub struct AppState {
     pub sftp: SftpManager,
     pub transfers: TransferManager,
     pub tunnels: TunnelManager,
+    pub vnc: VncManager,
+    pub rdp: RdpManager,
     pub paths: AppPaths,
 }

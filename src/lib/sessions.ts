@@ -3,11 +3,11 @@ import type { Environment, Folder, Protocol, Session, SessionInput } from "@/typ
 export const PROTOCOLS: { value: Protocol; label: string; defaultPort: number | null; available: boolean }[] = [
   { value: "ssh", label: "SSH", defaultPort: 22, available: true },
   { value: "local", label: "Local Terminal", defaultPort: null, available: true },
-  { value: "sftp", label: "SFTP", defaultPort: 22, available: false },
-  { value: "rdp", label: "RDP", defaultPort: 3389, available: false },
-  { value: "vnc", label: "VNC", defaultPort: 5900, available: false },
-  { value: "telnet", label: "Telnet", defaultPort: 23, available: false },
-  { value: "serial", label: "Serial", defaultPort: null, available: false },
+  { value: "sftp", label: "SFTP", defaultPort: 22, available: true },
+  { value: "rdp", label: "RDP", defaultPort: 3389, available: true },
+  { value: "vnc", label: "VNC", defaultPort: 5900, available: true },
+  { value: "telnet", label: "Telnet", defaultPort: 23, available: true },
+  { value: "serial", label: "Serial", defaultPort: null, available: true },
 ];
 
 export const ENVIRONMENTS: { value: Environment; label: string; color: string }[] = [

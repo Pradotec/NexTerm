@@ -37,6 +37,8 @@ pub enum AppError {
     Io(#[from] std::io::Error),
     #[error("serialization error: {0}")]
     Json(#[from] serde_json::Error),
+    #[error("remote desktop error: {0}")]
+    RemoteDesktop(String),
     #[error("{0}")]
     Other(String),
 }
@@ -58,6 +60,7 @@ impl AppError {
             AppError::Sftp(_) => "sftp",
             AppError::Io(_) => "io",
             AppError::Json(_) => "serialization",
+            AppError::RemoteDesktop(_) => "remote_desktop",
             AppError::Other(_) => "other",
         }
     }

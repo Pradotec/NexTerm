@@ -379,3 +379,39 @@ export interface CommandRecord {
   exitStatus: number | null;
   createdAt: string;
 }
+
+// ------------------------------------------------------- remote desktop ---
+
+export interface VncInfo {
+  id: string;
+  width: number;
+  height: number;
+  name: string;
+  viaBastion: boolean;
+}
+
+export type VncEvent = { type: "bell" } | { type: "clipboard"; text: string } | { type: "closed"; reason: string | null };
+
+export type VncInput =
+  | { type: "pointer"; x: number; y: number; buttons: number }
+  | { type: "key"; keysym: number; down: boolean }
+  | { type: "clipboard"; text: string }
+  | { type: "refresh" };
+
+export interface RdpClient {
+  kind: "free-rdp3" | "free-rdp2" | "mstsc" | "mac-open";
+  path: string;
+  name: string;
+}
+
+export type RdpEvent =
+  | { state: "running"; pid: number | null }
+  | { state: "output"; line: string }
+  | { state: "exited"; code: number | null; message: string | null };
+
+export interface RdpLaunch {
+  id: string;
+  client: RdpClient;
+  tunnelPort: number | null;
+  passwordSent: boolean;
+}

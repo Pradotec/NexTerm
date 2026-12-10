@@ -1,6 +1,7 @@
 // In-memory SSH keys, tunnels, macros and multi-exec for tests and UI
 // previews only. Nothing here touches the network.
 
+import { encodeFrame } from "@/features/remote-desktop/frames";
 import type { ActivityEntry, CommandRecord, ExecEvent, Macro, Session, SshKey, Tunnel, TunnelStatus } from "@/types";
 
 type Handler = (args: Record<string, any>) => unknown;
@@ -154,6 +155,21 @@ export function toolHandlers(sessions: () => Session[]): Record<string, Handler>
       return [];
     },
     list_terminals: () => [],
+    vnc_connect: ({ sessionId, onFrame }) => {
+      const s = sessions().find((x) => x.id === sessionId) ?? fail("not_found", "session");
+      const [w, h] = [1280, 720];
+      setTimeout(() => (onFrame as Chan<ArrayBuffer>).onmessage(encodeFrame([{ kind: 0, x: 0, y: 0, w, h, rgba: demoDesktop(w, h) }])), 30);
+      return { id: uid("vnc"), width: w, height: h, name: `${s.name} (preview)`, viaBastion: !!s.options.jumpHost?.sessionId };
+    },
+    vnc_input: () => undefined,
+    list_serial_ports: () => [{ name: "COM3", description: "USB Serial (CH340)" }],
+    vnc_disconnect: () => undefined,
+    rdp_client_info: () => ({ kind: "mstsc", path: "C:\\Windows\\System32\\mstsc.exe", name: "Remote Desktop Connection (mstsc)" }),
+    rdp_launch: ({ onEvent }) => {
+      setTimeout(() => (onEvent as Chan<unknown>).onmessage({ state: "running", pid: 4812 }), 20);
+      return { id: uid("rdp"), client: { kind: "mstsc", path: "mstsc.exe", name: "Remote Desktop Connection (mstsc)" }, tunnelPort: null, passwordSent: false };
+    },
+    rdp_stop: () => true,
     list_macros: () => toolState.macros,
     save_macro: ({ id, input }) => {
       if (!String(input.name ?? "").trim()) fail("validation", "macro name is required");
@@ -215,4 +231,29 @@ export function seedDemoTools(sessions: Session[]) {
     { id: "a3", category: "tunnel", sessionId: null, title: "Tunnel 'Expose local API' failed", detail: "remote port forwarding refused by server", status: "error", createdAt: iso(300) },
     { id: "a4", category: "macro", sessionId: null, title: "Macro 'Nginx reload' sent to 2 terminal(s)", detail: null, status: "info", createdAt: iso(620) },
   ];
+}
+
+/** A synthetic desktop for VNC previews: wallpaper, a window and a taskbar. */
+function demoDesktop(w: number, h: number): Uint8Array {
+  const px = new Uint8Array(w * h * 4);
+  const fill = (x0: number, y0: number, x1: number, y1: number, f: (x: number, y: number) => [number, number, number]) => {
+    for (let y = y0; y < y1; y++)
+      for (let x = x0; x < x1; x++) {
+        const o = (y * w + x) * 4;
+        const [r, g, b] = f(x, y);
+        px[o] = r;
+        px[o + 1] = g;
+        px[o + 2] = b;
+        px[o + 3] = 255;
+      }
+  };
+  fill(0, 0, w, h, (x, y) => [20 + (x * 30) / w, 40 + (y * 60) / h, 90 + (x * 70) / w]);
+  fill(240, 110, 1040, 590, () => [243, 243, 243]);
+  fill(240, 110, 1040, 142, () => [255, 255, 255]);
+  fill(240, 142, 440, 590, () => [232, 236, 241]);
+  for (let i = 0; i < 9; i++) fill(256, 160 + i * 34, 420, 178 + i * 34, () => (i === 2 ? [204, 224, 250] : [222, 226, 232]));
+  for (let i = 0; i < 12; i++) fill(460, 160 + i * 34, 1020 - (i % 3) * 120, 174 + i * 34, () => [214, 218, 224]);
+  fill(0, h - 48, w, h, () => [32, 32, 36]);
+  for (let i = 0; i < 6; i++) fill(560 + i * 40, h - 38, 588 + i * 40, h - 10, () => (i === 0 ? [91, 156, 245] : [120, 124, 132]));
+  return px;
 }

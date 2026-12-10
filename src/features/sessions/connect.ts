@@ -4,15 +4,7 @@ import { toast } from "sonner";
 import type { Session } from "@/types";
 import { useWorkspace } from "@/stores/workspace";
 import { useSettings } from "@/stores/settings";
-import { protocolLabel } from "@/lib/sessions";
 import type { MenuEntry } from "@/components/ui/menu";
-
-const PHASE: Partial<Record<Session["protocol"], string>> = {
-  rdp: "Phase 5 (remote desktop)",
-  vnc: "Phase 5 (remote desktop)",
-  telnet: "a later release",
-  serial: "a later release",
-};
 
 function confirmProduction(session: Session): boolean {
   const settings = useSettings.getState().values;
@@ -45,18 +37,25 @@ export function sessionExtraActions(session: Session): MenuEntry[] {
 /** Opens a session in a new tab. Returns the tab id, or null if nothing was opened. */
 export function connectSession(session: Session): string | null {
   if (session.protocol === "sftp") return openSftp(session);
-  if (session.protocol !== "ssh" && session.protocol !== "local") {
-    toast.info(`${protocolLabel(session.protocol)} sessions are not available yet`, {
-      description: `This connection type is planned for ${PHASE[session.protocol] ?? "a later release"}. The session is saved and will work once the engine ships.`,
+  if (session.protocol === "rdp" || session.protocol === "vnc") {
+    if (!confirmProduction(session)) return null;
+    return useWorkspace.getState().openSessionView("remote-desktop", session.name, {
+      sessionId: session.id,
+      environment: session.environment,
+      color: session.color,
     });
-    return null;
   }
   if (!confirmProduction(session)) return null;
+  if (session.protocol === "telnet" && !session.options.jumpHost?.sessionId) {
+    toast.warning("Telnet is not encrypted", { description: `Everything typed in "${session.name}", passwords included, crosses the network in clear text. Prefer SSH, or route it through an SSH bastion.` });
+  }
   const ws = useWorkspace.getState();
   const meta = { sessionId: session.id, environment: session.environment, color: session.color };
   if (session.protocol === "local") {
     return ws.openTerminal({ kind: "local", sessionId: session.id }, session.name, meta);
   }
+  if (session.protocol === "telnet" || session.protocol === "serial")
+    return ws.openTerminal({ kind: session.protocol, sessionId: session.id }, session.name, meta);
   return ws.openTerminal({ kind: "ssh", sessionId: session.id }, session.name, meta);
 }
 

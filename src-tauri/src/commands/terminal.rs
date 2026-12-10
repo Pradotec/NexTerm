@@ -13,6 +13,7 @@ use crate::ssh::{self, ShellOptions, SshAuth, SshTarget};
 use crate::state::AppState;
 use crate::terminal::local::{spawn_local, LocalSpawn};
 use crate::terminal::shells::detect_shells;
+use crate::terminal::{serial, telnet};
 use crate::terminal::{ConnectionStatus, OutputSink, TermInput, TerminalEvent, TerminalInfo, TerminalManager};
 
 const MAX_COLS: u16 = 1000;
@@ -364,4 +365,151 @@ pub fn terminal_close(state: State<'_, AppState>, id: String) {
 #[tauri::command]
 pub fn list_terminals(state: State<'_, AppState>) -> Vec<TerminalInfo> {
     state.terminals.list()
+}
+
+/// A stream that keeps another value (an SSH bastion connection) alive.
+struct Keep<S> {
+    stream: S,
+    _keep: Box<dyn std::any::Any + Send + Sync>,
+}
+
+impl<S: tokio::io::AsyncRead + Unpin> tokio::io::AsyncRead for Keep<S> {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.stream).poll_read(cx, buf)
+    }
+}
+
+impl<S: tokio::io::AsyncWrite + Unpin> tokio::io::AsyncWrite for Keep<S> {
+    fn poll_write(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        std::pin::Pin::new(&mut self.stream).poll_write(cx, buf)
+    }
+    fn poll_flush(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.stream).poll_flush(cx)
+    }
+    fn poll_shutdown(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.stream).poll_shutdown(cx)
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenSessionTerminalRequest {
+    pub session_id: String,
+    pub cols: u16,
+    pub rows: u16,
+}
+
+/// Opens a Telnet session (directly, or through the session's SSH bastion).
+/// Telnet is unencrypted: the UI warns before connecting without a bastion.
+#[tauri::command]
+pub async fn connect_telnet(
+    state: State<'_, AppState>,
+    request: OpenSessionTerminalRequest,
+    on_event: Channel<TerminalEvent>,
+) -> AppResult<TerminalInfo> {
+    let (cols, rows) = clamp_size(request.cols, request.rows);
+    let session = state.db.get_session(&request.session_id).await?;
+    if session.protocol != Protocol::Telnet {
+        return Err(AppError::Validation("session is not a Telnet session".into()));
+    }
+    let port = session.port.unwrap_or(23);
+    let _ = on_event.send(TerminalEvent::Status {
+        status: ConnectionStatus::Connecting,
+        message: Some(format!("Connecting to {}:{port}…", session.host)),
+    });
+    let _ = state.db.record_connection_event(&session, "attempt", None).await;
+    let timeout = Duration::from_secs(session.options.connect_timeout_secs.unwrap_or(15) as u64);
+    let id = new_id();
+    let sink = make_sink(on_event, state.terminals.clone(), id.clone(), state.db.clone(), Some(session.clone()));
+    let term = session.options.terminal_type.clone().unwrap_or_else(|| "xterm-256color".into());
+    let result: AppResult<_> = async {
+        match resolve_jump(&state.db, state.vault.as_ref(), &session).await? {
+            Some(target) => {
+                let (h, _) = ssh::connect(&state.db, target, None).await?;
+                let ch = h
+                    .channel_open_direct_tcpip(session.host.clone(), port as u32, "127.0.0.1".to_string(), 0)
+                    .await
+                    .map_err(|e| AppError::Ssh(format!("the bastion could not reach {}:{port}: {e}", session.host)))?;
+                Ok(telnet::start(Keep { stream: ch.into_stream(), _keep: Box::new(h) }, term, cols, rows, sink))
+            }
+            None => {
+                let sock = tokio::time::timeout(timeout, tokio::net::TcpStream::connect((session.host.as_str(), port)))
+                    .await
+                    .map_err(|_| AppError::Terminal(format!("connection to {}:{port} timed out", session.host)))?
+                    .map_err(|e| AppError::Terminal(format!("cannot connect to {}:{port}: {e}", session.host)))?;
+                let _ = sock.set_nodelay(true);
+                Ok(telnet::start(sock, term, cols, rows, sink))
+            }
+        }
+    }
+    .await;
+    let tx = match result {
+        Ok(tx) => tx,
+        Err(e) => {
+            let _ = state.db.record_connection_event(&session, "error", Some(&e.to_string())).await;
+            return Err(e);
+        }
+    };
+    let info =
+        TerminalInfo { id, kind: "telnet".into(), session_id: Some(session.id.clone()), title: session.name.clone() };
+    state.terminals.register(info.clone(), tx);
+    let _ = state.db.mark_session_connected(&session.id).await;
+    let _ = state.db.record_connection_event(&session, "connected", None).await;
+    Ok(info)
+}
+
+#[tauri::command]
+pub async fn open_serial(
+    state: State<'_, AppState>,
+    request: OpenSessionTerminalRequest,
+    on_event: Channel<TerminalEvent>,
+) -> AppResult<TerminalInfo> {
+    let session = state.db.get_session(&request.session_id).await?;
+    if session.protocol != Protocol::Serial {
+        return Err(AppError::Validation("session is not a serial session".into()));
+    }
+    let port = session
+        .options
+        .serial_port
+        .clone()
+        .ok_or_else(|| AppError::Validation("the session has no serial port".into()))?;
+    let baud = session.options.baud_rate.unwrap_or(115_200);
+    let id = new_id();
+    let sink = make_sink(on_event, state.terminals.clone(), id.clone(), state.db.clone(), Some(session.clone()));
+    let _ = state.db.record_connection_event(&session, "attempt", None).await;
+    let tx = match tokio::task::spawn_blocking(move || serial::start(&port, baud, sink))
+        .await
+        .map_err(|e| AppError::Terminal(e.to_string()))?
+    {
+        Ok(tx) => tx,
+        Err(e) => {
+            let _ = state.db.record_connection_event(&session, "error", Some(&e.to_string())).await;
+            return Err(e);
+        }
+    };
+    let info =
+        TerminalInfo { id, kind: "serial".into(), session_id: Some(session.id.clone()), title: session.name.clone() };
+    state.terminals.register(info.clone(), tx);
+    let _ = state.db.mark_session_connected(&session.id).await;
+    let _ = state.db.record_connection_event(&session, "connected", None).await;
+    Ok(info)
+}
+
+#[tauri::command]
+pub async fn list_serial_ports() -> Vec<serial::SerialPortInfo> {
+    tokio::task::spawn_blocking(serial::list_ports).await.unwrap_or_default()
 }

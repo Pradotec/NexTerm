@@ -309,6 +309,34 @@ impl SessionInput {
                 return Err(AppError::Validation(format!("invalid environment variable name '{}'", e.name)));
             }
         }
+        o.serial_port = trim_opt(o.serial_port.take());
+        if self.protocol == Protocol::Serial {
+            let port = o.serial_port.as_deref().ok_or_else(|| AppError::Validation("select a serial port".into()))?;
+            crate::terminal::serial::validate_port(port)?;
+            let baud = o.baud_rate.unwrap_or(115_200);
+            if !crate::terminal::serial::BAUD_RATES.contains(&baud) {
+                return Err(AppError::Validation(format!("unsupported baud rate {baud}")));
+            }
+        }
+        o.domain = trim_opt(o.domain.take());
+        if let Some(d) = &o.domain {
+            if d.len() > 255 || d.chars().any(|c| c.is_control()) {
+                return Err(AppError::Validation("invalid domain".into()));
+            }
+        }
+        o.resolution = trim_opt(o.resolution.take());
+        if let Some(r) = &o.resolution {
+            let ok = r.eq_ignore_ascii_case("fullscreen")
+                || r.split_once(['x', 'X']).is_some_and(|(w, h)| {
+                    w.parse::<u32>().is_ok_and(|w| (200..=8192).contains(&w))
+                        && h.parse::<u32>().is_ok_and(|h| (200..=8192).contains(&h))
+                });
+            if !ok {
+                return Err(AppError::Validation(
+                    "resolution must be WIDTHxHEIGHT (e.g. 1920x1080) or fullscreen".into(),
+                ));
+            }
+        }
         o.shell = trim_opt(o.shell.take());
         o.working_directory = trim_opt(o.working_directory.take());
         if self.protocol == Protocol::Local {

@@ -12,7 +12,7 @@ export function useGlobalShortcuts() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      const inTerminal = !!target?.closest(".xterm");
+      const inTerminal = !!target?.closest(".xterm, [data-remote-input]");
       const id = findShortcut(e, inTerminal);
       if (!id) return;
       const ui = useUi.getState();

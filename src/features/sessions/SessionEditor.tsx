@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { FolderOpen, Plus, Plug, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { useQuery } from "@tanstack/react-query";
 import { Dialog, DialogBody, DialogContent, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/input";
@@ -43,6 +44,7 @@ export function validateSessionInput(v: SessionInput): Record<string, string> {
   }
   if (v.port !== null && (v.port < 1 || v.port > 65535)) errors.port = "Port must be 1–65535";
   if (v.protocol === "ssh" && v.authMethod === "key" && !v.privateKeyPath?.trim() && !v.sshKeyId) errors.privateKeyPath = "Select a managed key or a private key file";
+  if (v.protocol === "serial" && !v.options.serialPort?.trim()) errors.serialPort = "Select a serial port";
   if (v.username && /\s/.test(v.username)) errors.username = "Username cannot contain spaces";
   return errors;
 }
@@ -85,6 +87,7 @@ export function SessionEditor() {
   const set = <K extends keyof SessionInput>(k: K, val: SessionInput[K]) => setV((p) => ({ ...p, [k]: val }));
   const setOpt = (patch: Partial<SessionInput["options"]>) => setV((p) => ({ ...p, options: { ...p.options, ...patch } }));
 
+  const serialPorts = useQuery({ queryKey: ["serial-ports"], queryFn: api.listSerialPorts, enabled: v.protocol === "serial", staleTime: 10_000 });
   const isNet = v.protocol !== "local" && v.protocol !== "serial";
   const isSsh = v.protocol === "ssh" || v.protocol === "sftp";
   const protoMeta = PROTOCOLS.find((p) => p.value === v.protocol);
@@ -321,6 +324,109 @@ export function SessionEditor() {
                 </div>
                 <Field label="Startup command" htmlFor="s-startup" hint="Sent once after the shell opens. Never replayed automatically.">
                   <Input id="s-startup" className="font-mono" value={v.options.startupCommand ?? ""} onChange={(e) => setOpt({ startupCommand: e.target.value || null })} placeholder="cd /var/www && git status" />
+                </Field>
+              </Section>
+            )}
+
+            {v.protocol === "serial" && (
+              <Section title="Serial line">
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="Port" htmlFor="s-serial" error={errors.serialPort} hint={serialPorts.data?.length ? undefined : "No port detected — type its name (COM3, /dev/ttyUSB0)"}>
+                    <Input id="s-serial" list="nx-serial-ports" value={v.options.serialPort ?? ""} onChange={(e) => setOpt({ serialPort: e.target.value || null })} placeholder={navigator.platform.startsWith("Win") ? "COM3" : "/dev/ttyUSB0"} />
+                    <datalist id="nx-serial-ports">
+                      {(serialPorts.data ?? []).map((p) => (
+                        <option key={p.name} value={p.name}>
+                          {p.description ?? ""}
+                        </option>
+                      ))}
+                    </datalist>
+                  </Field>
+                  <Field label="Baud rate" htmlFor="s-baud">
+                    <Select id="s-baud" value={v.options.baudRate ?? 115200} onChange={(e) => setOpt({ baudRate: Number(e.target.value) })}>
+                      {[300, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600].map((b) => (
+                        <option key={b} value={b}>
+                          {b}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                </div>
+              </Section>
+            )}
+
+            {v.protocol === "telnet" && (
+              <Section title="Telnet">
+                <p className="rounded border border-warning/40 bg-warning/10 px-3 py-2 text-[0.85rem] text-warning">
+                  Telnet sends everything in clear text, passwords included. Route it through an SSH bastion when the device sits on another network.
+                </p>
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="Through SSH bastion" htmlFor="s-tn-jump">
+                    <Select id="s-tn-jump" value={v.options.jumpHost?.sessionId ?? ""} onChange={(e) => setOpt({ jumpHost: e.target.value ? { sessionId: e.target.value } : null })}>
+                      <option value="">Direct connection</option>
+                      {jumpCandidates.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <Field label="Terminal type" htmlFor="s-tn-term">
+                    <Input id="s-tn-term" value={v.options.terminalType ?? ""} placeholder="xterm-256color" onChange={(e) => setOpt({ terminalType: e.target.value || null })} />
+                  </Field>
+                </div>
+              </Section>
+            )}
+
+            {(v.protocol === "rdp" || v.protocol === "vnc") && (
+              <Section title="Remote desktop">
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label="Password (vault)" htmlFor="s-rd-cred" hint="Without a saved credential NexTerm asks at connect time">
+                    <Select id="s-rd-cred" value={v.credentialId ?? ""} onChange={(e) => set("credentialId", e.target.value || null)}>
+                      <option value="">Ask when connecting</option>
+                      {(credentials.data ?? []).map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                          {c.username ? ` (${c.username})` : ""}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <Field label="Through SSH bastion" htmlFor="s-rd-jump" hint="Tunnels the connection over SSH">
+                    <Select
+                      id="s-rd-jump"
+                      value={v.options.jumpHost?.sessionId ?? ""}
+                      onChange={(e) => setOpt({ jumpHost: e.target.value ? { sessionId: e.target.value } : null })}
+                    >
+                      <option value="">Direct connection</option>
+                      {jumpCandidates.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                </div>
+                {v.protocol === "rdp" && (
+                  <div className="grid grid-cols-2 gap-3">
+                    <Field label="Domain" htmlFor="s-domain">
+                      <Input id="s-domain" value={v.options.domain ?? ""} onChange={(e) => setOpt({ domain: e.target.value || null })} placeholder="CORP" />
+                    </Field>
+                    <Field label="Resolution" htmlFor="s-res" hint="WIDTHxHEIGHT, fullscreen, or empty for dynamic">
+                      <Input id="s-res" value={v.options.resolution ?? ""} onChange={(e) => setOpt({ resolution: e.target.value || null })} placeholder="1920x1080" />
+                    </Field>
+                  </div>
+                )}
+                <Field label="Connection timeout (s)" htmlFor="s-rd-timeout">
+                  <Input
+                    id="s-rd-timeout"
+                    type="number"
+                    min={1}
+                    max={600}
+                    className="max-w-[160px]"
+                    value={v.options.connectTimeoutSecs ?? ""}
+                    placeholder="15"
+                    onChange={(e) => setOpt({ connectTimeoutSecs: e.target.value ? Number(e.target.value) : null })}
+                  />
                 </Field>
               </Section>
             )}

@@ -5,7 +5,9 @@
 //! UTF-8 strings; input flows frontend → Rust through `terminal_write`.
 
 pub mod local;
+pub mod serial;
 pub mod shells;
+pub mod telnet;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};

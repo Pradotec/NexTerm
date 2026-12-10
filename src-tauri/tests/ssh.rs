@@ -455,3 +455,66 @@ async fn tunnels_end_to_end() {
     assert!(tokio::net::TcpListener::bind(("127.0.0.1", lport)).await.is_ok());
     tm.stop_all();
 }
+
+/// Telnet against a scripted server: option negotiation, terminal type,
+/// window size, data in both directions.
+#[tokio::test]
+async fn telnet_end_to_end() {
+    use nexterm_lib::terminal::{telnet, TermInput, TerminalEvent};
+    use std::sync::{Arc, Mutex};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        let (mut s, _) = listener.accept().await.unwrap();
+        // DO TTYPE, DO NAWS, WILL ECHO
+        s.write_all(&[255, 253, 24, 255, 253, 31, 255, 251, 1]).await.unwrap();
+        let mut got = Vec::new();
+        let mut buf = [0u8; 256];
+        while !got.windows(3).any(|w| w == [255, 253, 1]) {
+            let n = s.read(&mut buf).await.unwrap();
+            got.extend_from_slice(&buf[..n]);
+        }
+        // TTYPE SEND
+        s.write_all(&[255, 250, 24, 1, 255, 240]).await.unwrap();
+        s.write_all(b"login: ").await.unwrap();
+        let mut rest = Vec::new();
+        while !rest.windows(5).any(|w| w == b"admin") || !rest.windows(5).any(|w| w == b"xterm") {
+            let n = s.read(&mut buf).await.unwrap();
+            rest.extend_from_slice(&buf[..n]);
+        }
+        (got, rest)
+    });
+
+    let sock = tokio::net::TcpStream::connect(addr).await.unwrap();
+    let out = Arc::new(Mutex::new(String::new()));
+    let o = out.clone();
+    let tx = telnet::start(
+        sock,
+        "xterm-256color".into(),
+        120,
+        40,
+        Arc::new(move |e| {
+            if let TerminalEvent::Data { data } = e {
+                o.lock().unwrap().push_str(&data);
+            }
+        }),
+    );
+    for _ in 0..50 {
+        if out.lock().unwrap().contains("login: ") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(out.lock().unwrap().as_str(), "login: ");
+    tx.send(TermInput::Data(b"admin\r".to_vec())).unwrap();
+    let (got, rest) = tokio::time::timeout(std::time::Duration::from_secs(5), server).await.unwrap().unwrap();
+    // WILL TTYPE, WILL NAWS + size 120x40, DO ECHO
+    assert!(got.windows(3).any(|w| w == [255, 251, 24]));
+    assert!(got.windows(9).any(|w| w == [255, 250, 31, 0, 120, 0, 40, 255, 240]));
+    assert!(got.windows(3).any(|w| w == [255, 253, 1]));
+    assert!(rest.windows(14).any(|w| w == b"xterm-256color"));
+    assert!(rest.windows(7).any(|w| w == b"admin\r\0"));
+    tx.send(TermInput::Close).unwrap();
+}

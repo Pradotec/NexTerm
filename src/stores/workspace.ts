@@ -3,7 +3,9 @@ import { create } from "zustand";
 /** What a terminal pane is connected to. Serializable (used for restore). */
 export type TerminalSpec =
   | { kind: "local"; shellId?: string | null; sessionId?: string | null }
-  | { kind: "ssh"; sessionId: string };
+  | { kind: "ssh"; sessionId: string }
+  | { kind: "telnet"; sessionId: string }
+  | { kind: "serial"; sessionId: string };
 
 export type PaneNode =
   | { type: "leaf"; id: string; spec: TerminalSpec }

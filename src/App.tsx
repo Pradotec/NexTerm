@@ -26,6 +26,7 @@ import { TunnelsView } from "@/features/tunnels/TunnelsView";
 import { MultiExecView } from "@/features/multi-exec/MultiExecView";
 import { MacrosView } from "@/features/macros/MacrosView";
 import { MacroShortcutHost } from "@/features/macros/MacroShortcuts";
+import { RemoteDesktopView } from "@/features/remote-desktop/RemoteDesktopView";
 import { PromptHost } from "@/components/ui/prompt";
 import { SshPromptHost } from "@/features/connect/auth";
 import { EmptyState } from "@/components/ui/misc";
@@ -58,6 +59,8 @@ function TabContent({ tab, visible }: { tab: Tab; visible: boolean }) {
       return <MultiExecView />;
     case "macros":
       return <MacrosView />;
+    case "remote-desktop":
+      return <RemoteDesktopView tab={tab} />;
     default:
       return <PlannedView kind={tab.kind} />;
   }

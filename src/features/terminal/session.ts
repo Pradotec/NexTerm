@@ -179,7 +179,11 @@ export class PaneSession {
               { sessionId: this.spec.sessionId ?? null, shellId: this.spec.shellId ?? null, ...size },
               this.handleEvent,
             )
-          : await api.connectSsh({ sessionId: this.spec.sessionId, ...size }, this.secret, this.handleEvent);
+          : this.spec.kind === "telnet"
+            ? await api.connectTelnet({ sessionId: this.spec.sessionId, ...size }, this.handleEvent)
+            : this.spec.kind === "serial"
+              ? await api.openSerial({ sessionId: this.spec.sessionId, ...size }, this.handleEvent)
+              : await api.connectSsh({ sessionId: this.spec.sessionId, ...size }, this.secret, this.handleEvent);
       this.secret = null;
       if (this.disposed) {
         api.terminalClose(info.id).catch(() => {});

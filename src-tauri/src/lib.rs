@@ -8,6 +8,7 @@ pub mod database;
 pub mod error;
 pub mod filesystem;
 pub mod models;
+pub mod rdp;
 pub mod security;
 pub mod sftp;
 pub mod ssh;
@@ -15,6 +16,7 @@ pub mod state;
 pub mod terminal;
 pub mod transfer;
 pub mod tunnels;
+pub mod vnc;
 
 use std::sync::Arc;
 
@@ -95,6 +97,8 @@ pub fn run() {
                 terminals: terminal::TerminalManager::default(),
                 sftp: sftp::SftpManager::default(),
                 tunnels: tunnels::TunnelManager::default(),
+                vnc: vnc::VncManager::default(),
+                rdp: rdp::RdpManager::default(),
                 paths: AppPaths { data_dir, database, log_dir, edit_dir },
             });
             Ok(())
@@ -105,6 +109,8 @@ pub fn run() {
                     if let Some(state) = window.try_state::<AppState>() {
                         state.terminals.close_all();
                         state.tunnels.stop_all();
+                        state.vnc.close_all();
+                        state.rdp.stop_all();
                         for conn in state.sftp.drain() {
                             tauri::async_runtime::block_on(conn.close());
                         }
@@ -214,6 +220,15 @@ pub fn run() {
             commands::tools::clear_command_history,
             commands::tools::list_activity,
             commands::tools::clear_activity,
+            commands::terminal::connect_telnet,
+            commands::terminal::open_serial,
+            commands::terminal::list_serial_ports,
+            commands::remote::vnc_connect,
+            commands::remote::vnc_input,
+            commands::remote::vnc_disconnect,
+            commands::remote::rdp_client_info,
+            commands::remote::rdp_launch,
+            commands::remote::rdp_stop,
         ])
         .run(tauri::generate_context!())
         .expect("error while running NexTerm");

@@ -264,7 +264,13 @@ impl TunnelManager {
     }
 }
 
-async fn forward(mut sock: TcpStream, peer: SocketAddr, h: &SshHandle, host: &str, port: u16) -> AppResult<()> {
+pub(crate) async fn forward(
+    mut sock: TcpStream,
+    peer: SocketAddr,
+    h: &SshHandle,
+    host: &str,
+    port: u16,
+) -> AppResult<()> {
     let ch = h
         .channel_open_direct_tcpip(host.to_string(), port as u32, peer.ip().to_string(), peer.port() as u32)
         .await
