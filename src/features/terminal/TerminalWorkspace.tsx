@@ -7,6 +7,8 @@ import { leaves } from "@/stores/workspace";
 import { cn } from "@/lib/utils";
 import { TerminalView } from "./TerminalView";
 import { SftpSidePanel } from "./SftpSidePanel";
+import { ServerStatusBar } from "./ServerStatusBar";
+import { useSettings } from "@/stores/settings";
 
 /** The SSH terminal whose files are shown: the focused pane, else the first connected SSH pane. */
 function useSshTarget(tab: Tab): { terminalId: string; title: string } | null {
@@ -55,6 +57,7 @@ export function TerminalWorkspace({ tab, visible }: { tab: Tab; visible: boolean
   const sftpPanel = useTerminals((s) => s.sftpPanel);
   const setSftpPanel = useTerminals((s) => s.setSftpPanel);
   const target = useSshTarget(tab);
+  const statusBar = useSettings((s) => s.values["terminal.serverStatusBar"]);
   if (!tab.root) return null;
   const showFiles = !!target && sftpPanel.open;
   const filesPanel = target && (
@@ -102,6 +105,7 @@ export function TerminalWorkspace({ tab, visible }: { tab: Tab; visible: boolean
         </PanelGroup>
         {target && !sftpPanel.open && sftpPanel.side === "right" && reopen}
       </div>
+      {target && statusBar && visible && <ServerStatusBar key={target.terminalId} terminalId={target.terminalId} />}
     </div>
   );
 }

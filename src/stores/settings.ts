@@ -20,6 +20,9 @@ export interface Settings {
   "terminal.copyOnSelect": boolean;
   "terminal.defaultShell": string;
   "terminal.defaultTerminalType": string;
+  /** Server status bar (CPU, RAM, network, disks) under connected SSH terminals. */
+  "terminal.serverStatusBar": boolean;
+  "terminal.serverStatusIntervalSecs": number;
   "connections.defaultSshPort": number;
   "connections.timeoutSecs": number;
   "connections.keepaliveSecs": number;
@@ -51,6 +54,8 @@ export const DEFAULT_SETTINGS: Settings = {
   "terminal.copyOnSelect": false,
   "terminal.defaultShell": "",
   "terminal.defaultTerminalType": "xterm-256color",
+  "terminal.serverStatusBar": true,
+  "terminal.serverStatusIntervalSecs": 3,
   "connections.defaultSshPort": 22,
   "connections.timeoutSecs": 15,
   "connections.keepaliveSecs": 30,

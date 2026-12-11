@@ -355,6 +355,33 @@ pub async fn monitor_start(
     Ok(id)
 }
 
+/// Status bar under an SSH terminal: samples the server over the terminal's
+/// own connection (no new login, nothing logged to history) until stopped or
+/// the connection closes.
+#[tauri::command]
+pub async fn terminal_monitor_start(
+    state: State<'_, AppState>,
+    terminal_id: String,
+    interval_secs: Option<u64>,
+    on_event: Channel<crate::monitoring::MonitorEvent>,
+) -> AppResult<String> {
+    let (handle, session_id, _) = state.terminals.ssh_connection(&terminal_id)?;
+    let secs = interval_secs
+        .unwrap_or(3)
+        .clamp(crate::monitoring::STATUS_MIN_INTERVAL, crate::monitoring::STATUS_MAX_INTERVAL);
+    let id = new_id();
+    state.monitors.start_shared(
+        id.clone(),
+        session_id.unwrap_or_default(),
+        handle,
+        std::time::Duration::from_secs(secs),
+        move |ev| {
+            let _ = on_event.send(ev);
+        },
+    );
+    Ok(id)
+}
+
 #[tauri::command]
 pub fn monitor_stop(state: State<'_, AppState>, id: String) -> bool {
     state.monitors.stop(&id)

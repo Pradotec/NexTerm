@@ -17,6 +17,8 @@ pub struct Snapshot {
     pub hostname: String,
     pub kernel: String,
     pub distro: String,
+    pub distro_id: String,
+    pub user: String,
     pub cpus: u32,
     pub processes: Vec<Process>,
     pub taken_at: std::time::Instant,
@@ -35,6 +37,8 @@ impl Default for Snapshot {
             hostname: String::new(),
             kernel: String::new(),
             distro: String::new(),
+            distro_id: String::new(),
+            user: String::new(),
             cpus: 0,
             processes: vec![],
             taken_at: std::time::Instant::now(),
@@ -80,6 +84,10 @@ pub struct Sample {
     pub hostname: String,
     pub kernel: String,
     pub distro: String,
+    /// `ID` from /etc/os-release (e.g. `debian`, `ubuntu`), for the icon.
+    pub distro_id: String,
+    /// The account the probe ran as (`id -un`).
+    pub user: String,
     pub cpus: u32,
     /// None on the first sample (CPU usage needs two readings).
     pub cpu_percent: Option<f64>,
@@ -167,6 +175,12 @@ pub fn parse(out: &str) -> Snapshot {
         .find_map(|l| l.strip_prefix("PRETTY_NAME="))
         .map(|v| v.trim_matches('"').to_string())
         .unwrap_or_default();
+    snap.distro_id = get("os")
+        .iter()
+        .find_map(|l| l.strip_prefix("ID="))
+        .map(|v| v.trim().trim_matches('"').to_ascii_lowercase())
+        .unwrap_or_default();
+    snap.user = get("user").first().map(|s| s.trim().to_string()).unwrap_or_default();
     snap.cpus = get("nproc").first().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
     for l in get("ps").iter().skip(1) {
         let f: Vec<&str> = l.split_whitespace().collect();
@@ -211,6 +225,8 @@ pub fn sample(cur: &Snapshot, prev: Option<&Snapshot>) -> Sample {
         hostname: cur.hostname.clone(),
         kernel: cur.kernel.clone(),
         distro: cur.distro.clone(),
+        distro_id: cur.distro_id.clone(),
+        user: cur.user.clone(),
         cpus: cur.cpus,
         cpu_percent,
         mem_total_kb: m("MemTotal"),
@@ -262,12 +278,15 @@ web-01
 @@os
 NAME=\"Debian GNU/Linux\"
 PRETTY_NAME=\"Debian GNU/Linux 12 (bookworm)\"
+ID=debian
 @@nproc
 4
 @@ps
     PID USER     %CPU %MEM COMMAND
     812 www-data 12.5  3.1 nginx: worker
       1 root      0.0  0.2 systemd
+@@user
+root
 @@end
 ";
 
@@ -277,6 +296,7 @@ PRETTY_NAME=\"Debian GNU/Linux 12 (bookworm)\"
         assert_eq!(s.hostname, "web-01");
         assert_eq!(s.distro, "Debian GNU/Linux 12 (bookworm)");
         assert_eq!(s.cpus, 4);
+        assert_eq!((s.distro_id.as_str(), s.user.as_str()), ("debian", "root"));
         assert_eq!(s.load, [0.52, 0.40, 0.30]);
         assert_eq!(s.net, [("eth0".to_string(), 1000, 2000)]);
         assert_eq!(s.disks.len(), 2, "tmpfs skipped");

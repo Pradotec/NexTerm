@@ -281,6 +281,7 @@ pub fn run() {
             commands::network::net_tls,
             commands::network::net_bandwidth,
             commands::remote::monitor_start,
+            commands::remote::terminal_monitor_start,
             commands::remote::monitor_stop,
             commands::remote::monitor_list,
             commands::remote::vnc_connect,

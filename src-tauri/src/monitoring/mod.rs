@@ -28,7 +28,28 @@ echo @@kernel; uname -r; \
 echo @@os; cat /etc/os-release 2>/dev/null; \
 echo @@nproc; nproc 2>/dev/null || grep -c ^processor /proc/cpuinfo; \
 echo @@ps; ps -eo pid,user,pcpu,pmem,comm --sort=-pcpu 2>/dev/null | head -n 16; \
+echo @@user; id -un; \
 echo @@end";
+
+/// Lighter probe for the status bar under SSH terminals: no process list.
+/// Fixed and read-only, like `PROBE`.
+pub const STATUS_PROBE: &str = "LC_ALL=C; export LC_ALL; \
+echo @@stat; head -n 1 /proc/stat; \
+echo @@mem; cat /proc/meminfo; \
+echo @@load; cat /proc/loadavg; \
+echo @@uptime; cat /proc/uptime; \
+echo @@net; cat /proc/net/dev; \
+echo @@df; df -kP 2>/dev/null; \
+echo @@host; hostname; \
+echo @@kernel; uname -r; \
+echo @@os; cat /etc/os-release 2>/dev/null; \
+echo @@nproc; nproc 2>/dev/null || grep -c ^processor /proc/cpuinfo; \
+echo @@user; id -un; \
+echo @@end";
+
+/// Status-bar refresh bounds (seconds). One small exec channel per refresh.
+pub const STATUS_MIN_INTERVAL: u64 = 2;
+pub const STATUS_MAX_INTERVAL: u64 = 60;
 
 pub const MIN_INTERVAL: u64 = 5;
 pub const MAX_INTERVAL: u64 = 3600;
@@ -45,6 +66,24 @@ struct Running {
     stop: Option<oneshot::Sender<()>>,
     session_id: String,
     last: Option<Sample>,
+    /// Status-bar monitors are not listed with the user's monitoring jobs.
+    status_bar: bool,
+}
+
+/// The connection a monitor samples over: its own (closed when it stops) or
+/// an SSH terminal's (left open).
+enum Conn {
+    Owned(SshHandle, Option<SshHandle>),
+    Shared(Arc<SshHandle>),
+}
+
+impl Conn {
+    fn handle(&self) -> &SshHandle {
+        match self {
+            Conn::Owned(h, _) => h,
+            Conn::Shared(h) => h,
+        }
+    }
 }
 
 #[derive(Default, Clone)]
@@ -70,14 +109,44 @@ impl MonitorManager {
         interval: Duration,
         on_event: impl Fn(MonitorEvent) + Send + Sync + 'static,
     ) {
+        self.start_with(id, session_id, Conn::Owned(handle, jump), PROBE, interval, on_event)
+    }
+
+    /// Status bar of an SSH terminal: runs `STATUS_PROBE` on the terminal's own
+    /// connection (no new login) and never closes it.
+    pub fn start_shared(
+        &self,
+        id: String,
+        session_id: String,
+        handle: Arc<SshHandle>,
+        interval: Duration,
+        on_event: impl Fn(MonitorEvent) + Send + Sync + 'static,
+    ) {
+        self.start_with(id, session_id, Conn::Shared(handle), STATUS_PROBE, interval, on_event)
+    }
+
+    fn start_with(
+        &self,
+        id: String,
+        session_id: String,
+        conn: Conn,
+        probe: &'static str,
+        interval: Duration,
+        on_event: impl Fn(MonitorEvent) + Send + Sync + 'static,
+    ) {
         let (stop_tx, mut stop_rx) = oneshot::channel();
-        self.inner.lock().unwrap().insert(id.clone(), Running { stop: Some(stop_tx), session_id, last: None });
+        let status_bar = matches!(conn, Conn::Shared(_));
+        self.inner
+            .lock()
+            .unwrap()
+            .insert(id.clone(), Running { stop: Some(stop_tx), session_id, last: None, status_bar });
         let inner = self.inner.clone();
         tokio::spawn(async move {
             let mut prev: Option<Snapshot> = None;
             let mut failures = 0;
             loop {
-                let result = tokio::time::timeout(Duration::from_secs(30), ssh::exec(&handle, PROBE, 256 * 1024)).await;
+                let handle = conn.handle();
+                let result = tokio::time::timeout(Duration::from_secs(30), ssh::exec(handle, probe, 256 * 1024)).await;
                 match result {
                     Ok(Ok((_, out))) => {
                         failures = 0;
@@ -108,9 +177,11 @@ impl MonitorManager {
                 }
             }
             inner.lock().unwrap().remove(&id);
-            let _ = handle.disconnect(russh::Disconnect::ByApplication, "", "en").await;
-            if let Some(j) = jump {
-                let _ = j.disconnect(russh::Disconnect::ByApplication, "", "en").await;
+            if let Conn::Owned(handle, jump) = conn {
+                let _ = handle.disconnect(russh::Disconnect::ByApplication, "", "en").await;
+                if let Some(j) = jump {
+                    let _ = j.disconnect(russh::Disconnect::ByApplication, "", "en").await;
+                }
             }
             on_event(MonitorEvent::Stopped);
         });
@@ -136,6 +207,7 @@ impl MonitorManager {
             .lock()
             .unwrap()
             .iter()
+            .filter(|(_, r)| !r.status_bar)
             .map(|(id, r)| MonitorSummary { id: id.clone(), session_id: r.session_id.clone(), last: r.last.clone() })
             .collect()
     }

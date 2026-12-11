@@ -20,7 +20,7 @@ const uid = (p: string) => `${p}-${(seq++).toString(36)}`;
 const timers = new Map<string, ReturnType<typeof setInterval>[]>();
 const monitors = new Map<
   string,
-  { sessionId: string; last: MonitorSample | null; chan: Chan<MonitorEvent> }
+  { sessionId: string; last: MonitorSample | null; chan: Chan<MonitorEvent>; statusBar?: boolean }
 >();
 
 export function resetMockNet() {
@@ -73,6 +73,8 @@ function demoSample(
     hostname: session?.name || "demo",
     kernel: "6.8.0-49-generic",
     distro: "Ubuntu 24.04.1 LTS",
+    distroId: "ubuntu",
+    user: session?.username || "deploy",
     cpus: 8,
     cpuPercent: prev ? Math.min(100, wave(seed, i, 34, 18)) : null,
     memTotalKb: memTotal,
@@ -438,6 +440,24 @@ export function netHandlers(
       ]);
       return id;
     },
+    terminal_monitor_start: ({ intervalSecs, onEvent }) => {
+      const ch = onEvent as Chan<MonitorEvent>;
+      const s = sessions().find((x) => x.protocol === "ssh");
+      const id = uid("mon");
+      const entry = { sessionId: s?.id ?? "", last: null as MonitorSample | null, chan: ch, statusBar: true };
+      monitors.set(id, entry);
+      let i = 0;
+      const push = () => {
+        entry.last = demoSample(s, i++, new Date(), entry.last);
+        ch.onmessage({ type: "sample", sample: entry.last });
+      };
+      setTimeout(() => {
+        push();
+        push();
+      }, 0);
+      timers.set(id, [setInterval(push, Math.max(intervalSecs, 1) * 1000)]);
+      return id;
+    },
     monitor_stop: ({ id }) => {
       const m = monitors.get(id);
       stopTimers(id);
@@ -457,7 +477,7 @@ export function netHandlers(
     crash_reports_dismiss: () => 0,
     log_frontend_error: () => null,
     monitor_list: (): MonitorSummary[] =>
-      [...monitors.entries()].map(([id, m]) => ({
+      [...monitors.entries()].filter(([, m]) => !m.statusBar).map(([id, m]) => ({
         id,
         sessionId: m.sessionId,
         last: m.last,

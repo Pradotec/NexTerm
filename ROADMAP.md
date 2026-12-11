@@ -50,6 +50,8 @@ service in CI or in development; everything else is covered by unit/UI tests onl
 - ⬜ Embedded RDP rendering (FreeRDP library binding), multi-monitor
 
 ## Phase 6 — Network tools and monitoring ✅
+
+- ✅ Server status bar under SSH terminals (CPU + history, RAM, network, uptime, user, disks), sampled over the terminal connection; tested against OpenSSH
 - ✅ Ping, traceroute, route table, TCP connections (system tools, no shell)
 - ✅ DNS / reverse DNS, WHOIS, TCP port check (explicit targets, ≤ 1024 ports), UDP probe
 - ✅ Local IP/interfaces/DNS servers, public IP **only after consent**

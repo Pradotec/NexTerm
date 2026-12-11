@@ -338,6 +338,11 @@ export const api = {
     const ch = await createChannel<MonitorEvent>(onEvent);
     return call<string>("monitor_start", { sessionId, intervalSecs, secret, onEvent: ch });
   },
+  /** Status bar under an SSH terminal, over that terminal's own connection. */
+  async terminalMonitorStart(terminalId: string, intervalSecs: number, onEvent: (e: MonitorEvent) => void) {
+    const ch = await createChannel<MonitorEvent>(onEvent);
+    return call<string>("terminal_monitor_start", { terminalId, intervalSecs, onEvent: ch });
+  },
   monitorStop: (id: string) => call<boolean>("monitor_stop", { id }),
   monitorList: () => call<MonitorSummary[]>("monitor_list"),
 

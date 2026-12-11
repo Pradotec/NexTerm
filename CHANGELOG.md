@@ -12,6 +12,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - **Network & monitoring (Phase 6):** network toolbox (ping, traceroute, DNS, WHOIS, port check, UDP, HTTP, TLS, bandwidth, local info, consented public IP), SSH-based server monitoring with charts, new dashboard widgets with customizable visibility.
 - **SSH file explorer beside the terminal:** SFTP panel next to connected SSH terminals, over the same SSH connection (no second login), left or right, resizable, hideable (Ctrl+Shift+O).
 - **Drag & drop from the operating system:** files and folders dropped from Explorer/Finder onto a remote file list are uploaded (staged in a private temporary folder, removed afterwards).
+- **Server status bar under SSH terminals:** hostname, CPU with a history curve, memory, upload/download, uptime, user and disk usage, read over the terminal's own connection every 3 s (configurable, can be hidden).
 - **OpenSSH config import/export:** import hosts from `~/.ssh/config` (patterns, `Include`, `ProxyJump` → bastion), with a preview listing unsupported options; export sessions as an SSH config file (never passwords).
 - **SSH agent forwarding:** per-session option, off by default, never forwarded to the bastion.
 - **Bulk editing:** change environment, folder, favorite and tags of several sessions at once.

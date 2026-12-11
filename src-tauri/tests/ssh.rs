@@ -744,3 +744,55 @@ async fn perf_concurrent_shells() {
         let _ = tx.send(TermInput::Data(b"exit\n".to_vec()));
     }
 }
+
+/// The status bar samples over the terminal's own connection and leaves it open.
+#[tokio::test(flavor = "multi_thread")]
+async fn status_bar_monitor_shares_the_connection() {
+    use nexterm_lib::monitoring::{MonitorEvent, MonitorManager};
+    if !cfg!(target_os = "linux") {
+        return; // the probe reads /proc
+    }
+    let Some(server) = start_sshd() else {
+        eprintln!("sshd not available — skipping");
+        return;
+    };
+    let db = Db::open_memory().await.unwrap();
+    trust_first(&db, &server).await;
+    let (h, _) = ssh::connect(&db, target(&server, "id_plain", None), None).await.unwrap();
+    let handle = Arc::new(h);
+    let events = Arc::new(Mutex::new(Vec::<MonitorEvent>::new()));
+    let ev = events.clone();
+    let mgr = MonitorManager::default();
+    mgr.start_shared("m1".into(), "s1".into(), handle.clone(), Duration::from_secs(2), move |e| {
+        ev.lock().unwrap().push(e)
+    });
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let samples = || {
+        events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|e| if let MonitorEvent::Sample { sample } = e { Some((**sample).clone()) } else { None })
+            .collect::<Vec<_>>()
+    };
+    while samples().len() < 2 && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let s = samples();
+    assert!(s.len() >= 2, "expected two samples, got {:?}", events.lock().unwrap());
+    let last = s.last().unwrap();
+    assert!(last.cpu_percent.is_some(), "CPU needs two readings");
+    assert!(last.mem_total_kb > 0 && last.uptime_secs > 0);
+    assert_eq!(last.user, server.user);
+    assert!(!last.disks.is_empty());
+    assert!(mgr.summaries().is_empty(), "status-bar monitors are not listed as monitoring jobs");
+
+    assert!(mgr.stop("m1"));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !events.lock().unwrap().iter().any(|e| matches!(e, MonitorEvent::Stopped)) && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(!handle.is_closed(), "stopping the status bar must not close the terminal's connection");
+    let (code, out) = ssh::exec(&handle, "echo still-open", 1024).await.unwrap();
+    assert_eq!((code, out.trim()), (Some(0), "still-open"));
+}

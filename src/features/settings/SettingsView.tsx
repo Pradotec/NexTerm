@@ -175,6 +175,15 @@ export function SettingsView() {
               <Row label="Copy on select">
                 <BoolSetting k="terminal.copyOnSelect" />
               </Row>
+              <Row
+                label="Server status bar"
+                hint="Shows CPU, memory, network, uptime and disks under connected SSH terminals. Uses the terminal's connection: one small read-only command per refresh."
+              >
+                <BoolSetting k="terminal.serverStatusBar" />
+              </Row>
+              <Row label="Status bar refresh (seconds)">
+                <NumberSetting k="terminal.serverStatusIntervalSecs" min={2} max={60} />
+              </Row>
               <Row label="Default terminal type ($TERM)">
                 <SelectSetting k="terminal.defaultTerminalType" options={["xterm-256color", "xterm", "vt100", "linux", "screen-256color"].map((v) => ({ value: v, label: v }))} />
               </Row>

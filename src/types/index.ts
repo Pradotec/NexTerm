@@ -521,6 +521,10 @@ export interface MonitorSample {
   hostname: string;
   kernel: string;
   distro: string;
+  /** `ID` from /etc/os-release, e.g. "debian". */
+  distroId: string;
+  /** Account the probe ran as. */
+  user: string;
   cpus: number;
   cpuPercent: number | null;
   memTotalKb: number;

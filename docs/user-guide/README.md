@@ -33,6 +33,10 @@
 * Inside a terminal, `Ctrl+K`, `Ctrl+T` and `Ctrl+W` go to the shell; use `Ctrl+Shift+W` to close the tab
   and `Ctrl+Shift+P` for the command palette.
 * When a connection ends, press Enter in the pane to reconnect.
+* **Server status bar**: under a connected SSH terminal, a bar shows the server's CPU (with a short
+  history curve), memory, upload/download, uptime, user and disk usage (orange from 80 %, red from 90 %).
+  Hover an item for details. It refreshes every 3 s over the terminal's own connection; change the
+  interval or turn it off in Settings → Terminal, or hide it with its ✕. Linux servers only.
 
 ## Files (SFTP)
 * Right-click an SSH session → **Open SFTP browser**. Local files are on the left, remote on the right.
