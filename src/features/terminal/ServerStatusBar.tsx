@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, Clock, Cpu, HardDrive, MemoryStick, Server, User, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Cpu, HardDrive, MemoryStick, Monitor, Server, UserRound, X } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/ipc";
 import { cn } from "@/lib/utils";
@@ -25,16 +25,18 @@ const DISTRO_COLORS: Record<string, string> = {
   raspbian: "#C51A4A",
 };
 
-export function formatBytes(kb: number): string {
+const nf = (digits: number, locale?: string) =>
+  new Intl.NumberFormat(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+
+export function formatBytes(kb: number, locale?: string): string {
   const gb = kb / 1024 / 1024;
-  return gb >= 1 ? `${gb.toFixed(2)} GB` : `${(kb / 1024).toFixed(0)} MB`;
+  return gb >= 1 ? `${nf(2, locale).format(gb)} GB` : `${nf(0, locale).format(kb / 1024)} MB`;
 }
 
-export function formatRate(bytesPerSec: number | null): string {
+export function formatRate(bytesPerSec: number | null, locale?: string): string {
   if (bytesPerSec == null) return "—";
-  if (bytesPerSec >= 1024 * 1024) return `${(bytesPerSec / 1024 / 1024).toFixed(2)} MB/s`;
-  if (bytesPerSec >= 1024) return `${(bytesPerSec / 1024).toFixed(1)} KB/s`;
-  return `${Math.round(bytesPerSec)} B/s`;
+  if (bytesPerSec >= 1024 * 1024) return `${nf(2, locale).format(bytesPerSec / 1024 / 1024)} MB/s`;
+  return `${nf(2, locale).format(bytesPerSec / 1024)} KB/s`;
 }
 
 export function formatUptime(secs: number): string {
@@ -44,31 +46,43 @@ export function formatUptime(secs: number): string {
   return h >= 1 ? `${h} h` : `${Math.max(1, Math.floor(secs / 60))} min`;
 }
 
-const level = (pct: number) => (pct >= 90 ? "text-error" : pct >= 80 ? "text-warning" : "text-fg-2");
+const level = (pct: number) => (pct >= 90 ? "text-error" : pct >= 80 ? "text-warning" : "text-fg");
 
 function sumRate(s: MonitorSample, key: "rxRate" | "txRate"): number | null {
   const rates = s.net.map((n) => n[key]).filter((r): r is number => r != null);
   return rates.length ? rates.reduce((a, b) => a + b, 0) : null;
 }
 
-/** Tiny CPU history line; 0–100 % mapped to the box height. */
-function Sparkline({ values }: { values: number[] }) {
-  const w = 56;
+/** MobaXterm-style CPU history: black box, green filled area. */
+function CpuGraph({ values }: { values: number[] }) {
+  const w = 44;
   const h = 14;
-  if (values.length < 2) return <span className="inline-block h-[14px] w-[56px] rounded-sm bg-bg" />;
   const step = w / (HISTORY - 1);
   const offset = w - (values.length - 1) * step;
-  const pts = values.map((v, i) => `${(offset + i * step).toFixed(1)},${(h - 1 - (Math.min(100, v) / 100) * (h - 2)).toFixed(1)}`);
+  const y = (v: number) => (h - (Math.min(100, Math.max(0, v)) / 100) * h).toFixed(1);
+  const line = values.map((v, i) => `${(offset + i * step).toFixed(1)},${y(v)}`);
   return (
-    <svg width={w} height={h} className="rounded-sm bg-bg" aria-hidden>
-      <polyline points={pts.join(" ")} fill="none" stroke="var(--nx-accent)" strokeWidth={1.5} strokeLinejoin="round" />
+    <svg width={w} height={h} className="block bg-black" aria-label="CPU history" role="img">
+      {values.length >= 2 && (
+        <>
+          <polygon points={`${offset.toFixed(1)},${h} ${line.join(" ")} ${w},${h}`} fill="#2FB24C" fillOpacity={0.55} />
+          <polyline points={line.join(" ")} fill="none" stroke="#5CF27A" strokeWidth={1} />
+        </>
+      )}
     </svg>
   );
 }
 
-function Item({ title, children, className }: { title?: string; children: React.ReactNode; className?: string }) {
+/** One "cell" of the bar, like MobaXterm's bordered segments. */
+function Cell({ title, children, className }: { title?: string; children: React.ReactNode; className?: string }) {
   return (
-    <div title={title} className={cn("flex shrink-0 items-center gap-1.5 border-r border-border px-2.5 [&_svg.lucide]:size-3.5", className)}>
+    <div
+      title={title}
+      className={cn(
+        "flex h-[20px] shrink-0 items-center gap-1.5 rounded-[2px] border border-[#3a424e] bg-[#181c22] px-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] [&_svg.lucide]:size-[15px]",
+        className,
+      )}
+    >
       {children}
     </div>
   );
@@ -126,22 +140,25 @@ export function ServerStatusBar({ terminalId }: { terminalId: string }) {
       aria-label="Hide server status bar"
       title="Hide server status bar"
       onClick={hide}
-      className="ml-auto flex h-full items-center px-2 text-muted hover:text-fg [&_svg]:size-3.5"
+      className="ml-auto flex h-[20px] shrink-0 items-center px-1.5 text-muted hover:text-fg [&_svg]:size-3.5"
     >
       <X />
     </button>
   );
 
+  const bar = "flex h-[26px] shrink-0 items-center gap-[3px] overflow-hidden border-t border-[#2a313b] bg-[#111418] px-[3px] text-[12px] whitespace-nowrap text-fg";
+
   if (!sample) {
     return (
-      <div role="status" aria-label="Server status" className="flex h-6 shrink-0 items-center border-t border-border bg-sidebar text-[0.78rem] text-muted">
-        <span className="px-2.5">
+      <div role="status" aria-label="Server status" className={bar}>
+        <Cell className="text-muted">
+          <Server />
           {error
             ? error.includes("repeated failures")
               ? "Server statistics unavailable (Linux servers only)"
               : `Server statistics unavailable: ${error}`
             : "Reading server statistics…"}
-        </span>
+        </Cell>
         {close}
       </div>
     );
@@ -156,65 +173,69 @@ export function ServerStatusBar({ terminalId }: { terminalId: string }) {
   const disks = sample.disks.slice(0, 8);
 
   return (
-    <div
-      role="status"
-      aria-label="Server status"
-      className="flex h-6 shrink-0 items-stretch overflow-hidden border-t border-border bg-sidebar font-mono text-[0.78rem] whitespace-nowrap text-fg-2"
-    >
-      <Item title={[sample.distro, `kernel ${sample.kernel}`].filter(Boolean).join(" · ")}>
-        <Server style={{ color }} />
-        <span className="font-sans text-fg">{sample.hostname}</span>
-      </Item>
-      <Item
-        title={`${sample.cpus} CPU${sample.cpus === 1 ? "" : "s"} · load ${sample.load.join(" ")}`}
+    <div role="status" aria-label="Server status" className={bar}>
+      <Cell title={[sample.distro, `kernel ${sample.kernel}`].filter(Boolean).join(" · ")}>
+        <Server style={{ color }} strokeWidth={2.25} />
+        <span>{sample.hostname}</span>
+      </Cell>
+      <Cell
+        title={`CPU · ${sample.cpus} core${sample.cpus === 1 ? "" : "s"} · load ${sample.load.join(" ")}`}
         className={level(sample.cpuPercent ?? 0)}
       >
-        <Cpu />
-        <span className="w-9 text-right">{sample.cpuPercent == null ? "—" : `${Math.round(sample.cpuPercent)}%`}</span>
-        <Sparkline values={cpu} />
-      </Item>
-      <Item
+        <Cpu className="text-[#A6CE39]" strokeWidth={2.25} />
+        <span className="min-w-[2.2em] text-right tabular-nums">
+          {sample.cpuPercent == null ? "—" : `${Math.round(sample.cpuPercent)}%`}
+        </span>
+      </Cell>
+      <Cell title="CPU usage, last 2 minutes" className="px-[2px]">
+        <CpuGraph values={cpu} />
+      </Cell>
+      <Cell
         title={`Memory ${memPct.toFixed(0)}% used${sample.swapTotalKb ? ` · swap ${formatBytes(swapUsed)} / ${formatBytes(sample.swapTotalKb)}` : ""}`}
         className={level(memPct)}
       >
-        <MemoryStick />
-        {formatBytes(memUsed)} / {formatBytes(sample.memTotalKb)}
-      </Item>
-      <Item title="Upload (all interfaces)">
-        <ArrowUp className="text-success" />
-        {formatRate(tx)}
-      </Item>
-      <Item title="Download (all interfaces)">
-        <ArrowDown className="text-accent" />
-        {formatRate(rx)}
-      </Item>
-      <Item title="Uptime">
-        <Clock />
+        <MemoryStick className="text-[#36B879]" strokeWidth={2.25} />
+        <span className="tabular-nums">
+          {formatBytes(memUsed)} / {formatBytes(sample.memTotalKb)}
+        </span>
+      </Cell>
+      <Cell title="Upload (all interfaces)">
+        <ArrowUp className="text-[#36B879]" strokeWidth={3} />
+        <span className="tabular-nums">{formatRate(tx)}</span>
+      </Cell>
+      <Cell title="Download (all interfaces)">
+        <ArrowDown className="text-[#4A8FF0]" strokeWidth={3} />
+        <span className="tabular-nums">{formatRate(rx)}</span>
+      </Cell>
+      <Cell title="Uptime">
+        <Monitor className="text-[#4CC2D1]" strokeWidth={2.25} />
         {formatUptime(sample.uptimeSecs)}
-      </Item>
+      </Cell>
       {sample.user && (
-        <Item title="Logged in as">
-          <User />
+        <Cell title="Logged in as">
+          <UserRound className="text-[#E5AD4E]" strokeWidth={2.25} />
           {sample.user}
-        </Item>
+        </Cell>
       )}
       {disks.length > 0 && (
-        <Item className="gap-3" title="Disk usage">
-          <HardDrive className="shrink-0" />
-          {disks.map((d) => {
-            const pct = d.totalKb ? (d.usedKb / d.totalKb) * 100 : 0;
-            return (
-              <span
-                key={d.mount}
-                className={level(pct)}
-                title={`${d.mount} (${d.filesystem}): ${formatBytes(d.usedKb)} / ${formatBytes(d.totalKb)}`}
-              >
-                {d.mount}: {Math.round(pct)}%
-              </span>
-            );
-          })}
-        </Item>
+        <Cell title="Disk usage" className="px-1.5">
+          <HardDrive className="text-[#9BA7B5]" strokeWidth={2.25} />
+        </Cell>
       )}
+      {disks.map((d) => {
+        const pct = d.totalKb ? (d.usedKb / d.totalKb) * 100 : 0;
+        return (
+          <Cell
+            key={d.mount}
+            className={level(pct)}
+            title={`${d.mount} (${d.filesystem}): ${formatBytes(d.usedKb)} / ${formatBytes(d.totalKb)}`}
+          >
+            <span className="tabular-nums">
+              {d.mount}: {Math.round(pct)}%
+            </span>
+          </Cell>
+        );
+      })}
       {close}
     </div>
   );

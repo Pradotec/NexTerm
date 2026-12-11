@@ -18,8 +18,8 @@ beforeEach(() => {
 describe("server status bar", () => {
   it("formats rates and uptime", () => {
     expect(formatRate(null)).toBe("—");
-    expect(formatRate(20_480)).toBe("20.0 KB/s");
-    expect(formatRate(3 * 1024 * 1024)).toBe("3.00 MB/s");
+    expect(formatRate(20_480, "en")).toBe("20.00 KB/s");
+    expect(formatRate(3 * 1024 * 1024, "fr")).toBe("3,00 MB/s");
     expect(formatUptime(528 * 86400 + 5)).toBe("528 days");
     expect(formatUptime(7200)).toBe("2 h");
   });
@@ -31,7 +31,8 @@ describe("server status bar", () => {
     await waitFor(() => expect(within(bar).getByText("flavor-lab-prod")).toBeInTheDocument());
     expect(within(bar).getByText("root")).toBeInTheDocument();
     expect(within(bar).getByText(/^\/: \d+%$/)).toBeInTheDocument();
-    expect(bar).toHaveTextContent(/GB \/ 15\.6\d GB/);
+    expect(within(bar).getByRole("img", { name: "CPU history" })).toBeInTheDocument();
+    expect(bar).toHaveTextContent(/GB \/ 15[.,]6\d GB/);
     expect(bar).toHaveTextContent(/days/);
     await user.click(within(bar).getByRole("button", { name: "Hide server status bar" }));
     expect(useSettings.getState().values["terminal.serverStatusBar"]).toBe(false);
