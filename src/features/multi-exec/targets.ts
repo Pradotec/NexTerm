@@ -37,9 +37,25 @@ export function useTerminalTargets(): TerminalTarget[] {
 }
 
 /** Commands of a step list, as the user will see them in a preview. */
-export function previewLines(steps: { kind: "command" | "delay"; value: string }[]): string[] {
-  return steps.map((s) => (s.kind === "delay" ? `# wait ${s.value} ms` : s.value));
+export function previewLines(steps: { kind: "command" | "delay"; value: string; condition?: string }[]): string[] {
+  return steps.map((s) =>
+    s.kind === "delay"
+      ? `# wait ${s.value} ms`
+      : s.condition === "if_succeeded"
+        ? `# only if the previous command succeeded:\n${s.value}`
+        : s.condition === "if_failed"
+          ? `# only if the previous command failed:\n${s.value}`
+          : s.value,
+  );
 }
+
+/** Conditional steps need exit codes, which typing into a terminal cannot observe. */
+export function hasConditions(steps: { kind: string; condition?: string }[]): boolean {
+  return steps.some((s) => s.kind === "command" && s.condition && s.condition !== "always");
+}
+
+export const CONDITIONAL_TERMINAL_MESSAGE =
+  "This macro has conditional steps, which need exit codes: run it on servers instead of typing it into terminals.";
 
 /** Splits a text box into command steps: one non-empty line per step. */
 export function linesToSteps(text: string) {

@@ -117,6 +117,30 @@ describe("macros", () => {
   });
 });
 
+describe("conditional macro steps", () => {
+  it("saves a condition, previews it and refuses to type it into terminals", async () => {
+    const user = userEvent.setup();
+    wrap(<MacrosView />);
+    await user.click(await screen.findByRole("button", { name: "Create your first macro" }).catch(() => screen.getAllByRole("button", { name: /New macro/ })[0]));
+    await user.type(screen.getByLabelText("Name"), "Deploy");
+    await user.type(screen.getByLabelText("Step 1"), "make test");
+    await user.click(screen.getByRole("button", { name: /Command/ }));
+    await user.type(screen.getByLabelText("Step 2"), "git checkout -- .");
+    await user.selectOptions(screen.getByLabelText("Step 2 condition"), "if_failed");
+    await user.click(screen.getByRole("button", { name: /Save/ }));
+    await waitFor(() => expect(toolState.macros).toHaveLength(1));
+    expect(toolState.macros[0].steps[1]).toEqual({ kind: "command", value: "git checkout -- .", condition: "if_failed" });
+
+    await user.click(screen.getByText("web-02"));
+    await user.click(screen.getByRole("button", { name: /Run on 1 server/ }));
+    expect(await screen.findByText(/only if the previous command failed/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+    await user.click(screen.getByRole("button", { name: /Open terminals/ }));
+    expect(screen.getByRole("alert")).toHaveTextContent("conditional steps");
+  });
+});
+
 describe("tunnels and keys", () => {
   it("creates a tunnel, starts and stops it", async () => {
     const user = userEvent.setup();

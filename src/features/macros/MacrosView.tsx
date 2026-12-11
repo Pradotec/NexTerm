@@ -11,9 +11,9 @@ import { EmptyState, Kbd } from "@/components/ui/misc";
 import { Card, PageHeader } from "@/components/ui/page";
 import { confirmDialog } from "@/components/ui/prompt";
 import { cn, shortcutLabel } from "@/lib/utils";
-import { SHORTCUTS } from "@/lib/shortcuts";
+import { SHORTCUTS, keysFor, type ShortcutId } from "@/lib/shortcuts";
 import { ExecRunner } from "@/features/multi-exec/ExecRunner";
-import type { Macro, MacroInput, MacroStep } from "@/types";
+import type { Macro, MacroInput, MacroStep, StepCondition } from "@/types";
 
 const PROTOCOLS = [
   { value: "ssh", label: "SSH" },
@@ -38,7 +38,7 @@ export function validateMacro(m: MacroInput, others: Macro[], id: string | null)
   }
   if (m.shortcut) {
     if (!/^(Ctrl\+)?(Alt\+)?(Shift\+)?[A-Z0-9]$/.test(m.shortcut) || !/Ctrl|Alt/.test(m.shortcut)) return "Shortcut must use Ctrl or Alt plus a letter or digit";
-    if (Object.values(SHORTCUTS).some((s) => s.keys === m.shortcut)) return `${m.shortcut} is already used by NexTerm`;
+    if ((Object.keys(SHORTCUTS) as ShortcutId[]).some((id) => keysFor(id).toLowerCase() === m.shortcut!.toLowerCase())) return `${m.shortcut} is already used by NexTerm`;
     const clash = others.find((o) => o.id !== id && o.shortcut === m.shortcut);
     if (clash) return `${m.shortcut} is already assigned to "${clash.name}"`;
   }
@@ -225,10 +225,24 @@ export function MacrosView() {
                 {form.steps.map((s, i) => (
                   <div key={i} className="flex items-center gap-2">
                     <span className="w-6 text-right font-mono text-[0.78rem] text-muted">{i + 1}</span>
-                    <Select className="w-[120px]" aria-label={`Step ${i + 1} type`} value={s.kind} onChange={(e) => setStep(i, { kind: e.target.value as MacroStep["kind"], value: e.target.value === "delay" ? "1000" : "" })}>
+                    <Select className="w-[120px]" aria-label={`Step ${i + 1} type`} value={s.kind} onChange={(e) => setStep(i, { kind: e.target.value as MacroStep["kind"], value: e.target.value === "delay" ? "1000" : "", condition: "always" })}>
                       <option value="command">Command</option>
                       <option value="delay">Wait (ms)</option>
                     </Select>
+                    {s.kind === "command" ? (
+                      <Select
+                        className="w-[150px]"
+                        aria-label={`Step ${i + 1} condition`}
+                        value={s.condition ?? "always"}
+                        onChange={(e) => setStep(i, { condition: e.target.value as StepCondition })}
+                      >
+                        <option value="always">Always</option>
+                        <option value="if_succeeded">If previous OK</option>
+                        <option value="if_failed">If previous failed</option>
+                      </Select>
+                    ) : (
+                      <span className="w-[150px]" />
+                    )}
                     <div className="relative flex-1">
                       {s.kind === "delay" ? <Clock className="absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted" /> : <SquareTerminal className="absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted" />}
                       <Input

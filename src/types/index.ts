@@ -165,6 +165,25 @@ export type TerminalEvent =
   | { type: "status"; status: ConnectionStatus; message: string | null }
   | { type: "exit"; code: number | null };
 
+export interface SshConfigHost {
+  alias: string;
+  hostName: string;
+  user: string | null;
+  port: number | null;
+  identityFile: string | null;
+  proxyJump: string | null;
+  forwardAgent: boolean;
+  serverAliveInterval: number | null;
+  connectTimeout: number | null;
+  unsupported: string[];
+}
+
+export interface SshConfigPreview {
+  path: string;
+  hosts: SshConfigHost[];
+  existing: string[];
+}
+
 export interface ImportReport {
   folders: number;
   sessions: number;
@@ -337,9 +356,14 @@ export interface TunnelStatus {
   boundPort: number | null;
 }
 
+/** When a command step runs, judged on the previous command's exit status.
+ *  Only runs on servers (background exec) know exit codes. */
+export type StepCondition = "always" | "if_succeeded" | "if_failed";
+
 export interface MacroStep {
   kind: "command" | "delay";
   value: string;
+  condition?: StepCondition;
 }
 
 export interface Macro {

@@ -33,6 +33,7 @@ import { cn } from "@/lib/utils";
 import { envMeta } from "@/lib/sessions";
 import { openLocalShell } from "@/features/sessions/connect";
 import type { Environment } from "@/types";
+import { keysFor } from "@/lib/shortcuts";
 
 const VIEW_ICONS: Record<string, React.ReactNode> = {
   dashboard: <LayoutDashboard />,
@@ -71,7 +72,7 @@ function TabItem({ tab, active }: { tab: Tab; active: boolean }) {
   return (
     <ContextMenu
       entries={[
-        { label: "Close", icon: <X />, shortcut: "Ctrl+W", onSelect: () => ws.closeTab(tab.id) },
+        { label: "Close", icon: <X />, shortcut: keysFor("closeTab"), onSelect: () => ws.closeTab(tab.id) },
         { label: "Close other tabs", onSelect: () => ws.closeOtherTabs(tab.id) },
         { separator: true },
         { label: "Rename", icon: <Pencil />, onSelect: () => setRenaming(true) },
@@ -81,13 +82,13 @@ function TabItem({ tab, active }: { tab: Tab; active: boolean }) {
               {
                 label: "Split right",
                 icon: <Columns2 />,
-                shortcut: "Ctrl+Shift+D",
+                shortcut: keysFor("splitRight"),
                 onSelect: () => tab.activePaneId && ws.splitPane(tab.id, tab.activePaneId, "horizontal"),
               },
               {
                 label: "Split down",
                 icon: <Rows2 />,
-                shortcut: "Ctrl+Shift+E",
+                shortcut: keysFor("splitDown"),
                 onSelect: () => tab.activePaneId && ws.splitPane(tab.id, tab.activePaneId, "vertical"),
               },
             ]
@@ -184,7 +185,7 @@ export function TabBar() {
         ))}
       </div>
       <div className="flex items-center px-1">
-        <Tooltip content="New terminal" shortcut="Ctrl+T">
+        <Tooltip content="New terminal" shortcut={keysFor("newTerminal")}>
           <button
             aria-label="New terminal"
             onClick={() => openLocalShell()}
@@ -202,7 +203,7 @@ export function TabBar() {
               onSelect: () => openLocalShell(s.id, s.name),
             })),
             { separator: true },
-            { label: "New SSH session…", icon: <Server />, shortcut: "Ctrl+Shift+N", onSelect: () => openEditor({ mode: "new" }) },
+            { label: "New SSH session…", icon: <Server />, shortcut: keysFor("newSsh"), onSelect: () => openEditor({ mode: "new" }) },
           ]}
         >
           <button aria-label="Choose shell" className="rounded p-1 text-fg-2 hover:bg-hover hover:text-fg">

@@ -325,6 +325,20 @@ export function SessionEditor() {
                 <Field label="Startup command" htmlFor="s-startup" hint="Sent once after the shell opens. Never replayed automatically.">
                   <Input id="s-startup" className="font-mono" value={v.options.startupCommand ?? ""} onChange={(e) => setOpt({ startupCommand: e.target.value || null })} placeholder="cd /var/www && git status" />
                 </Field>
+                <label className="flex items-start gap-3 py-1">
+                  <Switch
+                    checked={!!v.options.agentForwarding}
+                    onCheckedChange={(x) => setOpt({ agentForwarding: x })}
+                    aria-label="Forward SSH agent"
+                  />
+                  <span>
+                    <span className="text-fg">Forward SSH agent</span>
+                    <span className="block text-[0.82rem] text-muted">
+                      Lets this server use your local agent's keys (e.g. git pull from it). Only enable on servers you trust: their
+                      administrators can use your keys while you are connected. Never forwarded to the bastion.
+                    </span>
+                  </span>
+                </label>
               </Section>
             )}
 

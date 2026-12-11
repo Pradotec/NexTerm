@@ -5,6 +5,7 @@ import { windowControls } from "@/lib/window";
 import { useUi } from "@/stores/ui";
 import { Kbd, Tooltip } from "@/components/ui/misc";
 import { cn, isMac, shortcutLabel } from "@/lib/utils";
+import { keysFor } from "@/lib/shortcuts";
 
 /** Custom title bar: drag region, global search entry and native window controls. */
 export function TitleBar() {
@@ -29,7 +30,7 @@ export function TitleBar() {
       <span data-tauri-drag-region className="mr-2 ml-1 text-[0.92rem] font-semibold tracking-tight text-fg">
         NexTerm
       </span>
-      <Tooltip content={sidebarCollapsed ? "Show sidebar" : "Hide sidebar"} shortcut="Ctrl+B">
+      <Tooltip content={sidebarCollapsed ? "Show sidebar" : "Hide sidebar"} shortcut={keysFor("toggleSidebar")}>
         <button
           onClick={toggleSidebar}
           aria-label="Toggle sidebar"
@@ -50,7 +51,7 @@ export function TitleBar() {
         </button>
       </div>
 
-      <Tooltip content={rightPanelOpen ? "Hide details panel" : "Show details panel"} shortcut="Ctrl+Alt+B">
+      <Tooltip content={rightPanelOpen ? "Hide details panel" : "Show details panel"} shortcut={keysFor("toggleRightPanel")}>
         <button
           onClick={toggleRightPanel}
           aria-label="Toggle details panel"

@@ -49,6 +49,7 @@ import type {
   HistoryQuery,
   HostKeyPrompt,
   ImportReport,
+  SshConfigPreview,
   KnownHost,
   Session,
   SessionInput,
@@ -86,6 +87,10 @@ export const api = {
   listTags: () => call<string[]>("list_tags"),
   exportSessions: (path: string, ids?: string[]) => call<number>("export_sessions", { path, ids: ids ?? null }),
   importSessions: (path: string) => call<ImportReport>("import_sessions", { path }),
+  sshConfigPreview: (path: string | null) => call<SshConfigPreview>("ssh_config_preview", { path }),
+  sshConfigImport: (path: string | null, aliases: string[], folderId: string | null) =>
+    call<ImportReport>("ssh_config_import", { path, aliases, folderId }),
+  sshConfigExport: (path: string, ids?: string[]) => call<number>("ssh_config_export", { path, ids: ids ?? null }),
 
   // Folders
   listFolders: () => call<Folder[]>("list_folders"),

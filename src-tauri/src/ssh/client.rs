@@ -42,6 +42,9 @@ pub struct SshTarget {
     pub auth: SshAuth,
     pub connect_timeout: Duration,
     pub keepalive: Option<Duration>,
+    /// Lets the server reach the local SSH agent (ForwardAgent). Only the
+    /// final target ever gets it, never a bastion.
+    pub agent_forwarding: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -51,6 +54,8 @@ pub struct ShellOptions {
     pub rows: u16,
     pub env: Vec<(String, String)>,
     pub startup_command: Option<String>,
+    /// Ask the server to forward agent requests on this shell.
+    pub agent_forwarding: bool,
 }
 
 #[derive(Default)]
@@ -67,6 +72,8 @@ pub struct ClientHandler {
     port: u16,
     check: Arc<Mutex<KeyCheck>>,
     forwards: ForwardMap,
+    /// Agent channels are refused unless agent forwarding was enabled.
+    allow_agent: bool,
 }
 
 pub fn describe_key(host: &str, port: u16, key: &PublicKey) -> HostKeyPrompt {
@@ -135,6 +142,54 @@ impl client::Handler for ClientHandler {
         });
         Ok(())
     }
+
+    /// The server relays an agent request (from `ssh`/`git` run remotely):
+    /// pipe it to the local agent, only if forwarding was enabled for this
+    /// session. Signing happens in the local agent; keys never leave it.
+    async fn server_channel_open_agent_forward(
+        &mut self,
+        channel: russh::Channel<client::Msg>,
+        reply: client::ChannelOpenHandle,
+        _session: &mut client::Session,
+    ) -> Result<(), Self::Error> {
+        if !self.allow_agent {
+            drop(reply);
+            return Ok(());
+        }
+        match local_agent_stream().await {
+            Ok(mut agent) => {
+                reply.accept().await;
+                tokio::spawn(async move {
+                    let mut remote = channel.into_stream();
+                    let _ = tokio::io::copy_bidirectional(&mut agent, &mut remote).await;
+                });
+            }
+            Err(e) => {
+                tracing::warn!("agent forwarding requested but no local agent is reachable: {e}");
+                drop(reply);
+            }
+        }
+        Ok(())
+    }
+}
+
+trait AgentStream: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send {}
+impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send> AgentStream for T {}
+
+/// Connects to the local SSH agent: `SSH_AUTH_SOCK` on Unix, the Windows
+/// OpenSSH agent pipe on Windows (Pageant cannot be forwarded).
+async fn local_agent_stream() -> std::io::Result<Box<dyn AgentStream>> {
+    #[cfg(unix)]
+    {
+        let path = std::env::var_os("SSH_AUTH_SOCK")
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "SSH_AUTH_SOCK is not set"))?;
+        Ok(Box::new(tokio::net::UnixStream::connect(path).await?))
+    }
+    #[cfg(windows)]
+    {
+        let pipe = tokio::net::windows::named_pipe::ClientOptions::new().open(r"\\.\pipe\openssh-ssh-agent")?;
+        Ok(Box::new(pipe))
+    }
 }
 
 pub type SshHandle = client::Handle<ClientHandler>;
@@ -178,12 +233,12 @@ pub async fn connect_with_forwards(
 ) -> AppResult<(SshHandle, Option<SshHandle>)> {
     match jump {
         None => {
-            let h = connect_direct(db, &target, forwards).await?;
+            let h = connect_direct(db, &target, forwards, target.agent_forwarding).await?;
             let h = authenticate(h, &target).await?;
             Ok((h, None))
         }
         Some(j) => {
-            let jh = connect_direct(db, &j, ForwardMap::default()).await?;
+            let jh = connect_direct(db, &j, ForwardMap::default(), false).await?;
             let jh = authenticate(jh, &j).await?;
             let channel =
                 jh.channel_open_direct_tcpip(target.host.clone(), target.port as u32, "127.0.0.1", 0).await.map_err(
@@ -197,6 +252,7 @@ pub async fn connect_with_forwards(
                 port: target.port,
                 check: check.clone(),
                 forwards,
+                allow_agent: target.agent_forwarding,
             };
             let fut = client::connect_stream(config(&target), stream, handler);
             let h = tokio::time::timeout(target.connect_timeout, fut)
@@ -209,10 +265,16 @@ pub async fn connect_with_forwards(
     }
 }
 
-async fn connect_direct(db: &Db, target: &SshTarget, forwards: ForwardMap) -> AppResult<SshHandle> {
+async fn connect_direct(db: &Db, target: &SshTarget, forwards: ForwardMap, allow_agent: bool) -> AppResult<SshHandle> {
     let check = Arc::new(Mutex::new(KeyCheck::default()));
-    let handler =
-        ClientHandler { db: db.clone(), host: target.host.clone(), port: target.port, check: check.clone(), forwards };
+    let handler = ClientHandler {
+        db: db.clone(),
+        host: target.host.clone(),
+        port: target.port,
+        check: check.clone(),
+        forwards,
+        allow_agent,
+    };
     let host = target.host.trim_start_matches('[').trim_end_matches(']').to_string();
     let fut = client::connect(config(target), (host, target.port), handler);
     tokio::time::timeout(target.connect_timeout, fut)
@@ -378,6 +440,10 @@ pub async fn start_shell(
     for (k, v) in &opts.env {
         // Servers commonly restrict accepted variables (AcceptEnv); ignore refusals.
         let _ = channel.set_env(false, k.as_str(), v.as_str()).await;
+    }
+    if opts.agent_forwarding {
+        // Best effort: servers may refuse (AllowAgentForwarding no).
+        let _ = channel.agent_forward(false).await;
     }
     channel.request_pty(false, &opts.term, opts.cols as u32, opts.rows as u32, 0, 0, &[]).await.map_err(ssh)?;
     channel.request_shell(true).await.map_err(ssh)?;

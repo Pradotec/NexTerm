@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  FileCode2,
   Rows3,
   ArrowDownAZ,
   Clock,
@@ -31,10 +32,12 @@ import { cn } from "@/lib/utils";
 import { Tooltip } from "@/components/ui/misc";
 import { DropdownMenu } from "@/components/ui/menu";
 import { SessionTree } from "@/features/sessions/SessionTree";
+import { SshConfigImportDialog } from "@/features/sessions/SshConfigImport";
 import { openLocalShell } from "@/features/sessions/connect";
 import { pickOpenJson, pickSaveJson } from "@/lib/dialogs";
 import { errorMessage } from "@/lib/errors";
 import type { SortKey } from "@/lib/sessions";
+import { keysFor } from "@/lib/shortcuts";
 
 const NAV: { kind: SingletonKind; label: string; icon: React.ReactNode }[] = [
   { kind: "dashboard", label: "Dashboard", icon: <LayoutDashboard /> },
@@ -116,6 +119,18 @@ export function Sidebar() {
       toast.error(errorMessage(e));
     }
   };
+  const [sshImportOpen, setSshImportOpen] = useState(false);
+  const exportSshConfig = async () => {
+    const { pickSavePath } = await import("@/lib/dialogs");
+    const path = await pickSavePath("config", "Export SSH sessions as an OpenSSH config");
+    if (!path) return;
+    try {
+      const n = await api.sshConfigExport(path);
+      toast.success(`Exported ${n} SSH session(s)`, { description: "Passwords and passphrases are never exported." });
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
   const importFile = async () => {
     const path = await pickOpenJson();
     if (!path) return;
@@ -134,7 +149,7 @@ export function Sidebar() {
     return (
       <nav aria-label="Sidebar" className="flex w-12 shrink-0 flex-col items-center gap-1 border-r border-border bg-sidebar py-2">
         <RailButton label="Sessions" icon={<Server />} onClick={() => ui.setSidebarCollapsed(false)} />
-        <RailButton label="New terminal" icon={<SquareTerminal />} shortcut="Ctrl+T" onClick={() => openLocalShell()} />
+        <RailButton label="New terminal" icon={<SquareTerminal />} shortcut={keysFor("newTerminal")} onClick={() => openLocalShell()} />
         <div className="my-1 h-px w-6 bg-border" />
         {NAV.map((n) => (
           <RailButton key={n.kind} label={n.label} icon={n.icon} active={activeKind === n.kind} onClick={() => openView(n.kind)} />
@@ -186,7 +201,7 @@ export function Sidebar() {
             </button>
           )}
         </div>
-        <Tooltip content="New session" shortcut="Ctrl+Shift+N">
+        <Tooltip content="New session" shortcut={keysFor("newSsh")}>
           <button
             aria-label="New session"
             onClick={() => ui.openEditor({ mode: "new" })}
@@ -231,6 +246,9 @@ export function Sidebar() {
             { separator: true },
             { label: "Import sessions…", icon: <Download />, onSelect: importFile },
             { label: "Export sessions…", icon: <Upload />, onSelect: exportAll },
+            { separator: true },
+            { label: "Import from ~/.ssh/config…", icon: <FileCode2 />, onSelect: () => setSshImportOpen(true) },
+            { label: "Export as SSH config…", icon: <FileCode2 />, onSelect: exportSshConfig },
           ]}
         >
           <button aria-label="Sort and import/export" className="rounded p-1 text-fg-2 hover:bg-hover hover:text-fg">
@@ -280,6 +298,7 @@ export function Sidebar() {
         onPointerUp={() => (resizing.current = false)}
         className="absolute top-0 -right-[3px] z-10 h-full w-[6px] cursor-col-resize hover:bg-accent/40"
       />
+      <SshConfigImportDialog open={sshImportOpen} onOpenChange={setSshImportOpen} />
     </nav>
   );
 }

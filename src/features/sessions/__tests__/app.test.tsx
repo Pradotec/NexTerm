@@ -136,3 +136,76 @@ describe("validateSessionInput", () => {
     expect(validateSessionInput(emptySessionInput({ name: "x", host: "a;b" })).host).toBeDefined();
   });
 });
+
+describe("OpenSSH config import", () => {
+  it("previews the hosts, skips existing ones and imports the selection", async () => {
+    const user = userEvent.setup();
+    renderApp();
+    await createSession(user, "bastion", "bastion.example.com");
+    await user.click(within(sidebar()).getByRole("button", { name: "Sort and import/export" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Import from ~/.ssh/config…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Import from OpenSSH config" });
+    expect(await within(dialog).findByText("app-01")).toBeInTheDocument();
+    // Already present: disabled and unchecked.
+    expect(within(dialog).getByRole("checkbox", { name: "Import bastion" })).toBeDisabled();
+    expect(within(dialog).getByText("Already in NexTerm")).toBeInTheDocument();
+    // Unsupported settings are reported, not silently dropped.
+    expect(within(dialog).getByText(/Not imported: ProxyCommand, LocalForward/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("checkbox", { name: "Import legacy-nas" }));
+    await user.click(within(dialog).getByRole("button", { name: "Import 2 hosts" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    const names = mockState.sessions.map((s) => s.name);
+    expect(names).toEqual(expect.arrayContaining(["bastion", "app-01", "app-02"]));
+    expect(names).not.toContain("legacy-nas");
+    expect(mockState.sessions.find((s) => s.name === "app-01")?.tags).toEqual(["ssh-config"]);
+  });
+});
+
+describe("Bulk editing", () => {
+  it("changes environment and tags of the selected sessions only", async () => {
+    const user = userEvent.setup();
+    renderApp();
+    await createSession(user, "web-a", "10.0.0.1");
+    await createSession(user, "web-b", "10.0.0.2");
+    await createSession(user, "db-c", "10.0.0.3");
+    const tree = within(sidebar()).getByRole("tree", { name: "Sessions" });
+    await user.click(within(tree).getByText("web-a"));
+    await user.keyboard("{Control>}");
+    await user.click(within(tree).getByText("web-b"));
+    await user.keyboard("{/Control}");
+    await user.pointer({ keys: "[MouseRight]", target: within(tree).getByText("web-b") });
+    await user.click(await screen.findByRole("menuitem", { name: "Edit 2 sessions…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Edit 2 sessions" });
+    expect(within(dialog).getByRole("button", { name: "Apply to 2 sessions" })).toBeDisabled();
+    await user.selectOptions(within(dialog).getByLabelText("Environment"), "staging");
+    await user.type(within(dialog).getByLabelText("Add tags"), "web, eu-west");
+    await user.click(within(dialog).getByRole("button", { name: "Apply to 2 sessions" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    const byName = (n: string) => mockState.sessions.find((s) => s.name === n)!;
+    expect(byName("web-a").environment).toBe("staging");
+    expect(byName("web-b").tags).toEqual(["eu-west", "web"]);
+    expect(byName("db-c").environment).toBe("other");
+    expect(byName("db-c").tags).toEqual([]);
+  });
+});
+
+describe("Custom keyboard shortcuts", () => {
+  it("records, rejects conflicts, persists and resets a binding", async () => {
+    const user = userEvent.setup();
+    renderApp();
+    await user.click(within(sidebar()).getByRole("button", { name: "Settings" }));
+    await user.click(await screen.findByRole("button", { name: "Keyboard shortcuts" }));
+
+    await user.click(screen.getByRole("button", { name: "Change shortcut for New terminal" }));
+    expect(screen.getByText("Press keys…")).toBeInTheDocument();
+    await user.keyboard("{Control>}k{/Control}");
+    expect(await screen.findByRole("alert")).toHaveTextContent("already used by “Global search”");
+
+    await user.keyboard("{Control>}{Alt>}j{/Alt}{/Control}");
+    await waitFor(() => expect(useSettings.getState().values["keyboard.shortcuts"]).toEqual({ newTerminal: "Ctrl+Alt+J" }));
+    expect(mockState.settings["keyboard.shortcuts"]).toEqual({ newTerminal: "Ctrl+Alt+J" });
+
+    await user.click(screen.getByRole("button", { name: "Reset New terminal" }));
+    await waitFor(() => expect(useSettings.getState().values["keyboard.shortcuts"]).toEqual({}));
+  });
+});

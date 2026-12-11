@@ -31,6 +31,8 @@ export interface Settings {
   "advanced.debugLogs": boolean;
   "workspace.restoreTabs": boolean;
   "dashboard.hiddenWidgets": string[];
+  /** User remaps: shortcut id -> combo such as `Ctrl+Alt+T`. Missing ids use the default. */
+  "keyboard.shortcuts": Record<string, string>;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -60,6 +62,7 @@ export const DEFAULT_SETTINGS: Settings = {
   "advanced.debugLogs": false,
   "workspace.restoreTabs": true,
   "dashboard.hiddenWidgets": [],
+  "keyboard.shortcuts": {},
 };
 
 interface SettingsStore {
@@ -77,7 +80,7 @@ export const useSettings = create<SettingsStore>((set, get) => ({
     const stored = await api.getSettings();
     const merged = { ...DEFAULT_SETTINGS } as Record<string, unknown>;
     for (const [k, v] of Object.entries(stored)) {
-      if (k in DEFAULT_SETTINGS && typeof v === typeof (DEFAULT_SETTINGS as unknown as Record<string, unknown>)[k]) {
+      if (k in DEFAULT_SETTINGS && v !== null && typeof v === typeof (DEFAULT_SETTINGS as unknown as Record<string, unknown>)[k]) {
         merged[k] = v;
       }
     }

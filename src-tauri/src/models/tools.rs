@@ -118,12 +118,51 @@ pub enum MacroStepKind {
     Delay,
 }
 
+/// When a command step runs, judged on the exit status of the previous command
+/// step that actually ran. Only background (server) runs know exit codes.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum StepCondition {
+    #[default]
+    Always,
+    IfSucceeded,
+    IfFailed,
+}
+
+impl StepCondition {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            StepCondition::Always => "always",
+            StepCondition::IfSucceeded => "if_succeeded",
+            StepCondition::IfFailed => "if_failed",
+        }
+    }
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "if_succeeded" => StepCondition::IfSucceeded,
+            "if_failed" => StepCondition::IfFailed,
+            _ => StepCondition::Always,
+        }
+    }
+    /// Whether a step with this condition runs, given the previous command's
+    /// result (`None` = no command ran yet).
+    pub fn allows(self, previous_ok: Option<bool>) -> bool {
+        match self {
+            StepCondition::Always => true,
+            StepCondition::IfSucceeded => previous_ok != Some(false),
+            StepCondition::IfFailed => previous_ok == Some(false),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MacroStep {
     pub kind: MacroStepKind,
     /// Command text, or delay in milliseconds.
     pub value: String,
+    #[serde(default)]
+    pub condition: StepCondition,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -169,6 +208,7 @@ impl MacroInput {
         for s in &mut self.steps {
             match s.kind {
                 MacroStepKind::Delay => {
+                    s.condition = StepCondition::Always;
                     let ms: u64 = s
                         .value
                         .trim()
@@ -235,16 +275,30 @@ mod tests {
             shortcut: None,
             protocols: vec!["ssh".into()],
             steps: vec![
-                MacroStep { kind: MacroStepKind::Command, value: "uptime".into() },
-                MacroStep { kind: MacroStepKind::Delay, value: " 500 ".into() },
+                MacroStep { kind: MacroStepKind::Command, value: "uptime".into(), condition: StepCondition::Always },
+                MacroStep { kind: MacroStepKind::Delay, value: " 500 ".into(), condition: StepCondition::IfFailed },
             ],
         };
         m.validate().unwrap();
         assert_eq!(m.steps[1].value, "500");
+        assert_eq!(m.steps[1].condition, StepCondition::Always, "delays are never conditional");
         m.steps[1].value = "abc".into();
         assert!(m.validate().is_err());
         m.steps[1].value = "100".into();
         m.protocols = vec!["rdp".into()];
         assert!(m.validate().is_err());
+    }
+
+    #[test]
+    fn step_conditions() {
+        use StepCondition::*;
+        assert!(Always.allows(Some(false)));
+        assert!(IfSucceeded.allows(None) && IfSucceeded.allows(Some(true)) && !IfSucceeded.allows(Some(false)));
+        assert!(!IfFailed.allows(None) && !IfFailed.allows(Some(true)) && IfFailed.allows(Some(false)));
+        let step: MacroStep = serde_json::from_str(r#"{"kind":"command","value":"x"}"#).unwrap();
+        assert_eq!(step.condition, Always);
+        let step: MacroStep =
+            serde_json::from_str(r#"{"kind":"command","value":"x","condition":"if_failed"}"#).unwrap();
+        assert_eq!(step.condition, IfFailed);
     }
 }

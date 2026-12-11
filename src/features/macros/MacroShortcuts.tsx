@@ -9,7 +9,7 @@ import { leaves, useWorkspace } from "@/stores/workspace";
 import { useTerminals } from "@/stores/terminals";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogFooter } from "@/components/ui/dialog";
-import { previewLines } from "@/features/multi-exec/targets";
+import { CONDITIONAL_TERMINAL_MESSAGE, hasConditions, previewLines } from "@/features/multi-exec/targets";
 import type { Macro } from "@/types";
 
 interface Pending {
@@ -47,6 +47,10 @@ export function MacroShortcutHost() {
       if (!m) return;
       e.preventDefault();
       e.stopPropagation();
+      if (hasConditions(m.steps)) {
+        toast.warning(`Macro "${m.name}" not run`, { description: CONDITIONAL_TERMINAL_MESSAGE });
+        return;
+      }
       const { ids, label } = activeTargets();
       if (!ids.length) {
         toast.warning(`Macro "${m.name}" not run`, { description: "Focus a connected terminal first." });

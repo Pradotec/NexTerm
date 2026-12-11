@@ -11,7 +11,7 @@ use crate::database::tools::NewKey;
 use crate::error::{AppError, AppResult};
 use crate::models::{
     ActivityEntry, ActivityQuery, CommandRecord, CredentialInput, CredentialKind, Macro, MacroInput, MacroStep,
-    MacroStepKind, Protocol, SshKey, Tunnel, TunnelInput, TunnelKind,
+    MacroStepKind, Protocol, SshKey, StepCondition, Tunnel, TunnelInput, TunnelKind,
 };
 use crate::security::dangerous::dangerous_reason;
 use crate::ssh::{self, ForwardMap};
@@ -489,38 +489,38 @@ pub async fn multi_exec_run(
                     return;
                 }
             };
-            let mut failed = false;
-            let mut last_code = None;
-            for (i, step) in steps.iter().enumerate() {
-                match step.kind {
-                    MacroStepKind::Delay => {
-                        tokio::time::sleep(Duration::from_millis(step.value.parse().unwrap_or(0))).await;
-                    }
-                    MacroStepKind::Command => {
+            let outcome = run_steps(
+                &steps,
+                |i, step| {
+                    let (handle, db, session, source, ev) = (&handle, &db, &session, &source, &ev);
+                    async move {
                         ev(ExecStatus::Running, i, None, None, Some(step.value.clone()), started);
-                        let r = tokio::time::timeout(timeout, ssh::exec(&handle, &step.value, MAX_OUTPUT)).await;
+                        let r = tokio::time::timeout(timeout, ssh::exec(handle, &step.value, MAX_OUTPUT)).await;
                         let (code, out, msg) = match r {
                             Ok(Ok((code, out))) => (code, Some(out), None),
                             Ok(Err(e)) => (None, None, Some(e.to_string())),
                             Err(_) => (None, None, Some(format!("timed out after {} s", timeout.as_secs()))),
                         };
-                        last_code = code;
                         if record {
-                            let _ = db
-                                .record_command(Some(&session.id), &step.value, &source, code.map(|c| c as i64))
-                                .await;
+                            let _ =
+                                db.record_command(Some(&session.id), &step.value, source, code.map(|c| c as i64)).await;
                         }
                         let ok = code == Some(0);
                         ev(if ok { ExecStatus::Running } else { ExecStatus::Failed }, i, code, out, msg, started);
-                        if !ok {
-                            failed = true;
-                            if stop_on_error {
-                                break;
-                            }
-                        }
+                        (ok, code)
                     }
-                }
-            }
+                },
+                |i, step| {
+                    let why = match step.condition {
+                        StepCondition::IfSucceeded => "skipped: the previous command failed",
+                        _ => "skipped: the previous command succeeded",
+                    };
+                    ev(ExecStatus::Running, i, None, None, Some(why.into()), started);
+                },
+                stop_on_error,
+            )
+            .await;
+            let (failed, last_code) = (outcome.failed, outcome.last_code);
             ev(if failed { ExecStatus::Failed } else { ExecStatus::Ok }, steps.len(), last_code, None, None, started);
             let _ = handle.disconnect(russh::Disconnect::ByApplication, "", "en").await;
             if let Some(j) = jump {
@@ -535,6 +535,66 @@ pub async fn multi_exec_run(
     // Run all servers concurrently; the command returns once everything finished.
     futures_join_all(tasks).await;
     Ok(run_id)
+}
+
+pub struct StepsOutcome {
+    pub failed: bool,
+    pub last_code: Option<u32>,
+}
+
+/// Runs macro steps in order, honouring delays and step conditions.
+///
+/// A failed command counts as *handled* when an "if previous failed" step
+/// follows it before the next unconditional command: the run then goes on (even with stop-on-error)
+/// and the handler's own result decides. Otherwise the failure marks the run
+/// failed and, with `stop_on_error`, stops it. Steps whose condition is not met
+/// are reported through `on_skip` and never executed.
+pub async fn run_steps<'a, F, Fut>(
+    steps: &'a [MacroStep],
+    mut exec: F,
+    mut on_skip: impl FnMut(usize, &'a MacroStep),
+    stop_on_error: bool,
+) -> StepsOutcome
+where
+    F: FnMut(usize, &'a MacroStep) -> Fut,
+    Fut: std::future::Future<Output = (bool, Option<u32>)>,
+{
+    let mut failed = false;
+    let mut last_code = None;
+    let mut previous_ok: Option<bool> = None;
+    for (i, step) in steps.iter().enumerate() {
+        match step.kind {
+            MacroStepKind::Delay => {
+                tokio::time::sleep(Duration::from_millis(step.value.parse().unwrap_or(0))).await;
+            }
+            MacroStepKind::Command => {
+                if !step.condition.allows(previous_ok) {
+                    on_skip(i, step);
+                    continue;
+                }
+                let (ok, code) = exec(i, step).await;
+                last_code = code;
+                previous_ok = Some(ok);
+                if ok {
+                    continue;
+                }
+                // Handled when an "if failed" step follows before the next
+                // unconditional command (e.g. test → if ok: deploy → if failed: rollback).
+                let handled = steps[i + 1..]
+                    .iter()
+                    .filter(|s| s.kind == MacroStepKind::Command)
+                    .take_while(|s| s.condition != StepCondition::Always)
+                    .any(|s| s.condition == StepCondition::IfFailed);
+                if !handled {
+                    failed = true;
+                    if stop_on_error {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    StepsOutcome { failed, last_code }
 }
 
 async fn futures_join_all<F: std::future::Future<Output = ()>>(tasks: Vec<F>) {
@@ -648,4 +708,60 @@ pub async fn list_activity(state: State<'_, AppState>, query: ActivityQuery) -> 
 #[tauri::command]
 pub async fn clear_activity(state: State<'_, AppState>) -> AppResult<u64> {
     state.db.clear_activity().await
+}
+
+#[cfg(test)]
+mod step_tests {
+    use super::*;
+
+    fn cmd(v: &str, condition: StepCondition) -> MacroStep {
+        MacroStep { kind: MacroStepKind::Command, value: v.into(), condition }
+    }
+
+    /// Runs `steps` where a command "succeeds" unless its text starts with "fail";
+    /// returns (executed, skipped, outcome).
+    async fn simulate(steps: &[MacroStep], stop: bool) -> (Vec<String>, Vec<String>, bool) {
+        let ran = std::cell::RefCell::new(Vec::new());
+        let mut skipped = Vec::new();
+        let out = run_steps(
+            steps,
+            |_, s| {
+                ran.borrow_mut().push(s.value.clone());
+                let ok = !s.value.starts_with("fail");
+                async move { (ok, Some(if ok { 0 } else { 1 })) }
+            },
+            |_, s| skipped.push(s.value.clone()),
+            stop,
+        )
+        .await;
+        (ran.into_inner(), skipped, out.failed)
+    }
+
+    #[tokio::test]
+    async fn conditions_choose_the_branch() {
+        use StepCondition::*;
+        let plan = |first: &str| [cmd(first, Always), cmd("deploy", IfSucceeded), cmd("rollback", IfFailed)];
+
+        let (ran, skipped, failed) = simulate(&plan("test"), true).await;
+        assert_eq!((ran, skipped, failed), (vec!["test".into(), "deploy".into()], vec!["rollback".into()], false));
+
+        // The failure is handled by the rollback branch, even with stop-on-error.
+        let (ran, skipped, failed) = simulate(&plan("fail-test"), true).await;
+        assert_eq!((ran, skipped, failed), (vec!["fail-test".into(), "rollback".into()], vec!["deploy".into()], false));
+    }
+
+    #[tokio::test]
+    async fn unhandled_failures_stop_or_continue() {
+        use StepCondition::*;
+        let steps = [cmd("fail-a", Always), cmd("b", Always), cmd("c", IfSucceeded)];
+        let (ran, _, failed) = simulate(&steps, true).await;
+        assert_eq!((ran, failed), (vec!["fail-a".to_string()], true));
+        let (ran, skipped, failed) = simulate(&steps, false).await;
+        assert_eq!((ran, skipped, failed), (vec!["fail-a".into(), "b".into(), "c".into()], vec![], true));
+
+        // A failing handler is itself a failure.
+        let steps = [cmd("fail-a", Always), cmd("fail-fix", IfFailed), cmd("next", Always)];
+        let (ran, _, failed) = simulate(&steps, true).await;
+        assert_eq!((ran, failed), (vec!["fail-a".to_string(), "fail-fix".into()], true));
+    }
 }

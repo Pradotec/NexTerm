@@ -196,6 +196,7 @@ pub(crate) async fn resolve_target(
             0 => None,
             k => Some(Duration::from_secs(k as u64)),
         },
+        agent_forwarding: s.options.agent_forwarding,
     })
 }
 
@@ -299,6 +300,7 @@ pub async fn connect_ssh(
         rows,
         env: session.options.env.iter().map(|e| (e.name.clone(), e.value.clone())).collect(),
         startup_command: session.options.startup_command.clone(),
+        agent_forwarding: session.options.agent_forwarding,
     };
     let handle = Arc::new(handle);
     let tx = match ssh::start_shell(handle.clone(), jump, opts, sink).await {

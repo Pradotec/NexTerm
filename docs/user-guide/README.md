@@ -8,6 +8,13 @@
   folders. `Ctrl`/`Shift`-click selects several sessions for bulk actions.
 * **Search**: free text, or qualifiers `tag:web`, `env:prod`, `proto:ssh`, `is:fav`, `host:`, `user:`.
 * **Import / export**: sidebar sort menu → Import/Export. Exports never contain passwords or keys.
+* **OpenSSH config**: sidebar menu → *Import from ~/.ssh/config…* shows every host with what will be
+  imported; hosts already in NexTerm are greyed out, and options NexTerm does not support (ProxyCommand,
+  LocalForward…) are listed. *Export as SSH config…* writes the selected (or all) SSH sessions.
+* **Bulk edit**: select several sessions, right-click → *Edit N sessions…* to change their environment,
+  folder, favorite flag or tags.
+* **Agent forwarding**: in an SSH session's settings, *Forward SSH agent* lets that server use your local
+  agent's keys. Only enable it on servers you trust.
 
 ## Passwords and keys
 * Leave the credential empty to be asked at connect time (the value is used once and not stored).
@@ -48,6 +55,11 @@
 * **Multi-exec**: choose servers (or open terminals), type commands, review the preview, run. Results are
   shown per server; disconnected or failing servers are reported.
 * **Macros**: a list of commands and delays. A macro shortcut always opens a preview before sending.
+  A command step can run *Always*, *If previous OK* or *If previous failed* (e.g. `make test`, then
+  `deploy` if OK, `rollback` if failed). Conditional macros run on servers only, since typing into a
+  terminal gives no exit code.
+* **Keyboard shortcuts**: Settings → Keyboard shortcuts. Click a shortcut and press the new combination
+  (Ctrl, Alt or a function key is required); conflicts are refused; each one can be reset.
 
 ## Remote desktop
 * **VNC** sessions open in a tab. Use the toolbar for scaling, full screen, Ctrl+Alt+Del and clipboard.

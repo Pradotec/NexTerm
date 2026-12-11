@@ -6,9 +6,9 @@ import { useAppInfo, useShells } from "@/hooks/useData";
 import { Input, Select } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { confirmDialog } from "@/components/ui/prompt";
-import { Kbd, Switch } from "@/components/ui/misc";
-import { SHORTCUTS } from "@/lib/shortcuts";
-import { cn, shortcutLabel } from "@/lib/utils";
+import { Switch } from "@/components/ui/misc";
+import { ShortcutEditor } from "./ShortcutEditor";
+import { cn } from "@/lib/utils";
 import { writeClipboard } from "@/lib/clipboard";
 import { BackupSettings, UpdateCheck } from "@/features/maintenance/Maintenance";
 
@@ -242,23 +242,7 @@ export function SettingsView() {
             </>
           )}
 
-          {section === "shortcuts" && (
-            <div className="divide-y divide-border/60">
-              {Object.values(SHORTCUTS).map((s) => (
-                <div key={s.keys} className="flex items-center py-2">
-                  <span className="flex-1 text-fg">{s.label}</span>
-                  {!s.global && <span className="mr-3 text-[0.78rem] text-muted">outside terminals</span>}
-                  <Kbd>{shortcutLabel(s.keys)}</Kbd>
-                </div>
-              ))}
-              <div className="flex items-center py-2">
-                <span className="flex-1 text-fg">Copy / paste in terminal</span>
-                <Kbd>{shortcutLabel("Ctrl+Shift+C")}</Kbd>
-                <span className="mx-1 text-muted">/</span>
-                <Kbd>{shortcutLabel("Ctrl+Shift+V")}</Kbd>
-              </div>
-            </div>
-          )}
+          {section === "shortcuts" && <ShortcutEditor />}
 
           {section === "advanced" && (
             <>

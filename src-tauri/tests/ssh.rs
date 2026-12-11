@@ -67,7 +67,7 @@ fn start_sshd() -> Option<Sshd> {
         "Port {port}\nListenAddress 127.0.0.1\nHostKey {d}/host_ed25519\nPidFile {d}/sshd.pid\n\
          AuthorizedKeysFile {d}/authorized_keys\nStrictModes no\nUsePAM no\nPasswordAuthentication no\n\
          KbdInteractiveAuthentication no\nPubkeyAuthentication yes\nPermitRootLogin prohibit-password\n\
-         AllowTcpForwarding yes\nAcceptEnv NEXTERM_*\nSubsystem sftp internal-sftp\nLogLevel ERROR\n",
+         AllowTcpForwarding yes\nMaxStartups 100\nAcceptEnv NEXTERM_*\nSubsystem sftp internal-sftp\nLogLevel ERROR\n",
         d = d.display()
     );
     std::fs::write(d.join("sshd_config"), config).unwrap();
@@ -99,6 +99,7 @@ fn target(s: &Sshd, key: &str, passphrase: Option<&str>) -> SshTarget {
         },
         connect_timeout: Duration::from_secs(10),
         keepalive: Some(Duration::from_secs(30)),
+        agent_forwarding: false,
     }
 }
 
@@ -157,6 +158,7 @@ async fn ssh_end_to_end() {
             rows: 24,
             env: vec![("NEXTERM_TEST".into(), "env-ok".into())],
             startup_command: Some("echo startup-ok".into()),
+            agent_forwarding: false,
         },
         sink,
     )
@@ -577,4 +579,168 @@ async fn monitoring_end_to_end() {
     }
     assert!(events.lock().unwrap().iter().any(|e| matches!(e, MonitorEvent::Stopped)));
     assert!(mgr.summaries().is_empty());
+}
+
+/// Runs a shell command in a fresh PTY shell and returns its output.
+async fn shell_output(handle: ssh::SshHandle, agent: bool, command: &str) -> String {
+    let events = Arc::new(Mutex::new(Vec::<TerminalEvent>::new()));
+    let ev = events.clone();
+    let sink: OutputSink = Arc::new(move |e| ev.lock().unwrap().push(e));
+    let opts = ShellOptions {
+        term: "dumb".into(),
+        cols: 200,
+        rows: 24,
+        env: vec![],
+        startup_command: None,
+        agent_forwarding: agent,
+    };
+    let tx = ssh::start_shell(Arc::new(handle), None, opts, sink).await.unwrap();
+    tx.send(TermInput::Data(format!("{command}; exit\n").into_bytes())).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while !events.lock().unwrap().iter().any(|e| matches!(e, TerminalEvent::Exit { .. })) && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let evs = events.lock().unwrap();
+    evs.iter().filter_map(|e| if let TerminalEvent::Data { data } = e { Some(data.clone()) } else { None }).collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn agent_forwarding_end_to_end() {
+    let (Some(server), Some(agent_bin), Some(add)) = (start_sshd(), find("ssh-agent", &[]), find("ssh-add", &[]))
+    else {
+        eprintln!("sshd/ssh-agent not available — skipping agent forwarding test");
+        return;
+    };
+    let sock = server.dir.path().join("agent.sock");
+    struct KillOnDrop(std::process::Child);
+    impl Drop for KillOnDrop {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let _agent = KillOnDrop(
+        Command::new(agent_bin)
+            .arg("-D")
+            .arg("-a")
+            .arg(&sock)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !sock.exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let added = Command::new(add)
+        .arg(server.dir.path().join("id_plain"))
+        .env("SSH_AUTH_SOCK", &sock)
+        .stderr(Stdio::null())
+        .status()
+        .unwrap();
+    assert!(added.success());
+    // No other test in this binary reads SSH_AUTH_SOCK.
+    std::env::set_var("SSH_AUTH_SOCK", &sock);
+
+    let db = Db::open_memory().await.unwrap();
+    trust_first(&db, &server).await;
+    // `ssh-add -L` run on the server lists the local agent's keys only when forwarded.
+    // The markers must not appear in the echoed command line itself.
+    let probe = "ssh-add -L >/dev/null 2>&1; echo AGENT-RC=$?";
+
+    let mut t = target(&server, "id_plain", None);
+    t.agent_forwarding = true;
+    let (h, _) = ssh::connect(&db, t, None).await.unwrap();
+    let out = shell_output(h, true, probe).await;
+    assert!(out.contains("AGENT-RC=0"), "agent was not forwarded: {out}");
+
+    // Not enabled for the session: the server never reaches the agent.
+    let (h, _) = ssh::connect(&db, target(&server, "id_plain", None), None).await.unwrap();
+    let out = shell_output(h, true, probe).await;
+    assert!(out.contains("AGENT-RC=") && !out.contains("AGENT-RC=0"), "agent channel must be refused: {out}");
+}
+
+fn rss_kib() -> Option<u64> {
+    let s = std::fs::read_to_string("/proc/self/status").ok()?;
+    s.lines().find(|l| l.starts_with("VmRSS:"))?.split_whitespace().nth(1)?.parse().ok()
+}
+
+/// Performance check for the "20+ simultaneous SSH connections" design target.
+/// Not part of the normal suite: run with
+/// `cargo test --release --test ssh perf_concurrent_shells -- --ignored --nocapture`.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn perf_concurrent_shells() {
+    let Some(server) = start_sshd() else {
+        eprintln!("sshd not available — skipping");
+        return;
+    };
+    let db = Db::open_memory().await.unwrap();
+    trust_first(&db, &server).await;
+    let n: usize = std::env::var("NEXTERM_PERF_CONNECTIONS").ok().and_then(|v| v.parse().ok()).unwrap_or(25);
+    let rss_before = rss_kib();
+    let started = Instant::now();
+    let mut tasks = Vec::new();
+    for i in 0..n {
+        let db = db.clone();
+        let t = target(&server, "id_plain", None);
+        tasks.push(tokio::spawn(async move {
+            let t0 = Instant::now();
+            let (h, _) = ssh::connect(&db, t, None).await.unwrap();
+            let connected = t0.elapsed();
+            let events = Arc::new(Mutex::new(Vec::<TerminalEvent>::new()));
+            let ev = events.clone();
+            let sink: OutputSink = Arc::new(move |e| ev.lock().unwrap().push(e));
+            let opts = ShellOptions {
+                term: "dumb".into(),
+                cols: 120,
+                rows: 30,
+                env: vec![],
+                startup_command: None,
+                agent_forwarding: false,
+            };
+            let tx = ssh::start_shell(Arc::new(h), None, opts, sink).await.unwrap();
+            tx.send(TermInput::Data(format!("echo PERF-$(( {i} + 1000 ))\n").into_bytes())).unwrap();
+            let marker = format!("PERF-{}", i + 1000);
+            let deadline = Instant::now() + Duration::from_secs(30);
+            loop {
+                let got = events.lock().unwrap().iter().any(|e| match e {
+                    TerminalEvent::Data { data } => data.contains(&marker),
+                    _ => false,
+                });
+                if got || Instant::now() > deadline {
+                    assert!(got, "shell {i} never answered");
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            (connected, t0.elapsed(), tx)
+        }));
+    }
+    let mut results = Vec::new();
+    for t in tasks {
+        results.push(t.await.unwrap());
+    }
+    let total = started.elapsed();
+    let rss_open = rss_kib();
+    let mut connect: Vec<_> = results.iter().map(|r| r.0.as_millis()).collect();
+    let mut ready: Vec<_> = results.iter().map(|r| r.1.as_millis()).collect();
+    connect.sort();
+    ready.sort();
+    eprintln!(
+        "PERF {n} concurrent SSH shells: all ready in {} ms; connect p50 {} ms / max {} ms; \
+         first output p50 {} ms / max {} ms; RSS {:?} KiB -> {:?} KiB",
+        total.as_millis(),
+        connect[n / 2],
+        connect[n - 1],
+        ready[n / 2],
+        ready[n - 1],
+        rss_before,
+        rss_open
+    );
+    for (_, _, tx) in results {
+        let _ = tx.send(TermInput::Data(b"exit\n".to_vec()));
+    }
 }

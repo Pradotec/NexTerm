@@ -20,3 +20,33 @@ describe("shortcuts", () => {
     expect(findShortcut(ev("Tab", { ctrl: true, shift: true }), true)).toBe("prevTab");
   });
 });
+
+describe("custom shortcuts", () => {
+  it("records combos from key events", async () => {
+    const { comboFromEvent } = await import("@/lib/shortcuts");
+    expect(comboFromEvent(ev("j", { ctrl: true, alt: true }))).toBe("Ctrl+Alt+J");
+    expect(comboFromEvent(ev("Shift", { shift: true }))).toBeNull();
+    expect(comboFromEvent(ev("F5"))).toBe("F5");
+  });
+  it("rejects bindings that would block typing", async () => {
+    const { isValidCombo } = await import("@/lib/shortcuts");
+    expect(isValidCombo("Shift+A")).toBe(false);
+    expect(isValidCombo("A")).toBe(false);
+    expect(isValidCombo("Alt+1")).toBe(true);
+    expect(isValidCombo("F2")).toBe(true);
+  });
+  it("uses overrides when matching and reports conflicts", async () => {
+    const { useSettings } = await import("@/stores/settings");
+    const { conflictsFor } = await import("@/lib/shortcuts");
+    const prev = useSettings.getState().values;
+    useSettings.setState({ values: { ...prev, "keyboard.shortcuts": { newTerminal: "Ctrl+Alt+J" } } });
+    try {
+      expect(findShortcut(ev("t", { ctrl: true }), false)).toBeNull();
+      expect(findShortcut(ev("j", { ctrl: true, alt: true }), false)).toBe("newTerminal");
+      expect(conflictsFor("Ctrl+Alt+J", "palette")).toEqual(["newTerminal"]);
+      expect(conflictsFor("Ctrl+Alt+J", "newTerminal")).toEqual([]);
+    } finally {
+      useSettings.setState({ values: prev });
+    }
+  });
+});

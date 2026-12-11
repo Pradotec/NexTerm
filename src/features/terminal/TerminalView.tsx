@@ -8,6 +8,7 @@ import { ContextMenu } from "@/components/ui/menu";
 import { Button } from "@/components/ui/button";
 import { getPaneSession } from "./session";
 import { HostKeyDialog, SecretPrompt } from "./prompts";
+import { keysFor } from "@/lib/shortcuts";
 
 /**
  * Visual host for a pane session. The xterm instance and its connection live
@@ -99,8 +100,8 @@ export function TerminalView({
         { label: "Find…", icon: <Search />, shortcut: "Ctrl+Shift+F", onSelect: () => setSearchOpen(true) },
         { label: "Clear", icon: <Eraser />, onSelect: () => session.term.clear() },
         { separator: true },
-        { label: "Split right", icon: <Columns2 />, shortcut: "Ctrl+Shift+D", onSelect: () => ws.splitPane(tabId, paneId, "horizontal") },
-        { label: "Split down", icon: <Rows2 />, shortcut: "Ctrl+Shift+E", onSelect: () => ws.splitPane(tabId, paneId, "vertical") },
+        { label: "Split right", icon: <Columns2 />, shortcut: keysFor("splitRight"), onSelect: () => ws.splitPane(tabId, paneId, "horizontal") },
+        { label: "Split down", icon: <Rows2 />, shortcut: keysFor("splitDown"), onSelect: () => ws.splitPane(tabId, paneId, "vertical") },
         { label: "Reconnect", icon: <RotateCw />, disabled: status === "connected" || status === "connecting", onSelect: () => session.connect() },
         { separator: true },
         { label: "Close pane", icon: <X />, danger: true, onSelect: () => ws.closePane(tabId, paneId) },

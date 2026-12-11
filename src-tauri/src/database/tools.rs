@@ -5,7 +5,7 @@ use sqlx::Row;
 use super::Db;
 use crate::error::{AppError, AppResult};
 use crate::models::{
-    new_id, now, Macro, MacroInput, MacroStep, MacroStepKind, SshKey, Tunnel, TunnelInput, TunnelKind,
+    new_id, now, Macro, MacroInput, MacroStep, MacroStepKind, SshKey, StepCondition, Tunnel, TunnelInput, TunnelKind,
 };
 
 fn row_to_key(r: &sqlx::sqlite::SqliteRow) -> SshKey {
@@ -254,6 +254,7 @@ impl Db {
                             MacroStepKind::Command
                         },
                         value: s.get("value"),
+                        condition: StepCondition::parse(&s.get::<String, _>("condition")),
                     })
                     .collect(),
                 id,
@@ -318,14 +319,17 @@ impl Db {
             }
         };
         for (i, s) in input.steps.iter().enumerate() {
-            sqlx::query("INSERT INTO macro_steps (id, macro_id, position, kind, value) VALUES (?, ?, ?, ?, ?)")
-                .bind(new_id())
-                .bind(&id)
-                .bind(i as i64)
-                .bind(if s.kind == MacroStepKind::Delay { "delay" } else { "command" })
-                .bind(&s.value)
-                .execute(&mut *tx)
-                .await?;
+            sqlx::query(
+                "INSERT INTO macro_steps (id, macro_id, position, kind, value, condition) VALUES (?, ?, ?, ?, ?, ?)",
+            )
+            .bind(new_id())
+            .bind(&id)
+            .bind(i as i64)
+            .bind(if s.kind == MacroStepKind::Delay { "delay" } else { "command" })
+            .bind(&s.value)
+            .bind(s.condition.as_str())
+            .execute(&mut *tx)
+            .await?;
         }
         tx.commit().await?;
         self.get_macro(&id).await

@@ -2,6 +2,7 @@
 // desktop runtime: by unit tests and by UI previews. It never runs inside
 // the packaged application (see transport.ts).
 
+import { emptySessionInput } from "./sessions";
 import { fileHandlers, resetMockFiles, seedPreviewTransfers } from "./mock-files";
 import { demoData } from "./mock-demo";
 import { resetMockTools, seedDemoTools, toolHandlers } from "./mock-tools";
@@ -60,6 +61,13 @@ type Handler = (args: Record<string, any>) => unknown;
 
 let demoMode = false;
 
+const MOCK_SSH_CONFIG = [
+  { alias: "bastion", hostName: "bastion.example.com", user: "jump", port: 2222, identityFile: "/home/user/.ssh/id_ed25519", proxyJump: null, forwardAgent: false, serverAliveInterval: 30, connectTimeout: null, unsupported: [] },
+  { alias: "app-01", hostName: "10.20.0.11", user: "deploy", port: null, identityFile: "/home/user/.ssh/deploy_ed25519", proxyJump: "bastion", forwardAgent: true, serverAliveInterval: 30, connectTimeout: null, unsupported: [] },
+  { alias: "app-02", hostName: "10.20.0.12", user: "deploy", port: null, identityFile: "/home/user/.ssh/deploy_ed25519", proxyJump: "bastion", forwardAgent: true, serverAliveInterval: 30, connectTimeout: null, unsupported: [] },
+  { alias: "legacy-nas", hostName: "nas.lan", user: "admin", port: null, identityFile: null, proxyJump: null, forwardAgent: false, serverAliveInterval: 30, connectTimeout: 10, unsupported: ["ProxyCommand nc -X 5 -x proxy:1080 %h %p", "LocalForward 8080 localhost:80"] },
+];
+
 const handlers: Record<string, Handler> = {
   list_sessions: () => mockState.sessions,
   get_session: ({ id }) => mockState.sessions.find((s) => s.id === id) ?? fail("not_found", `session ${id}`),
@@ -105,11 +113,48 @@ const handlers: Record<string, Handler> = {
       if ("folderId" in update) s.folderId = update.folderId;
       if (update.environment) s.environment = update.environment;
       if (update.favorite !== undefined) s.favorite = update.favorite;
+      const remove = new Set(((update.removeTags ?? []) as string[]).map((t) => t.toLowerCase()));
+      const tags = s.tags.filter((t) => !remove.has(t.toLowerCase()));
+      for (const t of (update.addTags ?? []) as string[]) if (!tags.some((x) => x.toLowerCase() === t.toLowerCase())) tags.push(t);
+      s.tags = tags.sort((a, b) => a.localeCompare(b));
     });
   },
   list_tags: () => Array.from(new Set(mockState.sessions.flatMap((s) => s.tags))).sort(),
   export_sessions: () => mockState.sessions.length,
   import_sessions: () => ({ folders: 0, sessions: 0, skipped: [] }),
+  ssh_config_preview: ({ path }) => {
+    const hosts = MOCK_SSH_CONFIG;
+    const existing = hosts
+      .filter((h) => mockState.sessions.some((x) => x.name.toLowerCase() === h.alias.toLowerCase()))
+      .map((h) => h.alias);
+    return { path: (path as string | null) ?? "/home/user/.ssh/config", hosts, existing };
+  },
+  ssh_config_import: ({ aliases, folderId }) => {
+    let sessions = 0;
+    const skipped: string[] = [];
+    for (const h of MOCK_SSH_CONFIG.filter((x) => (aliases as string[]).includes(x.alias))) {
+      if (mockState.sessions.some((x) => x.name.toLowerCase() === h.alias.toLowerCase())) {
+        skipped.push(`${h.alias}: a session for this host already exists`);
+        continue;
+      }
+      handlers.create_session({
+        input: {
+          ...emptySessionInput(),
+          name: h.alias,
+          host: h.hostName,
+          port: h.port,
+          username: h.user,
+          authMethod: h.identityFile ? "key" : "password",
+          privateKeyPath: h.identityFile,
+          folderId: folderId ?? null,
+          tags: ["ssh-config"],
+        },
+      });
+      sessions++;
+    }
+    return { folders: 0, sessions, skipped };
+  },
+  ssh_config_export: () => mockState.sessions.filter((x) => x.protocol === "ssh").length,
   list_folders: () => mockState.folders,
   create_folder: ({ input }) => {
     if (!String(input.name).trim()) fail("validation", "folder name is required");

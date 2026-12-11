@@ -95,6 +95,133 @@ pub async fn import_sessions(state: State<'_, AppState>, path: String) -> AppRes
     state.db.import_sessions(data).await
 }
 
+// ---- OpenSSH config ----
+
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshConfigPreview {
+    pub path: String,
+    pub hosts: Vec<crate::ssh::config::SshConfigHost>,
+    /// Aliases that match an existing session (by name, or by host+port+user).
+    pub existing: Vec<String>,
+}
+
+fn ssh_config_path(path: Option<String>) -> AppResult<PathBuf> {
+    match path.map(|p| p.trim().to_string()).filter(|p| !p.is_empty()) {
+        Some(p) => {
+            let p = PathBuf::from(p);
+            if !p.is_absolute() {
+                return Err(AppError::Validation("the configuration path must be absolute".into()));
+            }
+            Ok(p)
+        }
+        None => Ok(PathBuf::from(crate::filesystem::home_dir()).join(".ssh").join("config")),
+    }
+}
+
+fn already_exists(h: &crate::ssh::config::SshConfigHost, sessions: &[Session]) -> bool {
+    sessions.iter().any(|s| {
+        s.name.eq_ignore_ascii_case(&h.alias)
+            || (s.host.eq_ignore_ascii_case(&h.host_name)
+                && s.port.unwrap_or(22) == h.port.unwrap_or(22)
+                && s.username.as_deref() == h.user.as_deref())
+    })
+}
+
+async fn read_ssh_config(path: Option<String>) -> AppResult<(PathBuf, Vec<crate::ssh::config::SshConfigHost>)> {
+    let p = ssh_config_path(path)?;
+    let home = PathBuf::from(crate::filesystem::home_dir());
+    let p2 = p.clone();
+    let hosts = tokio::task::spawn_blocking(move || crate::ssh::config::parse_file(&p2, &home))
+        .await
+        .map_err(|e| AppError::Other(e.to_string()))??;
+    Ok((p, hosts))
+}
+
+/// Lists the hosts of an OpenSSH config file (default `~/.ssh/config`).
+#[tauri::command]
+pub async fn ssh_config_preview(state: State<'_, AppState>, path: Option<String>) -> AppResult<SshConfigPreview> {
+    let (p, hosts) = read_ssh_config(path).await?;
+    let sessions = state.db.list_sessions().await?;
+    let existing = hosts.iter().filter(|h| already_exists(h, &sessions)).map(|h| h.alias.clone()).collect();
+    Ok(SshConfigPreview { path: p.to_string_lossy().into_owned(), hosts, existing })
+}
+
+/// Creates SSH sessions for the chosen aliases. The file is read again here so
+/// only what is really in it gets imported. Existing sessions are skipped.
+#[tauri::command]
+pub async fn ssh_config_import(
+    state: State<'_, AppState>,
+    path: Option<String>,
+    aliases: Vec<String>,
+    folder_id: Option<String>,
+) -> AppResult<ImportReport> {
+    let (_, hosts) = read_ssh_config(path).await?;
+    let home = PathBuf::from(crate::filesystem::home_dir());
+    import_ssh_hosts(&state.db, &hosts, &aliases, folder_id, &home).await
+}
+
+/// Imports the chosen hosts as sessions (see [`ssh_config_import`]).
+pub async fn import_ssh_hosts(
+    db: &crate::database::Db,
+    hosts: &[crate::ssh::config::SshConfigHost],
+    aliases: &[String],
+    folder_id: Option<String>,
+    home: &std::path::Path,
+) -> AppResult<ImportReport> {
+    let mut sessions = db.list_sessions().await?;
+    let mut report = ImportReport { folders: 0, sessions: 0, skipped: vec![] };
+    let mut created: Vec<(Session, Option<String>)> = Vec::new();
+    for h in hosts.iter().filter(|h| aliases.iter().any(|a| a.eq_ignore_ascii_case(&h.alias))) {
+        if already_exists(h, &sessions) {
+            report.skipped.push(format!("{}: a session for this host already exists", h.alias));
+            continue;
+        }
+        let input = crate::ssh::config::to_session_input(h, folder_id.clone(), home);
+        match db.create_session(input).await {
+            Ok(s) => {
+                report.sessions += 1;
+                sessions.push(s.clone());
+                created.push((s, h.proxy_jump.clone()));
+            }
+            Err(e) => report.skipped.push(format!("{}: {e}", h.alias)),
+        }
+    }
+    // Link ProxyJump to the session of that alias (imported now or already there).
+    for (s, jump) in created {
+        let Some(jump) = jump else { continue };
+        let target = sessions.iter().find(|t| t.name.eq_ignore_ascii_case(&jump) && t.id != s.id);
+        match target {
+            Some(t) => {
+                let mut input = crate::database::sessions::session_to_input(&s);
+                input.options.jump_host = Some(crate::models::JumpHost { session_id: Some(t.id.clone()) });
+                if let Err(e) = db.update_session(&s.id, input).await {
+                    report.skipped.push(format!("{}: jump host not set ({e})", s.name));
+                }
+            }
+            None => report.skipped.push(format!("{}: jump host '{jump}' is not a known session", s.name)),
+        }
+    }
+    Ok(report)
+}
+
+/// Writes the given SSH sessions (all when `ids` is empty) as an OpenSSH config.
+#[tauri::command]
+pub async fn ssh_config_export(state: State<'_, AppState>, path: String, ids: Option<Vec<String>>) -> AppResult<usize> {
+    let p = PathBuf::from(&path);
+    if !p.is_absolute() {
+        return Err(AppError::Validation("export path must be absolute".into()));
+    }
+    let all = state.db.list_sessions().await?;
+    let chosen: Vec<Session> = match &ids {
+        Some(ids) if !ids.is_empty() => all.iter().filter(|s| ids.contains(&s.id)).cloned().collect(),
+        _ => all.clone(),
+    };
+    let n = chosen.iter().filter(|s| s.protocol == crate::models::Protocol::Ssh).count();
+    tokio::fs::write(&p, crate::ssh::config::export(&chosen, &all)).await?;
+    Ok(n)
+}
+
 #[cfg(test)]
 mod tests {
     use super::validate_json_path;

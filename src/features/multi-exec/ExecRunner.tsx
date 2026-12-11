@@ -12,7 +12,7 @@ import { Card } from "@/components/ui/page";
 import { confirmDialog } from "@/components/ui/prompt";
 import { writeClipboard } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
-import { previewLines, useTerminalTargets } from "./targets";
+import { CONDITIONAL_TERMINAL_MESSAGE, hasConditions, previewLines, useTerminalTargets } from "./targets";
 import type { ExecEvent, ExecStatus, MacroStep } from "@/types";
 
 export type RunMode = "servers" | "terminals";
@@ -246,7 +246,15 @@ export function ExecRunner({
               </label>
             </>
           )}
-          <Button className="w-full" disabled={running || !targetCount || !commands.length} onClick={mode === "servers" ? runServers : runTerminals}>
+          {mode === "terminals" && hasConditions(steps) && (
+            <p role="alert" className="text-[0.82rem] text-warning">
+              {CONDITIONAL_TERMINAL_MESSAGE}
+            </p>
+          )}
+          <Button
+            className="w-full"
+            disabled={running || !targetCount || !commands.length || (mode === "terminals" && hasConditions(steps))}
+            onClick={mode === "servers" ? runServers : runTerminals}>
             {running ? <Loader2 className="animate-spin" /> : <Play />} Run on {targetCount} {mode === "servers" ? "server" : "terminal"}
             {targetCount === 1 ? "" : "s"}
           </Button>

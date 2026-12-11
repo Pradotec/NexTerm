@@ -41,6 +41,7 @@ import {
 import { api } from "@/lib/ipc";
 import { ProtocolIcon } from "./SessionIcon";
 import { connectSession, sessionExtraActions } from "./connect";
+import { BulkEditDialog } from "./BulkEdit";
 
 const DRAG_MIME = "application/x-nexterm";
 
@@ -72,6 +73,7 @@ export function SessionTree({
 }) {
   const { sessionFilter, selectedSessionIds, setSelection, toggleSelection, openEditor } = useUi();
   const [renaming, setRenaming] = useState<string | null>(null);
+  const [bulkIds, setBulkIds] = useState<string[] | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(folders.filter((f) => !f.expanded).map((f) => [f.id, true])),
@@ -155,7 +157,11 @@ export function SessionTree({
       }) },
       ...(many ? [] : sessionExtraActions(s)),
       { separator: true },
-      { label: "Edit…", icon: <Pencil />, disabled: many, onSelect: () => openEditor({ mode: "edit", id: s.id }) },
+      {
+        label: many ? `Edit ${ids.length} sessions…` : "Edit…",
+        icon: <Pencil />,
+        onSelect: () => (many ? setBulkIds(ids) : openEditor({ mode: "edit", id: s.id })),
+      },
       { label: "Duplicate", icon: <Copy />, disabled: many, onSelect: () => duplicate.mutate(s.id) },
       {
         label: s.favorite ? "Remove from favorites" : "Add to favorites",
@@ -340,7 +346,12 @@ export function SessionTree({
         </p>
       );
     }
-    return <div role="tree">{list.map((s) => renderSession(s, 0))}</div>;
+    return (
+      <div role="tree">
+        {list.map((s) => renderSession(s, 0))}
+        <BulkEditDialog ids={bulkIds} onClose={() => setBulkIds(null)} />
+      </div>
+    );
   }
 
   const empty = tree.roots.length === 0 && tree.rootSessions.length === 0;
@@ -353,6 +364,7 @@ export function SessionTree({
       ) : null}
       {tree.roots.map((n) => renderFolder(n, 0))}
       {tree.rootSessions.map((s) => renderSession(s, 0))}
+      <BulkEditDialog ids={bulkIds} onClose={() => setBulkIds(null)} />
     </div>
   );
 }

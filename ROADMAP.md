@@ -14,8 +14,8 @@ service in CI or in development; everything else is covered by unit/UI tests onl
 - ✅ Credential vault backed by the OS keychain
 - ✅ Global search (Ctrl+K) and command palette (Ctrl+Shift+P)
 - ✅ Windows installer configuration (NSIS + MSI, WebView2 bootstrapper, icons, metadata) and CI build
-- 🟡 Custom shortcut remapping (shortcuts are centralised and displayed; macros can have their own shortcuts; remapping built-in shortcuts is pending)
-- 🟡 Bulk editing UI (backend supports folder/env/favorite/tags; UI exposes move/favorite/delete)
+- ✅ Custom shortcut remapping (Settings → Keyboard shortcuts: record a combo, conflict check, per-shortcut and global reset; menus and tooltips show the current binding)
+- ✅ Bulk editing UI (environment, folder, favorite, add/remove tags on several sessions; confirmation when moving PRODUCTION sessions)
 
 ## Phase 2 — Terminal and SSH ✅
 - ✅ xterm.js with fit, WebGL (auto fallback), search, web links, Unicode 11
@@ -25,8 +25,9 @@ service in CI or in development; everything else is covered by unit/UI tests onl
 - ✅ Jump host / bastion (single hop through a saved session) — **tested**
 - ✅ Terminal resizing, multiple tabs, horizontal/vertical splits, synchronized input
 - ✅ Telnet (option negotiation, NAWS) — **tested** against a scripted server; Serial (serialport) — unit tested only
-- ⬜ Agent forwarding (option stored, not wired), X11 forwarding, Mosh
-- ⬜ OpenSSH `~/.ssh/config` import/export
+- ✅ Agent forwarding (per session, off by default, never to the bastion; tested end to end against OpenSSH with a real ssh-agent)
+- ⬜ X11 forwarding, Mosh
+- ✅ OpenSSH `~/.ssh/config` import (Host patterns, Include, ProxyJump linked to the bastion session; unsupported options listed) and export
 
 ## Phase 3 — SFTP and editor ✅
 - ✅ Dual-pane explorer (local / remote, single-pane toggle), breadcrumbs, back/forward, hidden files, sort, filter
@@ -41,7 +42,7 @@ service in CI or in development; everything else is covered by unit/UI tests onl
 - ✅ Tunnels: local, remote, dynamic (SOCKS5), auto-start, port-conflict reporting, live status — **tested**
 - ✅ Multi-execution across servers with per-server results, durations, skipped/failed reporting, dangerous-command and production safeguards
 - ✅ Macros: steps (commands, delays), shortcuts that open a preview first, targeted at sessions/terminals
-- 🟡 Conditional macro steps (not implemented: steps run sequentially)
+- ✅ Conditional macro steps ("if previous OK" / "if previous failed", run on servers where exit codes are known; refused when typing into terminals)
 
 ## Phase 5 — Remote desktop 🟡
 - ✅ VNC viewer embedded in a tab: own RFB 3.3–3.8 client in Rust (None / VNC auth; ZRLE, CopyRect, Raw, DesktopSize), scaling, full screen, clipboard, Ctrl+Alt+Del, reconnect, bastion tunnelling — **tested** against x11vnc
@@ -64,5 +65,9 @@ service in CI or in development; everything else is covered by unit/UI tests onl
 - ✅ "Check for updates" UI using the signed Tauri updater
 - 🟡 Updater: needs a signing key pair and a published `latest.json` before it can deliver updates
 - ⬜ Code signing certificate
-- ⬜ Performance measurements at the design targets (50+ servers, 20+ SSH connections)
+- 🟡 Performance measurements (Linux container, release build, local OpenSSH; `cargo test --release -- --ignored perf_`):
+  - 1000 sessions in 20 folders: 1.1 ms per insert, full list 28 ms, bulk update of 500 in 22 ms, reopen + list 26 ms, database 1.3 MB.
+  - 25 concurrent SSH shells: all answering in 0.25 s (connect p50 96 ms), backend memory +2.4 MB.
+  - 50 concurrent SSH shells: all answering in 0.48 s (connect p50 227 ms), backend memory +4.4 MB.
+  - Not measured: UI rendering with 1000 sessions (the session tree is not virtualised), Windows, real WAN latency.
 - ⬜ External security audit

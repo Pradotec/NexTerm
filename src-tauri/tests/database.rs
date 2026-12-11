@@ -398,9 +398,17 @@ async fn tunnels_macros_and_activity() {
                 shortcut: Some("Ctrl+Alt+H".into()),
                 protocols: vec!["ssh".into()],
                 steps: vec![
-                    MacroStep { kind: MacroStepKind::Command, value: "uptime".into() },
-                    MacroStep { kind: MacroStepKind::Delay, value: "250".into() },
-                    MacroStep { kind: MacroStepKind::Command, value: "df -h".into() },
+                    MacroStep {
+                        kind: MacroStepKind::Command,
+                        value: "uptime".into(),
+                        condition: StepCondition::Always,
+                    },
+                    MacroStep { kind: MacroStepKind::Delay, value: "250".into(), condition: StepCondition::Always },
+                    MacroStep {
+                        kind: MacroStepKind::Command,
+                        value: "df -h".into(),
+                        condition: StepCondition::IfFailed,
+                    },
                 ],
             },
         )
@@ -408,6 +416,7 @@ async fn tunnels_macros_and_activity() {
         .unwrap();
     assert_eq!(m.steps.len(), 3);
     assert_eq!(m.steps[2].value, "df -h");
+    assert_eq!(m.steps[2].condition, StepCondition::IfFailed);
     db.record_command(Some(&s.id), "uptime", "multi_exec", Some(0)).await.unwrap();
     db.log_activity("tunnel", Some(&s.id), "Tunnel started", None, "ok").await.unwrap();
     db.log_activity("network", Some("missing-session"), "Ping", None, "ok").await.unwrap();
@@ -418,4 +427,89 @@ async fn tunnels_macros_and_activity() {
     assert!(db.list_tunnels().await.unwrap().is_empty());
     db.delete_macro(&m.id).await.unwrap();
     assert!(db.list_macros().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn ssh_config_import_creates_sessions_and_links_jump_hosts() {
+    use nexterm_lib::commands::sessions::import_ssh_hosts;
+    use nexterm_lib::ssh::config::parse_str;
+    let db = Db::open_memory().await.unwrap();
+    let home = std::path::Path::new("/nonexistent-home");
+    let hosts = parse_str(
+        "Host bastion\n HostName bastion.example.com\n User jump\n\
+         Host app\n HostName 10.0.0.20\n User deploy\n ProxyJump bastion\n IdentityFile /keys/app\n ForwardAgent yes\n\
+         Host other\n HostName 10.0.0.30\n ProxyJump nowhere\n\
+         Host bad\n HostName -oProxyCommand=x\n",
+        home,
+    );
+    let all: Vec<String> = hosts.iter().map(|h| h.alias.clone()).collect();
+    let r = import_ssh_hosts(&db, &hosts, &all, None, home).await.unwrap();
+    assert_eq!(r.sessions, 3, "{:?}", r.skipped);
+    assert!(r.skipped.iter().any(|s| s.starts_with("bad:")), "invalid host names are refused");
+    assert!(r.skipped.iter().any(|s| s.contains("'nowhere'")));
+
+    let sessions = db.list_sessions().await.unwrap();
+    let bastion = sessions.iter().find(|s| s.name == "bastion").unwrap();
+    let app = sessions.iter().find(|s| s.name == "app").unwrap();
+    assert_eq!(app.options.jump_host.as_ref().and_then(|j| j.session_id.clone()), Some(bastion.id.clone()));
+    assert_eq!(app.auth_method, AuthMethod::Key);
+    assert_eq!(app.private_key_path.as_deref(), Some("/keys/app"));
+    assert!(app.options.agent_forwarding);
+    assert_eq!(bastion.auth_method, AuthMethod::Password, "no key file found: password");
+    assert_eq!(app.tags, vec!["ssh-config".to_string()]);
+
+    // Importing again skips everything.
+    let r = import_ssh_hosts(&db, &hosts, &all, None, home).await.unwrap();
+    assert_eq!(r.sessions, 0);
+    assert_eq!(db.list_sessions().await.unwrap().len(), 3);
+}
+
+/// Performance check for the "50+ configured servers" design target (run with
+/// `cargo test --release --test database perf_many_sessions -- --ignored --nocapture`).
+#[tokio::test]
+#[ignore]
+async fn perf_many_sessions() {
+    use std::time::Instant;
+    let n: usize = std::env::var("NEXTERM_PERF_SESSIONS").ok().and_then(|v| v.parse().ok()).unwrap_or(1000);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("nexterm.db");
+    let db = Db::open(&path).await.unwrap();
+    let mut folders = Vec::new();
+    for f in 0..20 {
+        folders.push(
+            db.create_folder(FolderInput { name: format!("team-{f}"), parent_id: None, color: None }).await.unwrap().id,
+        );
+    }
+    let t = Instant::now();
+    let mut ids = Vec::new();
+    for i in 0..n {
+        let mut s = ssh_input(&format!("srv-{i:04}"), &format!("10.{}.{}.{}", i / 65536, (i / 256) % 256, i % 256));
+        s.folder_id = Some(folders[i % folders.len()].clone());
+        ids.push(db.create_session(s).await.unwrap().id);
+    }
+    let create = t.elapsed();
+    let t = Instant::now();
+    let all = db.list_sessions().await.unwrap();
+    let list = t.elapsed();
+    assert_eq!(all.len(), n);
+    let t = Instant::now();
+    db.bulk_update_sessions(&ids[..n / 2], BulkSessionUpdate { favorite: Some(true), ..Default::default() })
+        .await
+        .unwrap();
+    let bulk = t.elapsed();
+    db.pool.close().await;
+    let t = Instant::now();
+    let db = Db::open(&path).await.unwrap();
+    let all = db.list_sessions().await.unwrap();
+    let reopen = t.elapsed();
+    assert_eq!(all.iter().filter(|s| s.favorite).count(), n / 2);
+    eprintln!(
+        "PERF {n} sessions: create {:.2} ms/session; list {} ms; bulk-update {} in {} ms; reopen+list {} ms; db size {} KiB",
+        create.as_secs_f64() * 1000.0 / n as f64,
+        list.as_millis(),
+        n / 2,
+        bulk.as_millis(),
+        reopen.as_millis(),
+        std::fs::metadata(&path).unwrap().len() / 1024
+    );
 }
