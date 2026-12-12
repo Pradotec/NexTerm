@@ -97,6 +97,28 @@ describe("session management UI", () => {
     await waitFor(() => expect(within(tree).getByText("web-01")).toBeInTheDocument());
   });
 
+  it("renders only the visible rows of a very large tree, and still finds any session", async () => {
+    const user = userEvent.setup();
+    const t = new Date().toISOString();
+    mockState.sessions = Array.from({ length: 1000 }, (_, i) => ({
+      ...emptySessionInput({ name: `srv-${String(i).padStart(4, "0")}`, host: `10.1.${i >> 8}.${i & 255}` }),
+      id: `s${i}`,
+      sortOrder: i,
+      lastConnectedAt: null,
+      createdAt: t,
+      updatedAt: t,
+    })) as typeof mockState.sessions;
+    renderApp();
+    const tree = await screen.findByRole("tree", { name: "Sessions" });
+    await within(tree).findByText("srv-0000");
+    const shown = within(tree).getAllByRole("treeitem").length;
+    expect(shown).toBeGreaterThan(10);
+    expect(shown).toBeLessThan(200);
+    expect(within(tree).queryByText("srv-0999")).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText("Filter sessions"), "srv-0999");
+    expect(await within(tree).findByText("srv-0999")).toBeInTheDocument();
+  });
+
   it("navigates to views from the sidebar and opens tabs once", async () => {
     const user = userEvent.setup();
     renderApp();

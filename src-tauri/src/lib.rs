@@ -5,6 +5,9 @@
 
 pub mod commands;
 pub mod database;
+pub mod dragout;
+#[cfg(windows)]
+mod dragout_win;
 pub mod error;
 pub mod filesystem;
 pub mod logging;
@@ -123,6 +126,9 @@ pub fn run() {
             let drop_dir = edit_dir.with_file_name("drop");
             let _ = std::fs::remove_dir_all(&drop_dir);
             let _ = std::fs::create_dir_all(&drop_dir);
+            let drag_dir = edit_dir.with_file_name("drag");
+            let _ = std::fs::remove_dir_all(&drag_dir);
+            let _ = std::fs::create_dir_all(&drag_dir);
             app.manage(AppState {
                 transfers: transfer::TransferManager::new(Some(db.clone())),
                 db,
@@ -135,7 +141,7 @@ pub fn run() {
                 rdp: rdp::RdpManager::default(),
                 net: commands::network::NetRuns::default(),
                 monitors: monitoring::MonitorManager::default(),
-                paths: AppPaths { data_dir, database, log_dir, edit_dir, drop_dir },
+                paths: AppPaths { data_dir, database, log_dir, edit_dir, drop_dir, drag_dir },
             });
             Ok(())
         })
@@ -159,6 +165,9 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::files::sftp_attach_terminal,
+            commands::files::drag_out_stage,
+            commands::files::drag_out_start,
+            commands::files::drag_out_discard,
             commands::files::drop_stage_begin,
             commands::files::drop_stage_write,
             commands::files::drop_stage_mkdir,

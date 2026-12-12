@@ -1,7 +1,8 @@
-import { beforeEach, describe, expect, it } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { mockState, resetMockBackend } from "@/lib/mock-backend";
+import { toolState } from "@/lib/mock-tools";
 import { emptySessionInput } from "@/lib/sessions";
 import { TooltipProvider } from "@/components/ui/misc";
 import { applyFrame, encodeFrame } from "@/features/remote-desktop/frames";
@@ -69,6 +70,32 @@ describe("remote desktop tab", () => {
     expect(await screen.findByText(/Running in the Remote Desktop Connection \(mstsc\) window/)).toBeInTheDocument();
     expect(screen.getByText(/CORP\\admin@win.lan:3389 · 1600x900/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /End session/ })).toBeInTheDocument();
+  });
+
+  it("shares the clipboard with the RDP desktop both ways, and can stop", async () => {
+    const clip = { readText: vi.fn().mockResolvedValue("local-text"), writeText: vi.fn().mockResolvedValue(undefined) };
+    Object.defineProperty(navigator, "clipboard", { value: clip, configurable: true });
+    mockState.sessions = [session({ protocol: "rdp" })];
+    wrap(<RemoteDesktopView tab={{ id: "t", kind: "remote-desktop", title: "win-01", sessionId: "rd" }} />);
+    await screen.findByText(/admin@win.lan:3389/);
+    // Local -> remote once connected.
+    await waitFor(() => expect(toolState.rdpInputs).toContainEqual({ type: "clipboard", text: "local-text" }));
+    // Remote -> local, and not echoed back.
+    toolState.rdpEvents!.onmessage({ type: "clipboard", text: "from-remote" });
+    await waitFor(() => expect(clip.writeText).toHaveBeenCalledWith("from-remote"));
+    clip.readText.mockResolvedValue("from-remote");
+    fireEvent.focus(window);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(toolState.rdpInputs.filter((i) => i.type === "clipboard")).toHaveLength(1);
+    // Turned off: nothing is written locally, and sending is manual.
+    const toggle = screen.getByRole("button", { name: "Share clipboard" });
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    toolState.rdpEvents!.onmessage({ type: "clipboard", text: "secret-ish" });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(clip.writeText).not.toHaveBeenCalledWith("secret-ish");
+    expect(screen.getByRole("button", { name: "Send clipboard" })).toBeInTheDocument();
   });
 
   it("connects a VNC session", async () => {

@@ -11,11 +11,19 @@
 //!   offers it. Kerberos is not attempted, so no KDC is ever contacted.
 //! * The password lives only in the connector configuration during the
 //!   handshake and is never logged.
+//! * Clipboard redirection is plain text only (no files, no images), capped
+//!   at [`MAX_CLIPBOARD`], and only while the viewer has it turned on.
 
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 
 use base64::Engine as _;
+use ironrdp_cliprdr::backend::{ClipboardMessage, CliprdrBackend};
+use ironrdp_cliprdr::pdu::{
+    ClipboardFormat, ClipboardFormatId, ClipboardGeneralCapabilityFlags, FileContentsRequest, FileContentsResponse,
+    FormatDataRequest, FormatDataResponse, LockDataId, OwnedFormatDataResponse,
+};
+use ironrdp_cliprdr::{Cliprdr, CliprdrClient};
 use ironrdp_connector::{self as connector, ConnectionResult, Credentials, DesktopSize};
 use ironrdp_graphics::image_processing::PixelFormat;
 use ironrdp_input::{Database, MouseButton, MousePosition, Operation, Scancode, WheelRotations};
@@ -43,6 +51,8 @@ use crate::vnc::Stream;
 /// Key type recorded in the known-hosts store for RDP certificates.
 pub const CERT_KEY_TYPE: &str = "rdp-tls-certificate";
 const MAX_DIM: u16 = 8192;
+/// Largest clipboard text exchanged with the server, in characters.
+pub const MAX_CLIPBOARD: usize = 1 << 20;
 
 fn rdp_err(e: impl std::fmt::Display) -> AppError {
     AppError::RemoteDesktop(e.to_string())
@@ -56,6 +66,8 @@ pub struct EmbedParams {
     pub domain: Option<String>,
     pub width: u16,
     pub height: u16,
+    /// Opens the clipboard channel (text only).
+    pub clipboard: bool,
 }
 
 impl std::fmt::Debug for EmbedParams {
@@ -97,17 +109,111 @@ pub enum RdpInput {
     },
     /// Releases every pressed key and button (focus lost).
     ReleaseAll,
+    /// The local clipboard changed: offered to the server as text.
+    Clipboard {
+        text: String,
+    },
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum RdpViewEvent {
-    Closed { reason: Option<String> },
+    Closed {
+        reason: Option<String>,
+    },
+    /// Text copied on the remote desktop.
+    Clipboard {
+        text: String,
+    },
 }
 
 enum Msg {
     Input(RdpInput),
+    /// Raised by the clipboard backend, processed on the session task.
+    Clip(ClipboardMessage),
+    RemoteText(String),
     Close,
+}
+
+/// Text-only clipboard backend. It runs inside the session task, so it only
+/// queues messages; the loop turns them into PDUs or viewer events.
+#[derive(Debug)]
+struct TextClipboard {
+    tx: mpsc::UnboundedSender<Msg>,
+    local: Arc<Mutex<Option<String>>>,
+}
+
+ironrdp_core::impl_as_any!(TextClipboard);
+
+fn text_formats() -> Vec<ClipboardFormat> {
+    vec![ClipboardFormat::new(ClipboardFormatId::CF_UNICODETEXT)]
+}
+
+impl CliprdrBackend for TextClipboard {
+    fn temporary_directory(&self) -> &str {
+        ""
+    }
+    fn client_capabilities(&self) -> ClipboardGeneralCapabilityFlags {
+        ClipboardGeneralCapabilityFlags::empty()
+    }
+    fn on_ready(&mut self) {}
+    fn on_request_format_list(&mut self) {
+        let has_text = self.local.lock().map(|l| l.is_some()).unwrap_or(false);
+        let formats = if has_text { text_formats() } else { Vec::new() };
+        let _ = self.tx.send(Msg::Clip(ClipboardMessage::SendInitiateCopy(formats)));
+    }
+    fn on_process_negotiated_capabilities(&mut self, _: ClipboardGeneralCapabilityFlags) {}
+    fn on_remote_copy(&mut self, formats: &[ClipboardFormat]) {
+        if formats.iter().any(|f| f.id() == ClipboardFormatId::CF_UNICODETEXT) {
+            let _ = self.tx.send(Msg::Clip(ClipboardMessage::SendInitiatePaste(ClipboardFormatId::CF_UNICODETEXT)));
+        }
+    }
+    fn on_format_data_request(&mut self, request: FormatDataRequest) {
+        let text = self.local.lock().ok().and_then(|l| l.clone());
+        let response = match text {
+            Some(t) if request.format == ClipboardFormatId::CF_UNICODETEXT => {
+                OwnedFormatDataResponse::new_unicode_string(&t)
+            }
+            _ => OwnedFormatDataResponse::new_error(),
+        };
+        let _ = self.tx.send(Msg::Clip(ClipboardMessage::SendFormatData(response)));
+    }
+    fn on_format_data_response(&mut self, response: FormatDataResponse<'_>) {
+        if response.is_error() {
+            return;
+        }
+        if let Ok(text) = response.to_unicode_string() {
+            if text.chars().count() <= MAX_CLIPBOARD {
+                let _ = self.tx.send(Msg::RemoteText(text));
+            }
+        }
+    }
+    fn on_file_contents_request(&mut self, _: FileContentsRequest) {}
+    fn on_file_contents_response(&mut self, _: FileContentsResponse<'_>) {}
+    fn on_lock(&mut self, _: LockDataId) {}
+    fn on_unlock(&mut self, _: LockDataId) {}
+}
+
+/// Turns a backend request into PDUs for the server.
+fn clipboard_frame(stage: &mut ActiveStage, msg: ClipboardMessage) -> Option<Vec<u8>> {
+    let cliprdr = stage.get_svc_processor_mut::<CliprdrClient>()?;
+    let needs_ready = !matches!(msg, ClipboardMessage::SendInitiateCopy(_));
+    if needs_ready && !cliprdr.is_ready() {
+        return None;
+    }
+    let messages = match msg {
+        ClipboardMessage::SendInitiateCopy(f) => cliprdr.initiate_copy(&f),
+        ClipboardMessage::SendFormatData(r) => cliprdr.submit_format_data(r),
+        ClipboardMessage::SendInitiatePaste(f) => cliprdr.initiate_paste(f),
+        _ => return None,
+    };
+    match messages {
+        Ok(m) => stage.process_svc_processor_messages(m).ok().filter(|f| !f.is_empty()),
+        Err(e) => {
+            tracing::debug!("RDP clipboard message dropped: {e}");
+            None
+        }
+    }
 }
 
 pub struct RdpEmbedded {
@@ -357,10 +463,14 @@ async fn handshake(
     stream: Box<dyn Stream>,
     client_addr: SocketAddr,
     p: &EmbedParams,
+    clipboard: Option<TextClipboard>,
 ) -> AppResult<(ConnectionResult, Upgraded)> {
     crate::network::tls::ensure_provider();
     let mut framed = TokioFramed::new(SyncStream(stream));
     let mut conn = connector::ClientConnector::new(config(p), client_addr);
+    if let Some(backend) = clipboard {
+        conn.attach_static_channel(Cliprdr::new(Box::new(backend)));
+    }
     let should_upgrade = ironrdp_tokio::connect_begin(&mut framed, &mut conn).await.map_err(rdp_err)?;
     let raw = framed.into_inner_no_leftover();
 
@@ -432,13 +542,15 @@ impl RdpEmbedded {
         mut on_event: impl FnMut(RdpViewEvent) + Send + 'static,
         keepalive: Option<Box<dyn std::any::Any + Send + Sync>>,
     ) -> AppResult<(DesktopSize, Self)> {
-        let (result, mut framed) = handshake(db, stream, client_addr, &params).await?;
+        let (tx, mut rx) = mpsc::unbounded_channel::<Msg>();
+        let local_clip = Arc::new(Mutex::new(None::<String>));
+        let backend = params.clipboard.then(|| TextClipboard { tx: tx.clone(), local: local_clip.clone() });
+        let (result, mut framed) = handshake(db, stream, client_addr, &params, backend).await?;
         drop(params);
         let size = result.desktop_size;
         if size.width == 0 || size.height == 0 || size.width > MAX_DIM || size.height > MAX_DIM {
             return Err(rdp_err(format!("unsupported desktop size {}×{}", size.width, size.height)));
         }
-        let (tx, mut rx) = mpsc::unbounded_channel::<Msg>();
         let task = tokio::spawn(async move {
             let factory = result.activation_factory.clone();
             let mut stage = ActiveStageBuilder {
@@ -508,6 +620,24 @@ impl RdpEmbedded {
                         }
                     }
                     msg = rx.recv() => match msg {
+                        Some(Msg::Input(RdpInput::Clipboard { text })) => {
+                            if let Ok(mut l) = local_clip.lock() {
+                                *l = Some(text);
+                            }
+                            if let Some(f) = clipboard_frame(&mut stage, ClipboardMessage::SendInitiateCopy(text_formats())) {
+                                if framed.write_all(&f).await.is_err() {
+                                    break Some("the connection was lost".into());
+                                }
+                            }
+                        }
+                        Some(Msg::Clip(m)) => {
+                            if let Some(f) = clipboard_frame(&mut stage, m) {
+                                if framed.write_all(&f).await.is_err() {
+                                    break Some("the connection was lost".into());
+                                }
+                            }
+                        }
+                        Some(Msg::RemoteText(text)) => on_event(RdpViewEvent::Clipboard { text }),
                         Some(Msg::Input(i)) => {
                             let ops = operations(i, &mut buttons, &mut input);
                             let events = input.apply(ops);
@@ -649,6 +779,7 @@ fn operations(input: RdpInput, buttons: &mut u8, db: &mut Database) -> Vec<Opera
             .take(4096)
             .flat_map(|c| [Operation::UnicodeKeyPressed(c), Operation::UnicodeKeyReleased(c)])
             .collect(),
+        RdpInput::Clipboard { .. } => Vec::new(),
         RdpInput::ReleaseAll => {
             *buttons = 0;
             let mut ops = Vec::new();

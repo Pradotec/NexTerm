@@ -50,7 +50,7 @@ jobs:
       - name: Throwaway RDP server for the embedded RDP test (Linux)
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get install -y xrdp xorgxrdp xterm x11-xserver-utils
+          sudo apt-get install -y xrdp xorgxrdp xterm x11-xserver-utils xclip
           # Throwaway local account with a random password, only for this run.
           PASS="Nx-$(openssl rand -hex 12)"
           echo "::add-mask::$PASS"
@@ -67,6 +67,7 @@ jobs:
           for i in $(seq 1 20); do (echo > /dev/tcp/127.0.0.1/3389) 2>/dev/null && break; sleep 1; done
           echo "NEXTERM_RDP_TEST_HOST=127.0.0.1" >> "$GITHUB_ENV"
           echo "NEXTERM_RDP_TEST_USER=nxrdp" >> "$GITHUB_ENV"
+          echo "NEXTERM_RDP_TEST_CLIPBOARD=1" >> "$GITHUB_ENV"
           echo "NEXTERM_RDP_TEST_PASSWORD=$PASS" >> "$GITHUB_ENV"
       - name: Placeholder frontend dist (required by tauri::generate_context!)
         shell: bash

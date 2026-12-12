@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { Info, Keyboard, Palette, Plug, Shield, SquareTerminal, HardDrive, Wrench } from "lucide-react";
-import { useSettings, type Settings } from "@/stores/settings";
+import { useSetting, useSettings, type Settings } from "@/stores/settings";
 import { useAppInfo, useShells } from "@/hooks/useData";
 import { Input, Select } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -40,11 +40,6 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
   );
 }
 
-function useSetting<K extends keyof Settings>(key: K): [Settings[K], (v: Settings[K]) => void] {
-  const value = useSettings((s) => s.values[key]);
-  const update = useSettings((s) => s.update);
-  return [value, (v) => update({ [key]: v } as Partial<Settings>).catch((e) => toast.error(String(e?.message ?? e)))];
-}
 
 function NumberSetting({ k, min, max, step = 1 }: { k: keyof Settings; min: number; max: number; step?: number }) {
   const [value, set] = useSetting(k);
@@ -208,6 +203,12 @@ export function SettingsView() {
               </Row>
               <Row label="Confirm before connecting to production">
                 <BoolSetting k="security.confirmProductionConnect" />
+              </Row>
+              <Row
+                label="Share the clipboard with remote desktops"
+                hint="RDP in a tab: text copied on either side is available on the other. Off: copy and send by hand."
+              >
+                <BoolSetting k="remoteDesktop.clipboardSync" />
               </Row>
               <Row label="Credential vault" hint="Secrets never touch NexTerm's database">
                 <span className="text-right text-fg-2">{info.data?.vaultBackend ?? "…"}</span>

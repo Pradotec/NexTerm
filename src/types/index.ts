@@ -152,6 +152,7 @@ export interface AppInfo {
   databasePath: string;
   logDir: string;
   vaultBackend: string;
+  updatesConfigured: boolean;
 }
 
 export interface TerminalInfo {
@@ -432,14 +433,15 @@ export interface RdpViewInfo {
   viaBastion: boolean;
 }
 
-export type RdpViewEvent = { type: "closed"; reason: string | null };
+export type RdpViewEvent = { type: "closed"; reason: string | null } | { type: "clipboard"; text: string };
 
 export type RdpInput =
   | { type: "pointer"; x: number; y: number; buttons: number }
   | { type: "wheel"; x: number; y: number; delta: number }
   | { type: "key"; code: string; down: boolean }
   | { type: "text"; text: string }
-  | { type: "releaseAll" };
+  | { type: "releaseAll" }
+  | { type: "clipboard"; text: string };
 
 export interface RdpClient {
   kind: "free-rdp3" | "free-rdp2" | "mstsc" | "mac-open";

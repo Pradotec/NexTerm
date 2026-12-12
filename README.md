@@ -88,10 +88,10 @@ TLS inspection, HTTP tester, monitoring charts and a complete history.
 | Session manager | Nested folders, drag & drop, favorites, tags, environments (PRODUCTION highlighted and confirmed before connecting), search with `tag:` `env:` `proto:` `is:fav`, sorting, multi-select, bulk edit, JSON import/export without secrets, OpenSSH `~/.ssh/config` import/export |
 | Terminals | Local (ConPTY on Windows, PTY elsewhere, shells auto-detected: PowerShell, CMD, WSL, Git Bash, bash, zsh, fish), SSH, Telnet, Serial; xterm.js with WebGL, tabs, splits, search, synchronized input |
 | SSH | Password, key (+ passphrase), agent (OpenSSH agent / Pageant), keyboard-interactive; strict host-key verification; bastion / jump host; keepalive; optional agent forwarding; X11 forwarding; Mosh |
-| Files (SFTP) | Explorer beside the terminal or dual-pane view, transfer queue (pause / resume / retry / cancel), permissions, drag & drop from the OS, Monaco remote editor with conflict detection |
+| Files (SFTP) | Explorer beside the terminal that follows its `cd`, or dual-pane view; transfer queue (pause / resume / retry / cancel), permissions, drag & drop from the OS and out to Explorer (Windows), Monaco remote editor with conflict detection |
 | SSH keys & tunnels | Key generation, import and export; local, remote and SOCKS tunnels with live status |
 | Multi-exec & macros | One command on several servers with per-server results and safeguards; macros with preview and conditional steps (if previous succeeded / failed) |
-| Remote desktop | VNC and RDP drawn in the tab by NexTerm's own clients (RDP: TLS + NLA, certificate pinning, bastion tunnelling); RDP can also be handed to FreeRDP / mstsc |
+| Remote desktop | VNC and RDP drawn in the tab by NexTerm's own clients (RDP: TLS + NLA, certificate pinning, shared text clipboard, bastion tunnelling); RDP can also be handed to FreeRDP / mstsc |
 | Network tools | Ping, traceroute, DNS, WHOIS, TCP/UDP checks, HTTP tester, TLS inspection, bandwidth, routes, connections. Nothing is ever scanned automatically |
 | Monitoring | Server status bar under SSH terminals; full monitoring page with charts (off by default). Linux, macOS, FreeBSD and Windows (OpenSSH) servers |
 | Credential vault | Windows Credential Manager / macOS Keychain / Linux Secret Service, or an encrypted vault file (Argon2id + XChaCha20-Poly1305) when no keyring exists; SQLite stores only references |
@@ -136,6 +136,10 @@ Taken from the interface running on demo data. More in [docs/screenshots](docs/s
 |---|---|---|
 | ![RDP in a tab](docs/screenshots/31-rdp-embedded.png) | ![Real xrdp desktop](docs/screenshots/33-rdp-real-xrdp.png) | ![X11 and Mosh options](docs/screenshots/32-x11-mosh-options.png) |
 
+| Files follow the terminal's `cd` | Clipboard shared with the RDP desktop |
+|---|---|
+| ![Files follow the terminal](docs/screenshots/34-files-follow-terminal.png) | ![RDP clipboard](docs/screenshots/35-rdp-clipboard.png) |
+
 <a id="shortcuts"></a>
 
 ## ⌨️ Keyboard shortcuts
@@ -177,8 +181,10 @@ forwarding (VcXsrv / X410 on Windows, XQuartz on macOS) and `mosh-client` for Mo
 
 ## 🚧 Known limitations
 
-- Embedded RDP is tested against xrdp, not yet against a Windows server. No clipboard, audio, drive or
-  multi-monitor redirection in the tab (hand the session to the system client for those).
+- Embedded RDP is tested against xrdp, not yet against a Windows server. Text clipboard is shared; audio,
+  drive and multi-monitor redirection need the system client (one click from the RDP tab).
+- Dragging files out to Explorer works on Windows only and has not yet been tried on a real Windows desktop;
+  on Linux and macOS use Download.
 - Mosh needs `mosh-client` on this computer: there is no official Windows build. Mosh sessions cannot go
   through a bastion.
 - Automatic updates turn on once a signing key is configured and a release is published; signed installers

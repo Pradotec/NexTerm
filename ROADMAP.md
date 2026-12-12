@@ -41,6 +41,8 @@ service in CI or in development; everything else is covered by unit/UI tests onl
 - ✅ Conflicts never overwrite silently: Replace / Skip / Rename / Cancel
 - ✅ Monaco remote editor: managed temp workspace, dirty tracking, save & upload, remote-change conflict detection
 - ✅ **Tested** against OpenSSH's SFTP server
+- ✅ SSH file explorer follows the terminal's `cd` (OSC 7; optional one-line shell setup typed on request) — setup line checked in bash and zsh
+- 🟡 Drag files out to Explorer (Windows, OLE `DoDragDrop` of staged copies) — staging **tested** against OpenSSH; the drag itself not yet tried on a real Windows desktop
 
 ## Phase 4 — SSH advanced ✅
 - ✅ SSH key manager: generate (Ed25519, ECDSA, RSA), import, export public key, rename, delete, fingerprints, passphrase in vault
@@ -51,9 +53,10 @@ service in CI or in development; everything else is covered by unit/UI tests onl
 
 ## Phase 5 — Remote desktop 🟡
 - ✅ VNC viewer embedded in a tab: own RFB 3.3–3.8 client in Rust (None / VNC auth; ZRLE, CopyRect, Raw, DesktopSize), scaling, full screen, clipboard, Ctrl+Alt+Del, reconnect, bastion tunnelling — **tested** against x11vnc
-- ✅ RDP embedded in the tab (IronRDP): TLS + NLA (CredSSP/NTLM), certificate pinning like SSH host keys, keyboard (scancodes), mouse, wheel, typed clipboard, reactivation on server resize, bastion tunnelling — **tested** against xrdp (rendering and typing checked)
+- ✅ RDP embedded in the tab (IronRDP): TLS + NLA (CredSSP/NTLM), certificate pinning like SSH host keys, keyboard (scancodes), mouse, wheel, reactivation on server resize, bastion tunnelling — **tested** against xrdp (rendering and typing checked)
+- ✅ RDP text clipboard both ways (CLIPRDR), can be turned off — **tested** against xrdp (remote `xclip` copy reaches NexTerm; NexTerm's text is read back on the server)
 - ✅ RDP can still be handed to FreeRDP / `mstsc` / Microsoft Remote Desktop in its own window
-- ⬜ RDP clipboard / audio / drive redirection and multi-monitor in the tab; not yet tested against a Windows RDP server
+- ⬜ RDP audio / drive redirection and multi-monitor in the tab (use the system client); not yet tested against a Windows RDP server
 
 ## Phase 6 — Network tools and monitoring ✅
 

@@ -186,6 +186,9 @@ export const api = {
 
   // Staging area for files dropped from the operating system
   dropStageBegin: () => call<string>("drop_stage_begin"),
+  dragOutStage: (sftpId: string, paths: string[]) => call<string>("drag_out_stage", { sftpId, paths }),
+  dragOutStart: (id: string) => call<boolean>("drag_out_start", { id }),
+  dragOutDiscard: (id: string) => call<void>("drag_out_discard", { id }),
   dropStageWrite: (stage: string, rel: string, bytes: Uint8Array, first: boolean) =>
     callRaw<void>("drop_stage_write", bytes, {
       "x-stage": stage,

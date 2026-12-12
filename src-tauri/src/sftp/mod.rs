@@ -328,6 +328,21 @@ impl SftpConn {
         })
     }
 
+    /// Copies a remote file to a new local file (fails if it exists), at most
+    /// `max` bytes. Used to stage files dragged out to the OS file manager.
+    pub async fn fetch_to(&self, path: &str, dest: &std::path::Path, max: u64) -> AppResult<u64> {
+        let mut f = self.sftp.open(path).await?;
+        let mut out = tokio::fs::OpenOptions::new().write(true).create_new(true).open(dest).await?;
+        let n = tokio::io::copy(&mut (&mut f).take(max + 1), &mut out).await?;
+        if n > max {
+            drop(out);
+            let _ = tokio::fs::remove_file(dest).await;
+            return Err(AppError::Validation("the file grew past the drag-out limit".into()));
+        }
+        out.sync_all().await?;
+        Ok(n)
+    }
+
     /// Reads a text file for the editor.
     pub async fn read_text(&self, path: &str, max: u64) -> AppResult<(Vec<u8>, FileEntry)> {
         let entry = self.stat(path).await?;

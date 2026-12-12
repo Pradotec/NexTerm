@@ -88,7 +88,15 @@
 * **Drag from your computer:** drop files or whole folders from Explorer (or Finder, or your file manager) onto
   the remote file list, or onto a folder in it, to upload them there. The same conflict choices apply. Dropped
   files are first copied to a private temporary folder of NexTerm, which is deleted when the upload finishes
-  (and at every start). Dragging files *out* of NexTerm to your desktop is not supported yet: use Download.
+  (and at every start).
+* **Drag to your computer (Windows):** drag files from the explorer beside the terminal to Explorer or the
+  desktop. Keep the mouse button down while NexTerm fetches them (a notice says so); they are copied to a
+  private folder first, then dropped where you release. Files only, up to 100 files and 512 MB; use Download
+  for folders. On Linux and macOS, use Download.
+* **Follow the terminal:** with the ⟳ folder button on, the explorer goes to the shell's folder after every
+  `cd`. The shell must report its folder (OSC 7): many do already. If yours does not, click **Set up** in the
+  explorer: NexTerm types one line in that terminal (visible, for that shell only; add it to `~/.bashrc` or
+  `~/.zshrc` to keep it).
 
 ## SSH keys, tunnels, multi-exec, macros
 * **SSH Keys**: generate or import keys, copy the public key, and pick a key in a session's settings.
@@ -108,9 +116,12 @@
 * **RDP** sessions open in a tab too. The desktop takes the size of the tab (or the resolution set in the
   session). The first connection shows the server's certificate fingerprint: compare it with the one your
   administrator gives you, then **Trust and connect**; your password is only sent after that. The toolbar
-  has scaling, Ctrl+Alt+Del, **Type clipboard** (types the local clipboard text into the remote desktop),
-  full screen and **Open in external client**, which hands the session to FreeRDP or the Windows Remote
-  Desktop client for multi-monitor, drives, printers or audio.
+  has scaling, Ctrl+Alt+Del, the clipboard switch, **Type clipboard** (types the local clipboard text, for
+  fields that refuse paste), full screen and **Open in external client**, which hands the session to FreeRDP
+  or the Windows Remote Desktop client for multi-monitor, drives, printers or audio.
+* **RDP clipboard:** text copied on the remote desktop can be pasted on your computer, and the other way
+  round. To stop sharing, click the clipboard button in the RDP toolbar (or Settings → Security); NexTerm then
+  only shows a notice with **Copy locally**, and **Send clipboard** sends yours once.
 
 ## Network tools and monitoring
 * **Network Tools** (sidebar): ping, traceroute, DNS, WHOIS, port check, HTTP, TLS, bandwidth and more.

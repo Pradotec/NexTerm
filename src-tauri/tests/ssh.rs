@@ -264,6 +264,23 @@ async fn sftp_end_to_end() {
     assert!(renamed.path.ends_with("sub/b.txt"));
     conn.copy(&format!("{rdir}/sub"), &rdir).await.expect_err("copy onto itself must conflict");
 
+    // Drag out: files are staged locally under safe names; folders are refused.
+    {
+        use nexterm_lib::dragout;
+        let root = tempfile::tempdir().unwrap();
+        conn.write_text(&renamed.path, b"hello\n").await.unwrap();
+        let odd = conn.create_file(&rdir, "CON.txt").await.unwrap();
+        let files = dragout::stage(&conn, root.path(), "d1", &[renamed.path.clone(), odd.path.clone()]).await.unwrap();
+        let names: Vec<_> = files.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        assert_eq!(names, vec!["b.txt", "_CON.txt"]);
+        assert_eq!(std::fs::read(&files[0]).unwrap(), b"hello\n");
+        assert_eq!(dragout::staged_files(root.path(), "d1").unwrap().len(), 2);
+        assert!(dragout::stage(&conn, root.path(), "d2", &[format!("{rdir}/sub")]).await.is_err());
+        assert!(dragout::staged_files(root.path(), "d2").is_err());
+        assert!(dragout::stage(&conn, root.path(), "../x", std::slice::from_ref(&renamed.path)).await.is_err());
+        conn.remove(&odd.path).await.unwrap();
+    }
+
     // Transfers: upload a folder, download it back, check contents.
     let local = tempfile::tempdir().unwrap();
     let src = local.path().join("payload");

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AppWindow, ClipboardPaste, Expand, Keyboard, Loader2, Maximize, Minimize, MonitorX, Plug, ShieldCheck, Unplug } from "lucide-react";
+import { AppWindow, ClipboardCheck, ClipboardPaste, ClipboardX, Expand, Keyboard, Loader2, Maximize, Minimize, MonitorX, Plug, ShieldCheck, TextCursorInput, Unplug } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/ipc";
 import { toAppError } from "@/lib/errors";
-import { readClipboard } from "@/lib/clipboard";
+import { readClipboard, writeClipboard } from "@/lib/clipboard";
+import { useSetting } from "@/stores/settings";
 import { runWithSshPrompts } from "@/features/connect/auth";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/misc";
@@ -42,10 +43,45 @@ export function RdpViewer({ session, onExternal }: { session: Session; onExterna
   const [size, setSize] = useState<[number, number]>([0, 0]);
   const [attempt, setAttempt] = useState(0);
   const [fullscreen, setFullscreen] = useState(false);
+  const [clipSync, setClipSync] = useSetting("remoteDesktop.clipboardSync");
+  const syncRef = useRef(clipSync);
+  syncRef.current = clipSync;
+  /** Last text exchanged either way, so a change is not sent back to where it came from. */
+  const lastClip = useRef<string | null>(null);
 
   const send = useCallback((input: RdpInput) => {
     if (idRef.current) api.rdpViewInput(idRef.current, input).catch(() => {});
   }, []);
+
+  /** Offers the local clipboard to the server when it changed. */
+  const pushClipboard = useCallback(async (force = false) => {
+    if (!idRef.current || (!force && !syncRef.current)) return false;
+    const text = await readClipboard().catch(() => "");
+    if (!text || (!force && text === lastClip.current)) return false;
+    lastClip.current = text;
+    send({ type: "clipboard", text });
+    return true;
+  }, [send]);
+
+  const onRemoteClipboard = useCallback((text: string) => {
+    if (!text || text === lastClip.current) return;
+    lastClip.current = text;
+    if (syncRef.current) {
+      writeClipboard(text).catch(() => {});
+    } else {
+      toast("Remote clipboard changed", {
+        description: text.length > 80 ? `${text.slice(0, 80)}…` : text,
+        action: { label: "Copy locally", onClick: () => writeClipboard(text) },
+      });
+    }
+  }, []);
+
+  // Coming back to the window or the desktop is when the local clipboard may have changed.
+  useEffect(() => {
+    const onFocus = () => void pushClipboard();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [pushClipboard]);
 
   useEffect(() => {
     let cancelled = false;
@@ -64,6 +100,8 @@ export function RdpViewer({ session, onExternal }: { session: Session; onExterna
           if (ev.type === "closed") {
             idRef.current = null;
             setState({ kind: "closed", reason: ev.reason });
+          } else if (ev.type === "clipboard") {
+            onRemoteClipboard(ev.text);
           }
         },
         (buf) => {
@@ -94,6 +132,8 @@ export function RdpViewer({ session, onExternal }: { session: Session; onExterna
         }
         setSize([info.width, info.height]);
         setState({ kind: "connected", info });
+        lastClip.current = null;
+        void pushClipboard();
         canvas.focus();
       })
       .catch((e) => !cancelled && setState({ kind: "closed", reason: toAppError(e).message }));
@@ -169,7 +209,42 @@ export function RdpViewer({ session, onExternal }: { session: Session; onExterna
               <Keyboard />
             </Button>
           </Tooltip>
-          <Tooltip content="Type the local clipboard into the remote desktop">
+          <Tooltip content={clipSync ? "Clipboard shared with the remote desktop (click to stop)" : "Clipboard not shared (click to share)"}>
+            <Button
+              size="icon"
+              variant="ghost"
+              aria-label="Share clipboard"
+              aria-pressed={clipSync}
+              className={cn(clipSync && "text-accent")}
+              onClick={() => {
+                const next = !clipSync;
+                setClipSync(next);
+                syncRef.current = next;
+                if (next) void pushClipboard();
+                toast(next ? "Clipboard shared with remote desktops" : "Clipboard no longer shared");
+              }}
+            >
+              {clipSync ? <ClipboardCheck /> : <ClipboardX />}
+            </Button>
+          </Tooltip>
+          {!clipSync && (
+            <Tooltip content="Send the local clipboard once">
+              <Button
+                size="icon"
+                variant="ghost"
+                aria-label="Send clipboard"
+                disabled={!connected}
+                onClick={async () => {
+                  const sent = await pushClipboard(true);
+                  toast(sent ? "Clipboard sent — paste it on the remote desktop" : "The clipboard is empty");
+                  canvasRef.current?.focus();
+                }}
+              >
+                <ClipboardPaste />
+              </Button>
+            </Tooltip>
+          )}
+          <Tooltip content="Type the local clipboard into the remote desktop (for fields that refuse paste)">
             <Button
               size="icon"
               variant="ghost"
@@ -182,7 +257,7 @@ export function RdpViewer({ session, onExternal }: { session: Session; onExterna
                 canvasRef.current?.focus();
               }}
             >
-              <ClipboardPaste />
+              <TextCursorInput />
             </Button>
           </Tooltip>
           <Tooltip content="Full screen">
@@ -214,6 +289,7 @@ export function RdpViewer({ session, onExternal }: { session: Session; onExterna
           tabIndex={0}
           data-remote-input
           data-testid="rdp-canvas"
+          onFocus={() => void pushClipboard()}
           className={cn("cursor-default outline-none", fit && "max-h-full max-w-full object-contain", !connected && "opacity-30")}
           style={fit ? { width: size[0] ? undefined : 0 } : undefined}
           onPointerDown={(e) => {

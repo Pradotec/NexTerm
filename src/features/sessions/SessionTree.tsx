@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   ChevronRight,
   Copy,
@@ -44,6 +45,19 @@ import { connectSession, sessionExtraActions } from "./connect";
 import { BulkEditDialog } from "./BulkEdit";
 
 const DRAG_MIME = "application/x-nexterm";
+/** Above this many visible rows the tree only renders what is on screen. */
+export const VIRTUALIZE_ABOVE = 150;
+const ROW_HEIGHT = 26;
+
+type Row = { kind: "folder"; node: FolderNode; depth: number } | { kind: "session"; session: Session; depth: number };
+
+function scrollParent(el: HTMLElement | null): HTMLElement | null {
+  for (let p = el?.parentElement ?? null; p; p = p.parentElement) {
+    const oy = getComputedStyle(p).overflowY;
+    if (oy === "auto" || oy === "scroll") return p;
+  }
+  return null;
+}
 
 interface DragPayload {
   sessions?: string[];
@@ -270,15 +284,15 @@ export function SessionTree({
     );
   };
 
-  const renderFolder = (n: FolderNode, depth: number): React.ReactNode => {
+  const renderFolderRow = (n: FolderNode, depth: number, key?: string) => {
     const f = n.folder;
     const isCollapsed = !!collapsed[f.id] && !sessionFilter;
-    const key = `f:${f.id}`;
+    const dropKey = `f:${f.id}`;
     return (
-      <div key={f.id} role="group">
-        <ContextMenu entries={folderMenu(f)}>
+        <ContextMenu key={key} entries={folderMenu(f)}>
           <div
             role="treeitem"
+            aria-level={depth + 1}
             aria-expanded={!isCollapsed}
             tabIndex={0}
             draggable={renaming !== f.id}
@@ -286,7 +300,7 @@ export function SessionTree({
               e.dataTransfer.setData(DRAG_MIME, JSON.stringify({ folder: f.id }));
               e.dataTransfer.effectAllowed = "move";
             }}
-            {...dropProps(key, f.id)}
+            {...dropProps(dropKey, f.id)}
             onClick={() => {
               const next = !isCollapsed;
               setCollapsed((c) => ({ ...c, [f.id]: next }));
@@ -295,7 +309,7 @@ export function SessionTree({
             onKeyDown={(e) => e.key === "F2" && setRenaming(f.id)}
             className={cn(
               "flex h-[26px] cursor-default items-center gap-1.5 rounded pr-1.5 text-fg hover:bg-hover",
-              dropTarget === key && "bg-selected ring-1 ring-accent",
+              dropTarget === dropKey && "bg-selected ring-1 ring-accent",
             )}
             style={{ paddingLeft: 8 + depth * 14 }}
           >
@@ -327,6 +341,14 @@ export function SessionTree({
             <span className="text-[0.75rem] text-muted">{n.total}</span>
           </div>
         </ContextMenu>
+    );
+  };
+
+  const renderFolder = (n: FolderNode, depth: number): React.ReactNode => {
+    const isCollapsed = !!collapsed[n.folder.id] && !sessionFilter;
+    return (
+      <div key={n.folder.id} role="group">
+        {renderFolderRow(n, depth)}
         {!isCollapsed && (
           <>
             {n.children.map((c) => renderFolder(c, depth + 1))}
@@ -336,6 +358,60 @@ export function SessionTree({
       </div>
     );
   };
+
+  const rows: Row[] = [];
+  if (flat) {
+    for (const s of mode === "recent" ? recentList : filtered) rows.push({ kind: "session", session: s, depth: 0 });
+  } else {
+    const walk = (n: FolderNode, depth: number) => {
+      rows.push({ kind: "folder", node: n, depth });
+      if (collapsed[n.folder.id] && !sessionFilter) return;
+      n.children.forEach((c) => walk(c, depth + 1));
+      n.sessions.forEach((s) => rows.push({ kind: "session", session: s, depth: depth + 1 }));
+    };
+    tree.roots.forEach((n) => walk(n, 0));
+    tree.rootSessions.forEach((s) => rows.push({ kind: "session", session: s, depth: 0 }));
+  }
+  const virtual = rows.length > VIRTUALIZE_ABOVE;
+  const listRef = useRef<HTMLDivElement>(null);
+  const [scrollEl, setScrollEl] = useState<HTMLElement | null>(null);
+  const [margin, setMargin] = useState(0);
+  useLayoutEffect(() => {
+    if (!virtual) return;
+    const el = scrollParent(listRef.current);
+    setScrollEl(el);
+    if (el && listRef.current)
+      setMargin(listRef.current.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop);
+  }, [virtual]);
+  const virtualizer = useVirtualizer({
+    count: virtual ? rows.length : 0,
+    getScrollElement: () => scrollEl,
+    estimateSize: () => ROW_HEIGHT,
+    overscan: 20,
+    scrollMargin: margin,
+    initialRect: { width: 300, height: 800 },
+  });
+
+  if (virtual) {
+    return (
+      <div role="tree" aria-label="Sessions" className="pb-6" ref={listRef} {...(flat ? {} : dropProps("root", null))}>
+        <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
+          {virtualizer.getVirtualItems().map((v) => {
+            const row = rows[v.index];
+            return (
+              <div
+                key={row.kind === "folder" ? `f:${row.node.folder.id}` : row.session.id}
+                style={{ position: "absolute", top: 0, left: 0, right: 0, transform: `translateY(${v.start - margin}px)` }}
+              >
+                {row.kind === "folder" ? renderFolderRow(row.node, row.depth) : renderSession(row.session, row.depth)}
+              </div>
+            );
+          })}
+        </div>
+        <BulkEditDialog ids={bulkIds} onClose={() => setBulkIds(null)} />
+      </div>
+    );
+  }
 
   if (flat) {
     const list = mode === "recent" ? recentList : filtered;

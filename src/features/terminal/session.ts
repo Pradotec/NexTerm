@@ -13,6 +13,7 @@ import { api } from "@/lib/ipc";
 import { toAppError } from "@/lib/errors";
 import { readClipboard, writeClipboard } from "@/lib/clipboard";
 import { findShortcut } from "@/lib/shortcuts";
+import { parseOsc7, useTerminalCwd } from "./cwd";
 import { useSettings, type Settings } from "@/stores/settings";
 import { useTerminals } from "@/stores/terminals";
 import { leaves, useWorkspace, type TerminalSpec } from "@/stores/workspace";
@@ -73,6 +74,12 @@ export class PaneSession {
     this.term.onData((d) => this.onData(d));
     this.term.onResize(({ cols, rows }) => {
       if (this.terminalId) api.terminalResize(this.terminalId, cols, rows).catch(() => {});
+    });
+    // OSC 7: the shell reports its working directory (followed by the SSH file explorer).
+    this.term.parser.registerOscHandler(7, (data) => {
+      const path = parseOsc7(data);
+      if (path && this.terminalId) useTerminalCwd.getState().report(this.terminalId, path);
+      return true;
     });
     this.term.onBell(() => {
       if (useSettings.getState().values["terminal.bell"] && this.term.element)
@@ -161,6 +168,7 @@ export class PaneSession {
         this.setPane({ status: e.status, message: e.message });
         break;
       case "exit":
+        if (this.terminalId) useTerminalCwd.getState().forget(this.terminalId);
         this.terminalId = null;
         this.setPane({ status: "disconnected", terminalId: null, message: null });
         this.term.write(
@@ -294,7 +302,10 @@ export class PaneSession {
     if (this.disposed) return;
     clearTimeout(this.repaintTimer);
     this.disposed = true;
-    if (this.terminalId) api.terminalClose(this.terminalId).catch(() => {});
+    if (this.terminalId) {
+      useTerminalCwd.getState().forget(this.terminalId);
+      api.terminalClose(this.terminalId).catch(() => {});
+    }
     this.terminalId = null;
     useTerminals.getState().removePane(this.paneId);
     this.term.dispose();

@@ -18,6 +18,9 @@ export const toolState = {
   macros: [] as Macro[],
   commands: [] as CommandRecord[],
   activity: [] as ActivityEntry[],
+  /** Inputs sent to the demo RDP view, and its event channel. */
+  rdpInputs: [] as Record<string, unknown>[],
+  rdpEvents: null as Chan<unknown> | null,
 };
 let tunnelSub: Chan<TunnelStatus> | null = null;
 
@@ -28,6 +31,8 @@ export function resetMockTools() {
   toolState.macros = [];
   toolState.commands = [];
   toolState.activity = [];
+  toolState.rdpInputs = [];
+  toolState.rdpEvents = null;
   tunnelSub = null;
 }
 
@@ -164,7 +169,8 @@ export function toolHandlers(sessions: () => Session[]): Record<string, Handler>
     vnc_input: () => undefined,
     list_serial_ports: () => [{ name: "COM3", description: "USB Serial (CH340)" }],
     vnc_disconnect: () => undefined,
-    rdp_view_connect: ({ sessionId, onFrame, width, height }) => {
+    rdp_view_connect: ({ sessionId, onFrame, onEvent, width, height }) => {
+      toolState.rdpEvents = onEvent as Chan<unknown>;
       const s = sessions().find((x) => x.id === sessionId) ?? fail("not_found", "session");
       if (!s.username) fail("validation", `'${s.name}' has no user name: set one in the session to connect`);
       const fixed = /^(\d+)x(\d+)$/.exec(s.options.resolution ?? "");
@@ -172,7 +178,9 @@ export function toolHandlers(sessions: () => Session[]): Record<string, Handler>
       setTimeout(() => (onFrame as Chan<ArrayBuffer>).onmessage(encodeFrame([{ kind: 0, x: 0, y: 0, w, h, rgba: demoDesktop(w, h) }])), 30);
       return { id: uid("rdpv"), width: w, height: h, viaBastion: !!s.options.jumpHost?.sessionId };
     },
-    rdp_view_input: () => undefined,
+    rdp_view_input: ({ input }) => {
+      toolState.rdpInputs.push(input as Record<string, unknown>);
+    },
     rdp_view_disconnect: () => undefined,
     rdp_client_info: () => ({ kind: "mstsc", path: "C:\\Windows\\System32\\mstsc.exe", name: "Remote Desktop Connection (mstsc)" }),
     rdp_launch: ({ onEvent }) => {

@@ -226,6 +226,7 @@ pub async fn rdp_view_connect(
             domain: s.options.domain.clone().filter(|d| !d.is_empty()),
             width,
             height,
+            clipboard: true,
         };
         let (size, conn) = tokio::time::timeout(
             timeout + Duration::from_secs(15),
@@ -238,7 +239,10 @@ pub async fn rdp_view_connect(
                     let _ = on_frame.send(InvokeResponseBody::Raw(batch));
                 },
                 move |ev| {
-                    let RdpViewEvent::Closed { reason } = &ev;
+                    let RdpViewEvent::Closed { reason } = &ev else {
+                        let _ = on_event.send(ev);
+                        return;
+                    };
                     manager.remove(&close_id);
                     let db = db.clone();
                     let session = session.clone();
@@ -280,10 +284,14 @@ fn parse_resolution(r: &str) -> Option<(u16, u16)> {
 
 #[tauri::command]
 pub fn rdp_view_input(state: State<'_, AppState>, id: String, input: RdpInput) -> AppResult<()> {
-    if let RdpInput::Text { text } = &input {
-        if text.len() > 64 * 1024 {
+    match &input {
+        RdpInput::Text { text } if text.len() > 64 * 1024 => {
             return Err(AppError::Validation("text is too large".into()));
         }
+        RdpInput::Clipboard { text } if text.chars().count() > crate::rdp::embedded::MAX_CLIPBOARD => {
+            return Err(AppError::Validation("clipboard text is too large".into()));
+        }
+        _ => {}
     }
     state.rdp_view.get(&id)?.send(input)
 }

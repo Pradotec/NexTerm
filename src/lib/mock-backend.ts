@@ -260,6 +260,7 @@ const handlers: Record<string, Handler> = {
     databasePath: demoMode ? "C:\\Users\\admin\\AppData\\Roaming\\NexTerm\\nexterm.db" : "(preview)",
     logDir: demoMode ? "C:\\Users\\admin\\AppData\\Local\\NexTerm\\logs" : "(preview)",
     vaultBackend: demoMode ? "Windows Credential Manager" : "Preview (in-memory)",
+    updatesConfigured: false,
   }),
   list_shells: () => [{ id: "preview", name: "Preview shell", program: "preview", args: [], isDefault: true }],
   open_local_terminal: ({ onEvent }) => mockTerminal(onEvent, "Preview shell"),

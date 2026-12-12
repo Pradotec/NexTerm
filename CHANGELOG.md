@@ -27,6 +27,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - **Mosh:** per SSH session; NexTerm logs in over SSH (host key and vault as usual), starts `mosh-server` and runs the local `mosh-client` in a terminal tab.
 - **Monitoring for macOS, FreeBSD and Windows servers:** the status bar and the monitoring page detect the server OS and use a read-only probe for it (sysctl / vm_stat / netstat, or PowerShell CIM over Windows OpenSSH).
 - **Encrypted file vault:** where no OS keyring exists (headless Linux, or `NEXTERM_VAULT=file`), secrets are kept in `vault.json`, encrypted with XChaCha20-Poly1305 under an Argon2id key derived from a master password asked at startup, instead of being lost at exit.
+- **RDP clipboard:** text copied on either side is available on the other (Settings → Security, or the clipboard button in the RDP tab to stop sharing).
+- **Files follow the terminal:** the SSH file explorer moves to the shell's folder after `cd` (OSC 7). Shells that do not report it can be set up with one visible line, typed on request.
+- **Drag files out (Windows):** drag remote files from the SSH file explorer to Explorer or the desktop; they are copied to a private staging folder first (files only, up to 100 files / 512 MB).
+- **Large session lists:** the sessions tree only renders the rows on screen above 150 rows.
+- **Updates:** "Check for updates" says when the build has no update signing key instead of failing.
 - **Release pipeline:** draft releases with signed updater artifacts and `latest.json`, and Windows code signing (certificate or Azure Trusted Signing), each enabled by its repository secrets.
 - **Production readiness (Phase 7):** database backup & restore (manual and daily automatic), local crash reports, error isolation per view, "Check for updates".
 

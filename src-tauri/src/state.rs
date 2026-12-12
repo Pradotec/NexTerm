@@ -18,6 +18,8 @@ pub struct AppPaths {
     pub edit_dir: PathBuf,
     /// Staging area for files dropped from the OS file manager.
     pub drop_dir: PathBuf,
+    /// Remote files staged for a drag out to the OS file manager.
+    pub drag_dir: PathBuf,
 }
 
 pub struct AppState {

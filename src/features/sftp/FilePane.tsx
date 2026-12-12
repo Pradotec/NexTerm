@@ -69,11 +69,13 @@ export function FilePane({
   onTransfer,
   onDropFromOther,
   onDropOsFiles,
+  onDragOut,
   compact = false,
   onOpenFile,
   onProperties,
   onPermissions,
   onPathChange,
+  goTo,
   refreshSignal,
   className,
 }: {
@@ -87,12 +89,16 @@ export function FilePane({
   onDropFromOther?: (payload: DragPayload, destDir: string) => void;
   /** Files or folders dragged in from the operating system (Explorer, Finder…). */
   onDropOsFiles?: (items: DroppedItem[], destDir: string) => void;
+  /** When set, dragging rows starts a native drag of the files out of NexTerm instead of an in-app drag. */
+  onDragOut?: (entries: FileEntry[]) => void;
   /** Narrow layout: hides the modified and permissions columns. */
   compact?: boolean;
   onOpenFile?: (entry: FileEntry) => void;
   onProperties?: (entry: FileEntry) => void;
   onPermissions?: (entry: FileEntry) => void;
   onPathChange?: (path: string) => void;
+  /** Moves the pane to this folder whenever `seq` changes (e.g. following a terminal's `cd`). */
+  goTo?: { path: string; seq: number } | null;
   refreshSignal?: number;
   className?: string;
 }) {
@@ -142,6 +148,11 @@ export function FilePane({
     load(initialPath);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fs]);
+
+  useEffect(() => {
+    if (goTo && goTo.path !== path) navigate(goTo.path);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [goTo?.seq]);
 
   useEffect(() => {
     if (refreshSignal) load(path, { keepSelection: true });
@@ -306,6 +317,12 @@ export function FilePane({
   const onDragStart = (e: React.DragEvent, entry: FileEntry) => {
     const list = selected.has(entry.path) ? selectedEntries : [entry];
     if (!selected.has(entry.path)) setSelected(new Set([entry.path]));
+    if (onDragOut) {
+      // The mouse button is still down: the native drag takes over from here.
+      e.preventDefault();
+      onDragOut(list);
+      return;
+    }
     const payload: DragPayload = { side: fs.kind, sftpId: fs.sftpId, paths: list.map((x) => x.path) };
     e.dataTransfer.setData(DRAG_MIME, JSON.stringify(payload));
     e.dataTransfer.effectAllowed = "copyMove";

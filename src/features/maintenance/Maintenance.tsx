@@ -12,6 +12,7 @@ import { confirmDialog } from "@/components/ui/prompt";
 import { formatBytes } from "@/features/sftp/fs";
 import { formatRelative } from "@/lib/utils";
 import type { BackupInfo } from "@/types";
+import { useAppInfo } from "@/hooks/useData";
 
 const counts = (b: BackupInfo) =>
   `${b.sessions} session${b.sessions === 1 ? "" : "s"}, ${b.folders} folder${b.folders === 1 ? "" : "s"}, ${b.sshKeys} SSH key${b.sshKeys === 1 ? "" : "s"}, ${b.tunnels} tunnel${b.tunnels === 1 ? "" : "s"}, ${b.macros} macro${b.macros === 1 ? "" : "s"}`;
@@ -113,7 +114,15 @@ export function BackupSettings() {
 /** "Check for updates" — only signed releases are installed (Tauri updater). */
 export function UpdateCheck() {
   const [state, setState] = useState<{ status: "idle" | "checking" | "none" | "available" | "installing" | "error"; version?: string; notes?: string; error?: string }>({ status: "idle" });
+  const info = useAppInfo();
   if (!isTauri()) return <div className="text-[0.85rem] text-muted">Updates are checked in the desktop app.</div>;
+  if (info.data && !info.data.updatesConfigured)
+    return (
+      <div className="text-[0.85rem] text-fg-2">
+        Automatic updates are not enabled in this build (no update signing key). Install new versions with the latest
+        installer.
+      </div>
+    );
   const check = async () => {
     setState({ status: "checking" });
     try {

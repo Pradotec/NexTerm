@@ -267,6 +267,14 @@ export const fileHandlers: Record<string, Handler> = {
     title: "web-01",
     home: "/home/deploy",
   }),
+  drag_out_stage: ({ paths }) => {
+    if (!(paths as string[]).length) throw { kind: "validation", message: "drag between 1 and 100 files", hostKey: null };
+    return `drag-${++seq}`;
+  },
+  drag_out_start: () => {
+    throw { kind: "validation", message: "dragging files out is available on Windows: use Download", hostKey: null };
+  },
+  drag_out_discard: () => undefined,
   drop_stage_begin: () => {
     const id = `stage-${++seq}`;
     mkdirp(local, stagePath(id));

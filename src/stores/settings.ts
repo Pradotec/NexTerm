@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { create } from "zustand";
 import { api } from "@/lib/ipc";
 import { designVariables, resolveDesign, type DesignId } from "@/lib/themes";
@@ -30,12 +31,16 @@ export interface Settings {
   /** Server status bar (CPU, RAM, network, disks) under connected SSH terminals. */
   "terminal.serverStatusBar": boolean;
   "terminal.serverStatusIntervalSecs": number;
+  /** The SSH file explorer follows the terminal's `cd` (when the shell reports it). */
+  "terminal.filesFollowCwd": boolean;
   "connections.defaultSshPort": number;
   "connections.timeoutSecs": number;
   "connections.keepaliveSecs": number;
   "connections.defaultAuth": "password" | "key" | "agent";
   "security.confirmProductionConnect": boolean;
   "security.clipboardClearSecs": number;
+  /** Text copied on a remote desktop (RDP in a tab) lands in the local clipboard and back. */
+  "remoteDesktop.clipboardSync": boolean;
   "history.retentionDays": number;
   "history.commandHistory": boolean;
   "advanced.debugLogs": boolean;
@@ -65,12 +70,14 @@ export const DEFAULT_SETTINGS: Settings = {
   "terminal.defaultTerminalType": "xterm-256color",
   "terminal.serverStatusBar": true,
   "terminal.serverStatusIntervalSecs": 3,
+  "terminal.filesFollowCwd": true,
   "connections.defaultSshPort": 22,
   "connections.timeoutSecs": 15,
   "connections.keepaliveSecs": 30,
   "connections.defaultAuth": "password",
   "security.confirmProductionConnect": true,
   "security.clipboardClearSecs": 0,
+  "remoteDesktop.clipboardSync": true,
   "history.retentionDays": 90,
   "history.commandHistory": true,
   "advanced.debugLogs": false,
@@ -131,4 +138,11 @@ export function applyAppearance(s: Settings, prefersDark: boolean) {
   root.dataset.density = s["appearance.density"];
   root.style.setProperty("--nx-accent", s["appearance.accent"]);
   root.style.fontSize = `${s["appearance.uiFontSize"]}px`;
+}
+
+/** One setting with its setter; a failed save is reported as a toast. */
+export function useSetting<K extends keyof Settings>(key: K): [Settings[K], (v: Settings[K]) => void] {
+  const value = useSettings((s) => s.values[key]);
+  const update = useSettings((s) => s.update);
+  return [value, (v) => update({ [key]: v } as Partial<Settings>).catch((e) => toast.error(String(e?.message ?? e)))];
 }

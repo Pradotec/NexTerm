@@ -448,6 +448,44 @@ fn stage_rel(rel: &str) -> AppResult<String> {
     Ok(rel.replace('\\', "/"))
 }
 
+/// Copies remote files to a private staging folder before a drag out.
+#[tauri::command]
+pub async fn drag_out_stage(state: State<'_, AppState>, sftp_id: String, paths: Vec<String>) -> AppResult<String> {
+    let conn = state.sftp.get(&sftp_id)?;
+    let id = new_id();
+    crate::dragout::stage(&conn, &state.paths.drag_dir, &id, &paths).await?;
+    Ok(id)
+}
+
+/// Starts the OS drag of a staged set (blocks the UI thread's drag loop, as
+/// every native drag does). Returns whether something accepted the drop.
+#[tauri::command]
+pub async fn drag_out_start(app: tauri::AppHandle, state: State<'_, AppState>, id: String) -> AppResult<bool> {
+    let root = state.paths.drag_dir.clone();
+    let files = crate::dragout::staged_files(&root, &id)?;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.run_on_main_thread(move || {
+        let _ = tx.send(crate::dragout::os_drag(&files));
+    })
+    .map_err(|e| AppError::Other(e.to_string()))?;
+    let result = rx.await.map_err(|_| AppError::Other("the drag was interrupted".into()))?;
+    // The receiving app may still be copying: keep the files a little while.
+    let dir = crate::dragout::stage_path(&root, &id)?;
+    let delay = if matches!(result, Ok(true)) { 600 } else { 0 };
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(delay)).await;
+        let _ = tokio::fs::remove_dir_all(dir).await;
+    });
+    result
+}
+
+#[tauri::command]
+pub fn drag_out_discard(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    let dir = crate::dragout::stage_path(&state.paths.drag_dir, &id)?;
+    let _ = std::fs::remove_dir_all(dir);
+    Ok(())
+}
+
 #[tauri::command]
 pub fn drop_stage_begin(state: State<'_, AppState>) -> AppResult<String> {
     let id = new_id();
