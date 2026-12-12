@@ -9,6 +9,8 @@ use serde::Serialize;
 pub struct Snapshot {
     pub cpu_total: u64,
     pub cpu_idle: u64,
+    /// Busy percentage reported directly by the server (macOS, Windows).
+    pub cpu_pct: Option<f64>,
     pub mem: HashMap<String, u64>,
     pub load: [f64; 3],
     pub uptime_secs: f64,
@@ -29,6 +31,7 @@ impl Default for Snapshot {
         Self {
             cpu_total: 0,
             cpu_idle: 0,
+            cpu_pct: None,
             mem: HashMap::new(),
             load: [0.0; 3],
             uptime_secs: 0.0,
@@ -127,6 +130,11 @@ pub fn parse(out: &str) -> Snapshot {
         snap.cpu_total = v.iter().take(8).sum();
         snap.cpu_idle = v.get(3).copied().unwrap_or(0) + v.get(4).copied().unwrap_or(0);
     }
+    snap.cpu_pct = get("cpupct")
+        .first()
+        .and_then(|l| l.trim().replace(',', ".").parse::<f64>().ok())
+        .filter(|v| v.is_finite())
+        .map(|v| v.clamp(0.0, 100.0));
     for l in get("mem") {
         if let Some((k, rest)) = l.split_once(':') {
             if let Some(n) = rest.split_whitespace().next().and_then(|n| n.parse().ok()) {
@@ -156,8 +164,14 @@ pub fn parse(out: &str) -> Snapshot {
         let f: Vec<&str> = l.split_whitespace().collect();
         if f.len() >= 6 {
             let fs = f[0];
-            if ["tmpfs", "devtmpfs", "overlay", "squashfs", "udev", "none", "shm"].contains(&fs)
+            let mount = f[5..].join(" ");
+            if ["tmpfs", "devtmpfs", "overlay", "squashfs", "udev", "none", "shm", "devfs", "fdescfs", "procfs"].contains(&fs)
                 || fs.starts_with("/dev/loop")
+                || fs.starts_with("map ")
+                // macOS: system volumes share the container of "/"
+                || mount.starts_with("/System/Volumes/")
+                || mount.starts_with("/private/var/vm")
+                || mount.starts_with("/Library/Developer/CoreSimulator")
             {
                 continue;
             }
@@ -165,7 +179,7 @@ pub fn parse(out: &str) -> Snapshot {
             if total == 0 {
                 continue;
             }
-            snap.disks.push(Disk { filesystem: fs.into(), mount: f[5..].join(" "), total_kb: total, used_kb: used });
+            snap.disks.push(Disk { filesystem: fs.into(), mount, total_kb: total, used_kb: used });
         }
     }
     snap.hostname = get("host").first().map(|s| s.trim().to_string()).unwrap_or_default();
@@ -198,10 +212,12 @@ pub fn parse(out: &str) -> Snapshot {
 }
 
 pub fn sample(cur: &Snapshot, prev: Option<&Snapshot>) -> Sample {
-    let cpu_percent = prev.and_then(|p| {
-        let total = cur.cpu_total.checked_sub(p.cpu_total)?;
-        let idle = cur.cpu_idle.checked_sub(p.cpu_idle)?;
-        (total > 0).then(|| ((total - idle.min(total)) as f64 / total as f64 * 1000.0).round() / 10.0)
+    let cpu_percent = cur.cpu_pct.map(|v| (v * 10.0).round() / 10.0).or_else(|| {
+        prev.and_then(|p| {
+            let total = cur.cpu_total.checked_sub(p.cpu_total)?;
+            let idle = cur.cpu_idle.checked_sub(p.cpu_idle)?;
+            (total > 0).then(|| ((total - idle.min(total)) as f64 / total as f64 * 1000.0).round() / 10.0)
+        })
     });
     let secs = prev.map(|p| cur.taken_at.duration_since(p.taken_at).as_secs_f64()).filter(|s| *s > 0.0);
     let net = cur
@@ -319,5 +335,59 @@ root
         assert_eq!(s.cpu_percent, Some(40.0));
         assert_eq!(s.net[0].rx_rate, Some(1000.0));
         assert_eq!(s.net[0].tx_rate, Some(0.0));
+    }
+}
+
+#[cfg(test)]
+mod platform_tests {
+    use super::*;
+
+    // Shape of the macOS probe output (awk already converted it).
+    const MAC: &str = "@@cpupct\n23.4\n@@mem\nMemTotal: 16777216 kB\nMemAvailable: 6000000 kB\nSwapTotal: 2097152 kB\nSwapFree: 1048576 kB\n\
+@@load\n1.50 1.20 1.00\n@@uptime\n90061\n@@net\nen0: 5000 0 0 0 0 0 0 0 7000\n\
+@@df\nFilesystem 1024-blocks Used Available Capacity Mounted on\n/dev/disk3s1s1 488245288 10000000 300000000 4% /\n\
+/dev/disk3s5 488245288 150000000 300000000 34% /System/Volumes/Data\ndevfs 200 200 0 100% /dev\nmap auto_home 0 0 0 100% /System/Volumes/Data/home\n\
+@@host\nmac-mini\n@@kernel\n23.4.0\n@@os\nPRETTY_NAME=\"macOS 14.4\"\nID=macos\n@@nproc\n8\n@@user\nadmin\n@@end\n";
+
+    // Shape of the Windows PowerShell probe output (CRLF line endings).
+    const WIN: &str = "@@cpupct\r\n7\r\n@@mem\r\nMemTotal: 8388608 kB\r\nMemAvailable: 4194304 kB\r\nSwapTotal: 1310720 kB\r\nSwapFree: 1200000 kB\r\n\
+@@uptime\r\n3600\r\n@@net\r\nIntel[R] Ethernet Connection I219-V: 123456 0 0 0 0 0 0 0 654321\r\n\
+@@df\r\nFilesystem 1024-blocks Used Available Capacity Mounted\r\nC: 249000000 120000000 129000000 0% C:\r\n\
+@@host\r\nWIN-SRV01\r\n@@kernel\r\n10.0.20348\r\n@@os\r\nPRETTY_NAME=\"Microsoft Windows Server 2022 Standard\"\r\nID=windows\r\n\
+@@nproc\r\n4\r\n@@user\r\nAdministrator\r\n@@end\r\n";
+
+    #[test]
+    fn macos_output() {
+        let s = parse(MAC);
+        let first = sample(&s, None);
+        assert_eq!(first.cpu_percent, Some(23.4), "reported directly by the server");
+        assert_eq!((first.mem_total_kb, first.mem_available_kb), (16_777_216, 6_000_000));
+        assert_eq!((first.swap_total_kb, first.swap_free_kb), (2_097_152, 1_048_576));
+        assert_eq!(first.uptime_secs, 90061);
+        assert_eq!(first.load, [1.5, 1.2, 1.0]);
+        assert_eq!(s.net, [("en0".to_string(), 5000, 7000)]);
+        assert_eq!(
+            s.disks.iter().map(|d| d.mount.as_str()).collect::<Vec<_>>(),
+            ["/"],
+            "system volumes and devfs skipped"
+        );
+        assert_eq!((s.distro.as_str(), s.distro_id.as_str(), s.cpus), ("macOS 14.4", "macos", 8));
+    }
+
+    #[test]
+    fn windows_output() {
+        let s = parse(WIN);
+        let first = sample(&s, None);
+        assert_eq!(first.cpu_percent, Some(7.0));
+        assert_eq!(first.mem_available_kb, 4_194_304);
+        assert_eq!(first.uptime_secs, 3600);
+        assert_eq!(s.net, [("Intel[R] Ethernet Connection I219-V".to_string(), 123_456, 654_321)]);
+        assert_eq!(s.disks[0].mount, "C:");
+        assert_eq!(s.disks[0].used_kb, 120_000_000);
+        assert_eq!(
+            (s.hostname.as_str(), s.distro_id.as_str(), s.user.as_str()),
+            ("WIN-SRV01", "windows", "Administrator")
+        );
+        assert_eq!(s.distro, "Microsoft Windows Server 2022 Standard");
     }
 }

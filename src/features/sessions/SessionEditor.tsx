@@ -339,6 +339,46 @@ export function SessionEditor() {
                     </span>
                   </span>
                 </label>
+                {v.protocol === "ssh" && (
+                  <>
+                    <label className="flex items-start gap-3 py-1">
+                      <Switch
+                        checked={!!v.options.x11Forwarding}
+                        onCheckedChange={(x) => setOpt({ x11Forwarding: x })}
+                        aria-label="X11 forwarding"
+                        disabled={!!v.options.mosh}
+                      />
+                      <span>
+                        <span className="text-fg">X11 forwarding</span>
+                        <span className="block text-[0.82rem] text-muted">
+                          Shows the server's graphical programs (xclock, gedit…) on this computer. Needs a local X server: VcXsrv, X410 or
+                          Xming on Windows, XQuartz on macOS. The server only gets a random cookie, never your real one.
+                        </span>
+                      </span>
+                    </label>
+                    {v.options.x11Forwarding && !v.options.mosh && (
+                      <Field label="Local X display" htmlFor="s-x11-display" hint="Empty: $DISPLAY, or localhost:0.0 on Windows.">
+                        <Input
+                          id="s-x11-display"
+                          className="font-mono"
+                          value={v.options.x11Display ?? ""}
+                          onChange={(e) => setOpt({ x11Display: e.target.value || null })}
+                          placeholder="localhost:0.0"
+                        />
+                      </Field>
+                    )}
+                    <label className="flex items-start gap-3 py-1">
+                      <Switch checked={!!v.options.mosh} onCheckedChange={(x) => setOpt({ mosh: x })} aria-label="Use Mosh" />
+                      <span>
+                        <span className="text-fg">Use Mosh</span>
+                        <span className="block text-[0.82rem] text-muted">
+                          Logs in over SSH, then keeps the session alive over UDP through network changes and sleep. Needs mosh-server on the
+                          server and mosh-client on this computer (no official Windows build). No bastion, no X11 or agent forwarding.
+                        </span>
+                      </span>
+                    </label>
+                  </>
+                )}
               </Section>
             )}
 

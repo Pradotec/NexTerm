@@ -55,7 +55,7 @@ import type {
   SessionInput,
   ShellInfo,
   TerminalEvent,
-  TerminalInfo, BackupInfo, CrashReport } from "@/types";
+  TerminalInfo, BackupInfo, CrashReport, RdpViewInfo, RdpViewEvent, RdpInput } from "@/types";
 
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   try {
@@ -113,7 +113,12 @@ export const api = {
   createCredential: (input: CredentialInput) => call<Credential>("create_credential", { input }),
   updateCredential: (id: string, input: CredentialInput) => call<Credential>("update_credential", { id, input }),
   deleteCredential: (id: string) => call<void>("delete_credential", { id }),
-  vaultInfo: () => call<{ backend: string; persistent: boolean }>("vault_info"),
+  vaultInfo: () =>
+    call<{ backend: string; persistent: boolean; kind: "os" | "file" | "memory"; locked: boolean; initialized: boolean }>(
+      "vault_info",
+    ),
+  vaultUnlock: (password: string) => call<void>("vault_unlock", { password }),
+  vaultLock: () => call<void>("vault_lock"),
   trustHostKey: (prompt: HostKeyPrompt) => call<void>("trust_host_key", { prompt }),
   listKnownHosts: () => call<KnownHost[]>("list_known_hosts"),
   removeKnownHost: (id: string) => call<void>("remove_known_host", { id }),
@@ -303,6 +308,19 @@ export const api = {
   },
   vncInput: (id: string, input: VncInput) => call<void>("vnc_input", { id, input }),
   vncDisconnect: (id: string) => call<void>("vnc_disconnect", { id }),
+  async rdpViewConnect(
+    sessionId: string,
+    size: { width: number; height: number },
+    secret: { password?: string } | null,
+    onEvent: (e: RdpViewEvent) => void,
+    onFrame: (f: ArrayBuffer) => void,
+  ) {
+    const ev = await createChannel<RdpViewEvent>(onEvent);
+    const fr = await createChannel<ArrayBuffer>(onFrame);
+    return call<RdpViewInfo>("rdp_view_connect", { sessionId, width: size.width, height: size.height, secret, onEvent: ev, onFrame: fr });
+  },
+  rdpViewInput: (id: string, input: RdpInput) => call<void>("rdp_view_input", { id, input }),
+  rdpViewDisconnect: (id: string) => call<void>("rdp_view_disconnect", { id }),
   rdpClientInfo: () => call<RdpClient | null>("rdp_client_info"),
   async rdpLaunch(sessionId: string, secret: { password?: string } | null, onEvent: (e: RdpEvent) => void) {
     const ev = await createChannel<RdpEvent>(onEvent);

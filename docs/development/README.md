@@ -41,17 +41,31 @@ CI copies them to `NexTerm.exe`, `NexTerm_x64-setup.exe` and `NexTerm_x64.msi`.
 Runtime dependencies on the end-user machine: **WebView2 runtime only** (bundled bootstrapper installs it
 when missing). No Node.js, Rust or dev tools are needed.
 
-### Code signing
+### Releases, updates and code signing
 
-Set `bundle.windows.certificateThumbprint` (or use a signing command) and `timestampUrl` in
-`src-tauri/tauri.conf.json`. CI signing secrets can be added to the release workflow.
+Pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml`, which builds Windows, Linux and macOS
+packages into a **draft** release. Each optional feature turns on when its secrets exist
+(`scripts/release-config.mjs` builds the config override and says what is on in the log):
 
-### Updater
+**In-app updates** (once, by the maintainer, on their own machine):
+1. `npx tauri signer generate -w ~/.tauri/nexterm.key` (choose a password). Keep the private key safe:
+   losing it means existing installs can no longer be updated.
+2. Paste the printed **public** key into `plugins.updater.pubkey` in `src-tauri/tauri.conf.json` and commit.
+3. Add the repository secrets `TAURI_SIGNING_PRIVATE_KEY` (the content of `~/.tauri/nexterm.key`) and
+   `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+4. Tag a release. The workflow signs the NSIS installer, AppImage and macOS app archive, and attaches
+   `latest.json`. Publishing the draft makes it visible to "Check for updates" (the app reads
+   `releases/latest/download/latest.json`, so drafts and pre-releases are never offered).
 
-The updater plugin is wired. To enable update artifacts:
-1. `npx tauri signer generate -w ~/.tauri/nexterm.key`
-2. Put the public key in `plugins.updater.pubkey`, set `bundle.createUpdaterArtifacts: true`.
-3. Add `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` repository secrets.
+**Windows code signing**, either:
+* a certificate: secrets `WINDOWS_CERTIFICATE` (the `.pfx`, base64-encoded:
+  `[Convert]::ToBase64String([IO.File]::ReadAllBytes("cert.pfx"))`) and `WINDOWS_CERTIFICATE_PASSWORD`.
+  It is imported on the runner and used through `certificateThumbprint`, timestamped by DigiCert
+  (`WINDOWS_TIMESTAMP_URL` overrides); or
+* Azure Trusted Signing: secrets `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `AZURE_TENANT_ID` and repository
+  variables `AZURE_SIGNING_ENDPOINT`, `AZURE_SIGNING_ACCOUNT`, `AZURE_SIGNING_PROFILE`.
+
+Without these, the installers are built unsigned and Windows SmartScreen warns on first install.
 
 ## UI previews without the native shell
 

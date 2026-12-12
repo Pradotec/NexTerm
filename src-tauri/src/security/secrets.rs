@@ -17,6 +17,10 @@ pub trait SecretStore: Send + Sync {
     fn get(&self, key: &str) -> AppResult<Option<String>>;
     fn delete(&self, key: &str) -> AppResult<()>;
     fn backend_name(&self) -> &'static str;
+    /// The encrypted file vault, when that is the backend (lock / unlock).
+    fn file_vault(&self) -> Option<&super::file_vault::FileSecretStore> {
+        None
+    }
 }
 
 /// Production store using the `keyring` crate.

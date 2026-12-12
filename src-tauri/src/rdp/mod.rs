@@ -6,6 +6,8 @@
 //! the process. Passwords are passed to FreeRDP on standard input, never on
 //! the command line; `mstsc` asks for them in its own secure dialog.
 
+pub mod embedded;
+
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;

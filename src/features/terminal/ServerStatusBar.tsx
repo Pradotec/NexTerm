@@ -23,6 +23,9 @@ const DISTRO_COLORS: Record<string, string> = {
   "opensuse-leap": "#73BA25",
   amzn: "#FF9900",
   raspbian: "#C51A4A",
+  macos: "#A2AAAD",
+  freebsd: "#AB2B28",
+  windows: "#0078D4",
 };
 
 const nf = (digits: number, locale?: string) =>
@@ -155,7 +158,7 @@ export function ServerStatusBar({ terminalId }: { terminalId: string }) {
           <Server />
           {error
             ? error.includes("repeated failures")
-              ? "Server statistics unavailable (Linux servers only)"
+              ? "Server statistics unavailable (Linux, macOS, FreeBSD or Windows servers)"
               : `Server statistics unavailable: ${error}`
             : "Reading server statistics…"}
         </Cell>

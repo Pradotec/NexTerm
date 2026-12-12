@@ -87,17 +87,17 @@ TLS inspection, HTTP tester, monitoring charts and a complete history.
 |---|---|
 | Session manager | Nested folders, drag & drop, favorites, tags, environments (PRODUCTION highlighted and confirmed before connecting), search with `tag:` `env:` `proto:` `is:fav`, sorting, multi-select, bulk edit, JSON import/export without secrets, OpenSSH `~/.ssh/config` import/export |
 | Terminals | Local (ConPTY on Windows, PTY elsewhere, shells auto-detected: PowerShell, CMD, WSL, Git Bash, bash, zsh, fish), SSH, Telnet, Serial; xterm.js with WebGL, tabs, splits, search, synchronized input |
-| SSH | Password, key (+ passphrase), agent (OpenSSH agent / Pageant), keyboard-interactive; strict host-key verification; bastion / jump host; keepalive; optional agent forwarding |
+| SSH | Password, key (+ passphrase), agent (OpenSSH agent / Pageant), keyboard-interactive; strict host-key verification; bastion / jump host; keepalive; optional agent forwarding; X11 forwarding; Mosh |
 | Files (SFTP) | Explorer beside the terminal or dual-pane view, transfer queue (pause / resume / retry / cancel), permissions, drag & drop from the OS, Monaco remote editor with conflict detection |
 | SSH keys & tunnels | Key generation, import and export; local, remote and SOCKS tunnels with live status |
 | Multi-exec & macros | One command on several servers with per-server results and safeguards; macros with preview and conditional steps (if previous succeeded / failed) |
-| Remote desktop | Embedded VNC viewer; RDP launched through FreeRDP / mstsc in a separate window |
+| Remote desktop | VNC and RDP drawn in the tab by NexTerm's own clients (RDP: TLS + NLA, certificate pinning, bastion tunnelling); RDP can also be handed to FreeRDP / mstsc |
 | Network tools | Ping, traceroute, DNS, WHOIS, TCP/UDP checks, HTTP tester, TLS inspection, bandwidth, routes, connections. Nothing is ever scanned automatically |
-| Monitoring | Server status bar under SSH terminals; full monitoring page with charts (off by default) |
-| Credential vault | Windows Credential Manager / macOS Keychain / Linux Secret Service; SQLite stores only references |
+| Monitoring | Server status bar under SSH terminals; full monitoring page with charts (off by default). Linux, macOS, FreeBSD and Windows (OpenSSH) servers |
+| Credential vault | Windows Credential Manager / macOS Keychain / Linux Secret Service, or an encrypted vault file (Argon2id + XChaCha20-Poly1305) when no keyring exists; SQLite stores only references |
 | Appearance | 6 designs × 6 layouts, dockable panels, custom accent, density, fonts, follow Windows light/dark mode |
 | Dashboard & history | Real data only, customizable widgets; connections, activity, commands and transfers history |
-| Maintenance | Backup & restore, daily automatic backups (7 kept), local-only crash reports, update check |
+| Maintenance | Backup & restore, daily automatic backups (7 kept), local-only crash reports, signed in-app updates (once a release key is configured) |
 
 The detailed status of every item — and what is tested against real servers — is in [ROADMAP.md](ROADMAP.md).
 
@@ -129,6 +129,12 @@ Taken from the interface running on demo data. More in [docs/screenshots](docs/s
 | Dragging a panel | Files docked at the bottom | Sessions grouped with Details |
 |---|---|---|
 | ![Drop zones](docs/screenshots/30-dock-2-dragging.png) | ![Files at the bottom](docs/screenshots/30-dock-3-files-bottom.png) | ![Grouped panels](docs/screenshots/30-dock-4-grouped-right.png) |
+
+### Remote desktop in a tab, X11 and Mosh
+
+| RDP in a tab | A real xrdp desktop (CI test server) | X11 forwarding and Mosh options |
+|---|---|---|
+| ![RDP in a tab](docs/screenshots/31-rdp-embedded.png) | ![Real xrdp desktop](docs/screenshots/33-rdp-real-xrdp.png) | ![X11 and Mosh options](docs/screenshots/32-x11-mosh-options.png) |
 
 <a id="shortcuts"></a>
 
@@ -165,16 +171,21 @@ automatically (Windows 11 ships with it). No Node.js, Rust or other developer to
 
 The application is not code-signed yet, so Windows SmartScreen may warn on first install.
 
-Optional: install [FreeRDP](https://www.freerdp.com/) to open RDP sessions on Linux/macOS (Windows uses the
-built-in Remote Desktop client).
+RDP is drawn by NexTerm itself. Optional extras: [FreeRDP](https://www.freerdp.com/) to hand an RDP session to
+an external client on Linux/macOS (Windows uses the built-in Remote Desktop client), a local X server for X11
+forwarding (VcXsrv / X410 on Windows, XQuartz on macOS) and `mosh-client` for Mosh.
 
 ## 🚧 Known limitations
 
-- RDP opens in a separate window and has not yet been tested against a real RDP server.
-- X11 forwarding and Mosh are not implemented.
-- Automatic updates need a signing key and a published release; code signing needs a certificate.
-- The server status bar and monitoring read Linux `/proc`; other systems show "unavailable".
-- On Linux without a Secret Service, the vault falls back to memory (a warning is shown).
+- Embedded RDP is tested against xrdp, not yet against a Windows server. No clipboard, audio, drive or
+  multi-monitor redirection in the tab (hand the session to the system client for those).
+- Mosh needs `mosh-client` on this computer: there is no official Windows build. Mosh sessions cannot go
+  through a bastion.
+- Automatic updates turn on once a signing key is configured and a release is published; signed installers
+  need a code-signing certificate (or Azure Trusted Signing). The release workflow handles both when the
+  secrets exist.
+- Server statistics on macOS, FreeBSD and Windows servers are tested by running the same probes locally on
+  each OS in CI, not yet against remote servers of those kinds.
 
 ## 🛠️ Build from source
 

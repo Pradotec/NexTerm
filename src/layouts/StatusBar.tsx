@@ -1,4 +1,5 @@
-import { Radio, ShieldAlert } from "lucide-react";
+import { LockKeyhole, Radio, ShieldAlert } from "lucide-react";
+import { openVaultUnlock } from "@/features/vault/VaultUnlock";
 import { useTerminals } from "@/stores/terminals";
 import { useSessions, useVaultInfo } from "@/hooks/useData";
 import { cn } from "@/lib/utils";
@@ -31,6 +32,11 @@ export function StatusBar() {
         <Radio className="size-3" /> Sync input {sync ? "ON" : "off"}
       </button>
       <div className="flex-1" />
+      {vault.data?.kind === "file" && vault.data.locked && (
+        <button onClick={openVaultUnlock} className="flex items-center gap-1 rounded px-1.5 text-warning hover:bg-hover">
+          <LockKeyhole className="size-3" /> Vault locked — unlock
+        </button>
+      )}
       {vault.data?.persistent === false && (
         <span className="flex items-center gap-1 text-warning">
           <ShieldAlert className="size-3" /> OS vault unavailable

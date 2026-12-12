@@ -164,6 +164,16 @@ export function toolHandlers(sessions: () => Session[]): Record<string, Handler>
     vnc_input: () => undefined,
     list_serial_ports: () => [{ name: "COM3", description: "USB Serial (CH340)" }],
     vnc_disconnect: () => undefined,
+    rdp_view_connect: ({ sessionId, onFrame, width, height }) => {
+      const s = sessions().find((x) => x.id === sessionId) ?? fail("not_found", "session");
+      if (!s.username) fail("validation", `'${s.name}' has no user name: set one in the session to connect`);
+      const fixed = /^(\d+)x(\d+)$/.exec(s.options.resolution ?? "");
+      const [w, h] = fixed ? [Number(fixed[1]), Number(fixed[2])] : [Math.max(640, Number(width) || 1280), Math.max(480, Number(height) || 720)];
+      setTimeout(() => (onFrame as Chan<ArrayBuffer>).onmessage(encodeFrame([{ kind: 0, x: 0, y: 0, w, h, rgba: demoDesktop(w, h) }])), 30);
+      return { id: uid("rdpv"), width: w, height: h, viaBastion: !!s.options.jumpHost?.sessionId };
+    },
+    rdp_view_input: () => undefined,
+    rdp_view_disconnect: () => undefined,
     rdp_client_info: () => ({ kind: "mstsc", path: "C:\\Windows\\System32\\mstsc.exe", name: "Remote Desktop Connection (mstsc)" }),
     rdp_launch: ({ onEvent }) => {
       setTimeout(() => (onEvent as Chan<unknown>).onmessage({ state: "running", pid: 4812 }), 20);

@@ -1,5 +1,19 @@
 name: Release
 
+# Builds the installers for a version tag (v0.2.0…) into a DRAFT GitHub
+# release. Nothing is published until a maintainer publishes the draft.
+#
+# Optional repository secrets (each feature turns on only when its secrets exist):
+#   TAURI_SIGNING_PRIVATE_KEY (+ TAURI_SIGNING_PRIVATE_KEY_PASSWORD)
+#       → signed updater artifacts and latest.json for in-app updates.
+#         The matching public key must be in src-tauri/tauri.conf.json.
+#   WINDOWS_CERTIFICATE (base64 .pfx) + WINDOWS_CERTIFICATE_PASSWORD
+#       → Authenticode-signed NexTerm.exe, setup and MSI.
+#   AZURE_CLIENT_ID / AZURE_CLIENT_SECRET / AZURE_TENANT_ID with repository
+#   variables AZURE_SIGNING_ENDPOINT / AZURE_SIGNING_ACCOUNT / AZURE_SIGNING_PROFILE
+#       → signing with Azure Trusted Signing instead of a .pfx.
+# See docs/development/README.md, "Releases, updates and code signing".
+
 on:
   push:
     tags: ["v*"]
@@ -21,6 +35,17 @@ jobs:
           - os: macos-latest
             bundles: app,dmg
     runs-on: ${{ matrix.os }}
+    env:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+      WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+      AZURE_SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+      AZURE_SIGNING_PROFILE: ${{ vars.AZURE_SIGNING_PROFILE }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -37,13 +62,35 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libsecret-1-dev
       - run: npm ci
-      - name: Build
+
+      - name: Import the Windows code-signing certificate
+        id: cert
+        if: runner.os == 'Windows' && env.WINDOWS_CERTIFICATE != ''
+        shell: pwsh
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP "nexterm-signing.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+          $pass = ConvertTo-SecureString -String $env:WINDOWS_CERTIFICATE_PASSWORD -AsPlainText -Force
+          $cert = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $pass
+          Remove-Item $pfx
+          "thumbprint=$($cert.Thumbprint)" >> $env:GITHUB_OUTPUT
+      - name: Azure Trusted Signing client
+        if: runner.os == 'Windows' && env.WINDOWS_CERTIFICATE == '' && env.AZURE_CLIENT_ID != ''
+        run: cargo install trusted-signing-cli --locked
+
+      - name: Release configuration
+        shell: bash
         env:
-          # Optional: set these repository secrets to produce signed updater artifacts.
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: npx tauri build --bundles ${{ matrix.bundles }}
-      - name: Normalize Windows file names
+          HAS_UPDATER_KEY: ${{ env.TAURI_SIGNING_PRIVATE_KEY != '' && '1' || '' }}
+          WINDOWS_CERT_THUMBPRINT: ${{ steps.cert.outputs.thumbprint }}
+          AZURE_SIGNING: ${{ runner.os == 'Windows' && env.AZURE_CLIENT_ID != '' && '1' || '' }}
+        run: node scripts/release-config.mjs "$RUNNER_TEMP/release.conf.json"
+
+      - name: Build
+        shell: bash
+        run: npx tauri build --bundles ${{ matrix.bundles }} --config "$RUNNER_TEMP/release.conf.json"
+
+      - name: Collect Windows files
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -51,12 +98,56 @@ jobs:
           Copy-Item src-tauri/target/release/NexTerm.exe out/NexTerm.exe
           Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1 | Copy-Item -Destination out/NexTerm_x64-setup.exe
           Get-ChildItem src-tauri/target/release/bundle/msi/*.msi | Select-Object -First 1 | Copy-Item -Destination out/NexTerm_x64.msi
-      - name: Collect Linux/macOS bundles
+          # Updater artifacts keep their signatures next to them.
+          Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe.sig -ErrorAction SilentlyContinue | ForEach-Object {
+            Copy-Item $_.FullName -Destination out/NexTerm_x64-setup.exe.sig
+          }
+      - name: Collect Linux/macOS files
         if: runner.os != 'Windows'
+        shell: bash
         run: |
           mkdir -p out
-          find src-tauri/target/release/bundle -maxdepth 2 -type f \( -name '*.deb' -o -name '*.AppImage' -o -name '*.dmg' \) -exec cp {} out/ \;
+          find src-tauri/target/release/bundle -maxdepth 2 -type f \( -name '*.deb' -o -name '*.AppImage' -o -name '*.AppImage.sig' -o -name '*.dmg' -o -name '*.app.tar.gz' -o -name '*.app.tar.gz.sig' \) -exec cp {} out/ \;
+          # Stable names for the updater manifest.
+          for f in out/*; do
+            case "$f" in
+              *.AppImage) mv "$f" out/NexTerm_x86_64.AppImage ;;
+              *.AppImage.sig) mv "$f" out/NexTerm_x86_64.AppImage.sig ;;
+              *.app.tar.gz) mv "$f" out/NexTerm_aarch64.app.tar.gz ;;
+              *.app.tar.gz.sig) mv "$f" out/NexTerm_aarch64.app.tar.gz.sig ;;
+            esac
+          done
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.os }}
+          path: out/*
       - uses: softprops/action-gh-release@v2
         with:
           files: out/*
+          draft: true
+
+  updater-manifest:
+    name: Updater manifest (latest.json)
+    needs: [build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: latest.json
+        shell: bash
+        run: |
+          if ! ls artifacts/*.sig >/dev/null 2>&1; then
+            echo "No updater signatures (TAURI_SIGNING_PRIVATE_KEY not set): no latest.json, in-app updates stay off."
+            exit 0
+          fi
+          node scripts/updater-manifest.mjs artifacts "${GITHUB_REF_NAME}" "https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}" > latest.json
+          cat latest.json
+      - uses: softprops/action-gh-release@v2
+        if: hashFiles('latest.json') != ''
+        with:
+          files: latest.json
           draft: true

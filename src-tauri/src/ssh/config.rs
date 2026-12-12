@@ -2,7 +2,7 @@
 //!
 //! Only what NexTerm can represent is read: `Host` blocks (with `*`, `?` and
 //! `!` patterns), `HostName`, `User`, `Port`, `IdentityFile`, `ProxyJump`
-//! (a single hop), `ForwardAgent`, `ServerAliveInterval`, `ConnectTimeout`
+//! (a single hop), `ForwardAgent`, `ForwardX11`, `ServerAliveInterval`, `ConnectTimeout`
 //! and `Include`. As in OpenSSH, the first value found for a keyword wins,
 //! scanning blocks from top to bottom. `Match` blocks are ignored. Anything
 //! NexTerm cannot use is reported per host instead of being silently dropped.
@@ -31,6 +31,7 @@ pub struct SshConfigHost {
     pub identity_file: Option<String>,
     pub proxy_jump: Option<String>,
     pub forward_agent: bool,
+    pub forward_x11: bool,
     pub server_alive_interval: Option<u32>,
     pub connect_timeout: Option<u32>,
     /// Settings present for this host that NexTerm does not import.
@@ -282,6 +283,7 @@ fn resolve(blocks: &[Block], home: &Path) -> Vec<SshConfigHost> {
                         }
                     }
                     "forwardagent" => h.forward_agent = yes(&val),
+                    "forwardx11" => h.forward_x11 = yes(&val),
                     "serveraliveinterval" => h.server_alive_interval = val.parse().ok().filter(|n| *n <= 3600),
                     "connecttimeout" => h.connect_timeout = val.parse().ok().filter(|n| (1..=600).contains(n)),
                     k if IGNORED.contains(&k) => {}
@@ -348,6 +350,7 @@ pub fn to_session_input(h: &SshConfigHost, folder_id: Option<String>, home: &Pat
             connect_timeout_secs: h.connect_timeout,
             keepalive_secs: h.server_alive_interval,
             agent_forwarding: h.forward_agent,
+            x11_forwarding: h.forward_x11,
             ..Default::default()
         },
         tags: vec!["ssh-config".into()],
@@ -406,6 +409,9 @@ pub fn export(sessions: &[Session], all: &[Session]) -> String {
         if s.options.agent_forwarding {
             out.push_str("    ForwardAgent yes\n");
         }
+        if s.options.x11_forwarding {
+            out.push_str("    ForwardX11 yes\n");
+        }
         if let Some(k) = s.options.keepalive_secs.filter(|k| *k > 0) {
             out.push_str(&format!("    ServerAliveInterval {k}\n"));
         }
@@ -448,6 +454,7 @@ Host web-01 web-02
     HostName %h.internal
     ProxyJump bastion
     ForwardAgent yes
+    ForwardX11 yes
     IdentityFile ~/.ssh/deploy_ed25519
 
 Host *.internal !db.internal
@@ -475,6 +482,8 @@ Match host foo
         assert_eq!(w.user.as_deref(), Some("fallback"), "patterns match the alias, not HostName");
         assert_eq!(w.proxy_jump.as_deref(), Some("bastion"));
         assert!(w.forward_agent);
+        assert!(w.forward_x11);
+        assert!(!b.forward_x11);
         assert_eq!(w.identity_file.as_deref(), Some(home().join(".ssh/deploy_ed25519").to_str().unwrap()));
         assert_eq!(w.unsupported, vec!["ProxyCommand nc %h %p".to_string()]);
     }

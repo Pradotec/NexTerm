@@ -145,6 +145,12 @@ pub struct SessionOptions {
     pub working_directory: Option<String>,
     pub jump_host: Option<JumpHost>,
     pub agent_forwarding: bool,
+    /// X11 forwarding to the local X server (SSH only).
+    pub x11_forwarding: bool,
+    /// Local X display; empty means $DISPLAY (or localhost:0.0 on Windows).
+    pub x11_display: Option<String>,
+    /// Use Mosh (UDP, roaming) after logging in over SSH.
+    pub mosh: bool,
     /// RDP
     pub domain: Option<String>,
     pub resolution: Option<String>,

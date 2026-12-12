@@ -19,7 +19,7 @@ static PROVIDER: Once = Once::new();
 // add a C toolchain requirement on Windows. Post-quantum key exchange is not
 // needed for diagnostics.
 #[allow(deprecated)]
-fn ring_provider() -> rustls::crypto::CryptoProvider {
+pub(crate) fn ring_provider() -> rustls::crypto::CryptoProvider {
     rustls::crypto::ring::default_provider()
 }
 

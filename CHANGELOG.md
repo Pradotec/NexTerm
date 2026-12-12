@@ -22,6 +22,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - **Custom keyboard shortcuts:** remap every built-in shortcut in Settings, with conflict detection.
 - **Conditional macro steps:** run a command only if the previous one succeeded or failed (e.g. test → deploy / rollback).
 - **Performance tests** for 1000 sessions and 25–50 concurrent SSH shells (see ROADMAP).
+- **Embedded RDP:** RDP sessions are drawn in the tab by NexTerm's own client (IronRDP): TLS and Network Level Authentication, certificate pinned on first use like an SSH host key (OS-trusted certificates accepted), keyboard, mouse, wheel, Ctrl+Alt+Del, typed clipboard, bastion tunnelling. The external FreeRDP / mstsc launcher remains one click away.
+- **X11 forwarding:** per SSH session; the server only gets a random cookie, NexTerm swaps in the real one locally. Works with VcXsrv / X410 / Xming (Windows), XQuartz (macOS) and Xorg / XWayland (Linux). `ForwardX11` is read from and written to `~/.ssh/config`.
+- **Mosh:** per SSH session; NexTerm logs in over SSH (host key and vault as usual), starts `mosh-server` and runs the local `mosh-client` in a terminal tab.
+- **Monitoring for macOS, FreeBSD and Windows servers:** the status bar and the monitoring page detect the server OS and use a read-only probe for it (sysctl / vm_stat / netstat, or PowerShell CIM over Windows OpenSSH).
+- **Encrypted file vault:** where no OS keyring exists (headless Linux, or `NEXTERM_VAULT=file`), secrets are kept in `vault.json`, encrypted with XChaCha20-Poly1305 under an Argon2id key derived from a master password asked at startup, instead of being lost at exit.
+- **Release pipeline:** draft releases with signed updater artifacts and `latest.json`, and Windows code signing (certificate or Azure Trusted Signing), each enabled by its repository secrets.
 - **Production readiness (Phase 7):** database backup & restore (manual and daily automatic), local crash reports, error isolation per view, "Check for updates".
 
 ## [0.1.0] — 2026-12-10

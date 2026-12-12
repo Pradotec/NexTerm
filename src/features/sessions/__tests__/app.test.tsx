@@ -319,3 +319,30 @@ describe("Dockable panels", () => {
     await waitFor(() => expect(screen.queryByRole("complementary", { name: "Details" })).not.toBeInTheDocument());
   });
 });
+
+describe("Encrypted file vault", () => {
+  it("asks for a master password, creates the vault, and reports wrong passwords", async () => {
+    const user = userEvent.setup();
+    mockState.fileVault = { password: null, unlocked: false };
+    renderApp();
+    const create = await screen.findByRole("dialog", { name: "Create the encrypted vault" });
+    await user.type(within(create).getByLabelText("Master password"), "correct horse");
+    await user.type(within(create).getByLabelText("Confirm master password"), "different!");
+    await user.click(within(create).getByRole("button", { name: /Create vault/ }));
+    expect(await within(create).findByText("The two passwords differ.")).toBeInTheDocument();
+    await user.clear(within(create).getByLabelText("Confirm master password"));
+    await user.type(within(create).getByLabelText("Confirm master password"), "correct horse");
+    await user.click(within(create).getByRole("button", { name: /Create vault/ }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(mockState.fileVault).toEqual({ password: "correct horse", unlocked: true });
+
+    mockState.fileVault.unlocked = false;
+    await user.click(within(sidebar()).getByRole("button", { name: "Credential Vault" }));
+    await user.click(await screen.findByRole("button", { name: /Lock/ }));
+    await user.click(await screen.findByRole("button", { name: /^Unlock$/ }));
+    const unlock = await screen.findByRole("dialog", { name: "Unlock the vault" });
+    await user.type(within(unlock).getByLabelText("Master password"), "wrong one");
+    await user.click(within(unlock).getByRole("button", { name: /Unlock/ }));
+    expect(await within(unlock).findByText("wrong master password")).toBeInTheDocument();
+  });
+});

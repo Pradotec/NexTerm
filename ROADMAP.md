@@ -30,7 +30,8 @@ service in CI or in development; everything else is covered by unit/UI tests onl
 - ✅ Terminal resizing, multiple tabs, horizontal/vertical splits, synchronized input
 - ✅ Telnet (option negotiation, NAWS) — **tested** against a scripted server; Serial (serialport) — unit tested only
 - ✅ Agent forwarding (per session, off by default, never to the bastion; tested end to end against OpenSSH with a real ssh-agent)
-- ⬜ X11 forwarding, Mosh
+- ✅ X11 forwarding (random fake cookie, real cookie swapped locally; **tested** against OpenSSH with a real Xvfb and xdpyinfo)
+- ✅ Mosh (login and host-key check over SSH, then the local mosh-client; **tested** against a real mosh-server). No official Windows mosh-client
 - ✅ OpenSSH `~/.ssh/config` import (Host patterns, Include, ProxyJump linked to the bastion session; unsupported options listed) and export
 
 ## Phase 3 — SFTP and editor ✅
@@ -50,8 +51,9 @@ service in CI or in development; everything else is covered by unit/UI tests onl
 
 ## Phase 5 — Remote desktop 🟡
 - ✅ VNC viewer embedded in a tab: own RFB 3.3–3.8 client in Rust (None / VNC auth; ZRLE, CopyRect, Raw, DesktopSize), scaling, full screen, clipboard, Ctrl+Alt+Del, reconnect, bastion tunnelling — **tested** against x11vnc
-- 🟡 RDP: launches FreeRDP (or `mstsc` on Windows / Microsoft Remote Desktop on macOS) in its own window, password via stdin only, optional SSH tunnel. Not embedded in the tab; **not yet tested against a real RDP server**
-- ⬜ Embedded RDP rendering (FreeRDP library binding), multi-monitor
+- ✅ RDP embedded in the tab (IronRDP): TLS + NLA (CredSSP/NTLM), certificate pinning like SSH host keys, keyboard (scancodes), mouse, wheel, typed clipboard, reactivation on server resize, bastion tunnelling — **tested** against xrdp (rendering and typing checked)
+- ✅ RDP can still be handed to FreeRDP / `mstsc` / Microsoft Remote Desktop in its own window
+- ⬜ RDP clipboard / audio / drive redirection and multi-monitor in the tab; not yet tested against a Windows RDP server
 
 ## Phase 6 — Network tools and monitoring ✅
 
@@ -69,8 +71,9 @@ service in CI or in development; everything else is covered by unit/UI tests onl
 - ✅ Backup & restore of the whole database (manual + daily automatic, last 7 kept); restore applied at restart, previous database kept
 - ✅ Local crash reports (panic hook, nothing uploaded) and per-view error isolation
 - ✅ "Check for updates" UI using the signed Tauri updater
-- 🟡 Updater: needs a signing key pair and a published `latest.json` before it can deliver updates
-- ⬜ Code signing certificate
+- ✅ Release workflow: draft release, signed updater artifacts and `latest.json` when `TAURI_SIGNING_PRIVATE_KEY` exists; Authenticode signing with a `.pfx` secret or Azure Trusted Signing
+- 🟡 Needs the maintainer's updater key pair (public key in `tauri.conf.json`) and a published release before updates are delivered
+- ⬜ Code signing certificate (purchase)
 - 🟡 Performance measurements (Linux container, release build, local OpenSSH; `cargo test --release -- --ignored perf_`):
   - 1000 sessions in 20 folders: 1.1 ms per insert, full list 28 ms, bulk update of 500 in 22 ms, reopen + list 26 ms, database 1.3 MB.
   - 25 concurrent SSH shells: all answering in 0.25 s (connect p50 96 ms), backend memory +2.4 MB.

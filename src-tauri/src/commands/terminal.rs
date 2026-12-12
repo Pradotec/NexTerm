@@ -197,6 +197,8 @@ pub(crate) async fn resolve_target(
             k => Some(Duration::from_secs(k as u64)),
         },
         agent_forwarding: s.options.agent_forwarding,
+        // Set by connect_ssh only: other uses of the connection never get X11.
+        x11: None,
     })
 }
 
@@ -268,8 +270,18 @@ pub async fn connect_ssh(
     });
     let _ = state.db.record_connection_event(&session, "attempt", None).await;
 
+    if session.options.mosh {
+        return connect_mosh(&state, &session, secret.as_ref(), cols, rows, on_event).await;
+    }
+    let x11 = if session.options.x11_forwarding {
+        Some(ssh::x11::X11Forward::new(ssh::x11::resolve_display(session.options.x11_display.as_deref())?))
+    } else {
+        None
+    };
+
     let result = async {
-        let target = resolve_target(&state.db, state.vault.as_ref(), &session, secret.as_ref()).await?;
+        let mut target = resolve_target(&state.db, state.vault.as_ref(), &session, secret.as_ref()).await?;
+        target.x11 = x11.clone();
         let jump = resolve_jump(&state.db, state.vault.as_ref(), &session).await?;
         ssh::connect(&state.db, target, jump).await
     }
@@ -301,6 +313,7 @@ pub async fn connect_ssh(
         env: session.options.env.iter().map(|e| (e.name.clone(), e.value.clone())).collect(),
         startup_command: session.options.startup_command.clone(),
         agent_forwarding: session.options.agent_forwarding,
+        x11,
     };
     let handle = Arc::new(handle);
     let tx = match ssh::start_shell(handle.clone(), jump, opts, sink).await {
@@ -315,6 +328,76 @@ pub async fn connect_ssh(
     let _ = state.db.record_connection_event(&session, "connected", None).await;
     tracing::info!(terminal = %id, host = %session.host, "ssh session opened");
     crate::commands::tools::auto_start_tunnels(&state, &session.id).await;
+    Ok(info)
+}
+
+/// Mosh: log in over SSH (host key + vault as usual), start mosh-server,
+/// close SSH, then run the local mosh-client in a pseudo-terminal.
+async fn connect_mosh(
+    state: &AppState,
+    session: &Session,
+    secret: Option<&OneTimeSecret>,
+    cols: u16,
+    rows: u16,
+    on_event: Channel<TerminalEvent>,
+) -> AppResult<TerminalInfo> {
+    if session.options.jump_host.as_ref().and_then(|j| j.session_id.as_ref()).is_some() {
+        return Err(AppError::Validation(
+            "Mosh cannot go through a bastion: its UDP traffic must reach the server directly".into(),
+        ));
+    }
+    let client = ssh::mosh::find_client()?;
+    let _ = state.db.record_connection_event(session, "attempt", None).await;
+    let result = async {
+        let target = resolve_target(&state.db, state.vault.as_ref(), session, secret).await?;
+        let port = target.port;
+        let (handle, _) = ssh::connect(&state.db, target, None).await?;
+        let started = ssh::mosh::start_server(&handle).await;
+        let _ = handle.disconnect(russh::Disconnect::ByApplication, "", "en").await;
+        let connect = started?;
+        let host = session.host.trim_start_matches('[').trim_end_matches(']').to_string();
+        let ip = tokio::net::lookup_host((host.as_str(), port))
+            .await
+            .ok()
+            .and_then(|mut a| a.next())
+            .map(|a| a.ip().to_string())
+            .ok_or_else(|| AppError::Ssh(format!("cannot resolve {host}")))?;
+        Ok::<_, AppError>((ip, connect))
+    }
+    .await;
+    let (ip, connect) = match result {
+        Ok(v) => v,
+        Err(e) => {
+            if !matches!(e, AppError::AuthRequired(_) | AppError::HostKeyUnknown(_)) {
+                let _ = state.db.record_connection_event(session, "error", Some(&e.to_string())).await;
+            }
+            return Err(e);
+        }
+    };
+    let id = new_id();
+    let info = TerminalInfo {
+        id: id.clone(),
+        kind: "mosh".into(),
+        session_id: Some(session.id.clone()),
+        title: session.name.clone(),
+    };
+    let sink = make_sink(on_event, state.terminals.clone(), id.clone(), state.db.clone(), Some(session.clone()));
+    let mut env = vec![("MOSH_KEY".to_string(), connect.key)];
+    env.extend(ssh::mosh::client_locale_env());
+    env.extend(session.options.env.iter().map(|e| (e.name.clone(), e.value.clone())));
+    let spec = LocalSpawn {
+        program: client.to_string_lossy().into_owned(),
+        args: vec![ip, connect.port.to_string()],
+        cwd: None,
+        env,
+        cols,
+        rows,
+    };
+    let tx = spawn_local(spec, sink, Box::new(|| {}))?;
+    state.terminals.register(info.clone(), tx);
+    let _ = state.db.mark_session_connected(&session.id).await;
+    let _ = state.db.record_connection_event(session, "connected", None).await;
+    tracing::info!(terminal = %id, host = %session.host, "mosh session opened");
     Ok(info)
 }
 

@@ -47,6 +47,10 @@
 * Leave the credential empty to be asked at connect time (the value is used once and not stored).
 * Or create a credential in **Credential Vault** and pick it in the session. It is stored in Windows
   Credential Manager / macOS Keychain / Secret Service.
+* On a Linux machine without a keyring, NexTerm keeps secrets in an encrypted vault file instead. It asks
+  you to choose a master password the first time, then to unlock the vault at each start (**Later** lets
+  you work without it: connections ask for passwords). There is no way to recover a forgotten master
+  password.
 * The first connection to a server shows its host-key fingerprint. Verify it before clicking **Trust**.
   If a server's key changes, NexTerm refuses to connect; remove the old key in the vault view only if
   the change is legitimate.
@@ -63,7 +67,14 @@
 * **Server status bar**: under a connected SSH terminal, a bar shows the server's CPU (with a short
   history curve), memory, upload/download, uptime, user and disk usage (orange from 80 %, red from 90 %).
   Hover an item for details. It refreshes every 3 s over the terminal's own connection; change the
-  interval or turn it off in Settings → Terminal, or hide it with its ✕. Linux servers only.
+  interval or turn it off in Settings → Terminal, or hide it with its ✕. Works with Linux, macOS, FreeBSD
+  and Windows (OpenSSH) servers.
+* **X11 forwarding** (session editor, SSH options): graphical programs started on the server (`xclock`, `gedit`…)
+  open on your screen. Start a local X server first: VcXsrv, X410 or Xming on Windows (display
+  `localhost:0.0`), XQuartz on macOS. The server needs `X11Forwarding yes` and `xauth`.
+* **Mosh** (session editor → **Use Mosh**): keeps the session alive across network changes and sleep.
+  The server needs `mosh-server` and UDP ports 60000–61000 open; this computer needs `mosh-client`
+  (`apt install mosh`, `brew install mosh`; there is no official Windows build).
 
 ## Files (SFTP)
 * Right-click an SSH session → **Open SFTP browser**. Local files are on the left, remote on the right.
@@ -94,8 +105,12 @@
 
 ## Remote desktop
 * **VNC** sessions open in a tab. Use the toolbar for scaling, full screen, Ctrl+Alt+Del and clipboard.
-* **RDP** sessions start FreeRDP (Linux/macOS — install it first) or the Windows Remote Desktop client in
-  their own window. Closing the NexTerm tab ends the session.
+* **RDP** sessions open in a tab too. The desktop takes the size of the tab (or the resolution set in the
+  session). The first connection shows the server's certificate fingerprint: compare it with the one your
+  administrator gives you, then **Trust and connect**; your password is only sent after that. The toolbar
+  has scaling, Ctrl+Alt+Del, **Type clipboard** (types the local clipboard text into the remote desktop),
+  full screen and **Open in external client**, which hands the session to FreeRDP or the Windows Remote
+  Desktop client for multi-monitor, drives, printers or audio.
 
 ## Network tools and monitoring
 * **Network Tools** (sidebar): ping, traceroute, DNS, WHOIS, port check, HTTP, TLS, bandwidth and more.

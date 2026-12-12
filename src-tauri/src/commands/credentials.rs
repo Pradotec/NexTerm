@@ -1,7 +1,7 @@
 use serde::Serialize;
 use tauri::State;
 
-use crate::error::AppResult;
+use crate::error::{AppError, AppResult};
 use crate::models::{Credential, CredentialInput, HostKeyPrompt, KnownHost};
 use crate::state::AppState;
 
@@ -35,13 +35,49 @@ pub async fn delete_credential(state: State<'_, AppState>, id: String) -> AppRes
 pub struct VaultInfo {
     pub backend: String,
     pub persistent: bool,
+    /// "os", "file" (encrypted, master password) or "memory".
+    pub kind: &'static str,
+    /// File vault only: true until the master password is entered.
+    pub locked: bool,
+    /// File vault only: false before the master password has been chosen.
+    pub initialized: bool,
 }
 
 #[tauri::command]
 pub fn vault_info(state: State<'_, AppState>) -> VaultInfo {
     let backend = state.vault.backend_name().to_string();
-    let persistent = !backend.starts_with("In-memory");
-    VaultInfo { backend, persistent }
+    if let Some(f) = state.vault.file_vault() {
+        return VaultInfo { backend, persistent: true, kind: "file", locked: f.is_locked(), initialized: f.exists() };
+    }
+    let memory = backend.starts_with("In-memory");
+    VaultInfo {
+        backend,
+        persistent: !memory,
+        kind: if memory { "memory" } else { "os" },
+        locked: false,
+        initialized: true,
+    }
+}
+
+/// Unlocks the encrypted file vault, or creates it with this master password on first use.
+/// The password only lives in memory during key derivation; it is never stored or logged.
+#[tauri::command]
+pub async fn vault_unlock(state: State<'_, AppState>, password: String) -> AppResult<()> {
+    let vault = state.vault.clone();
+    let password = zeroize::Zeroizing::new(password);
+    tokio::task::spawn_blocking(move || match vault.file_vault() {
+        Some(f) => f.unlock(&password),
+        None => Err(AppError::Validation("the OS credential store does not need unlocking".into())),
+    })
+    .await
+    .map_err(|e| AppError::Vault(e.to_string()))?
+}
+
+#[tauri::command]
+pub fn vault_lock(state: State<'_, AppState>) {
+    if let Some(f) = state.vault.file_vault() {
+        f.lock();
+    }
 }
 
 #[tauri::command]

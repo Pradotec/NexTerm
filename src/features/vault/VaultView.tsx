@@ -1,6 +1,7 @@
 import { useState } from "react";
+import { openVaultUnlock } from "./VaultUnlock";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { KeyRound, Pencil, Plus, ShieldCheck, ShieldAlert, Trash2, Fingerprint } from "lucide-react";
+import { KeyRound, Pencil, Plus, ShieldCheck, ShieldAlert, Trash2, Fingerprint, Lock, LockKeyhole } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/ipc";
 import { qk, useCredentialMutations, useCredentials, useVaultInfo } from "@/hooks/useData";
@@ -124,7 +125,33 @@ export function VaultView() {
           <div className="text-fg-2">
             Backend: <span className="font-medium text-fg">{vault.data?.backend ?? "…"}</span>
             {vault.data?.persistent === false && <span className="ml-2 text-warning">— no OS vault available: secrets are kept in memory only and lost on exit.</span>}
+            {vault.data?.kind === "file" && (
+              <span className="ml-2">
+                — encrypted with your master password (Argon2id + XChaCha20-Poly1305),{" "}
+                {vault.data.locked ? <span className="text-warning">locked</span> : <span className="text-success">unlocked</span>}
+              </span>
+            )}
           </div>
+          {vault.data?.kind === "file" && (
+            <div className="ml-auto">
+              {vault.data.locked ? (
+                <Button size="sm" onClick={openVaultUnlock}>
+                  <LockKeyhole /> {vault.data.initialized ? "Unlock" : "Create vault"}
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={async () => {
+                    await api.vaultLock();
+                    await qc.invalidateQueries({ queryKey: qk.vault });
+                  }}
+                >
+                  <Lock /> Lock
+                </Button>
+              )}
+            </div>
+          )}
         </div>
 
         <section className="rounded-lg border border-border bg-sidebar">

@@ -28,6 +28,11 @@ Do not open public issues for security problems.
 | Network exposure | NexTerm opens no listening ports except tunnels the user starts (bound to `127.0.0.1` by default; another address shows a warning) and the private loopback port used to tunnel RDP through a bastion. It contacts no service on its own: update checks, public-IP lookup and every network tool run only on explicit user action. |
 | Network diagnostics misuse | No automatic scanning. Port checks need an explicit host and port list (max 1024 ports, confirmation above 20). Hosts are validated (no option-looking values) and system tools are started without a shell. |
 | Weak TLS | HTTP tester, TLS inspection and bandwidth test use rustls with certificate verification always on; there is no "ignore certificate" option. TLS inspection completes a handshake to read the chain but sends no data. The updater verifies signatures with NexTerm's public key. |
+| Man-in-the-middle on RDP | The embedded RDP client reads the server certificate during the TLS handshake and checks it **before** any credential is sent: certificates trusted by the OS are accepted, any other one is shown with its SHA-256 fingerprint and must be trusted explicitly, then is pinned in the known-hosts store; a changed certificate is refused. NLA (CredSSP/NTLM) is used when offered; Kerberos is not attempted, so no KDC is contacted. |
+| X11 forwarding | Off by default. The server receives a random fake MIT cookie; each X11 channel must present it, and NexTerm swaps in the real local cookie only after checking it (constant-time comparison). X11 channels are refused on connections where forwarding was not enabled. Remote X clients can still read what is shown on the forwarded display, as with `ssh -X`: enable it only for trusted servers. |
+| Mosh | The login, host-key check and authentication go through NexTerm's SSH client. `mosh-server` is started with a fixed command line; its session key is passed to `mosh-client` through the child's environment only and never logged. |
+| Encrypted file vault | Used only when no OS keyring exists. Argon2id (64 MiB, 3 passes) derives the key from a master password that is never stored; XChaCha20-Poly1305 encrypts the whole vault, so tampering is detected. The file is owner-only and replaced atomically; the master password is wiped from memory after use. |
+| Release integrity | Updates are only installed when signed with the maintainer's updater key (public key in the app). Signing keys and certificates live in repository secrets and are only used by the tag-triggered release workflow, which publishes drafts for a maintainer to review. |
 | Secrets in RDP command lines | The RDP password is written to FreeRDP's stdin; it never appears in arguments, `.rdp` files or logs, and client output is filtered before display. |
 | Unattended command execution | Macros, multi-exec and macro shortcuts always show a preview first; dangerous patterns (`rm -rf`, `mkfs`, `dd of=/dev`, shutdown…) and production targets require an extra confirmation. Disconnected targets are reported as skipped. Monitoring runs a fixed read-only command. |
 | Files dropped from the OS | The webview cannot read paths on disk, so dropped files are streamed to `drop/<uuid>/` under NexTerm's own data folder. The stage id must be a UUID and every relative path is checked (no `..`, `.`, empty segments, drive prefixes or control characters) and joined with `safe_join`. Staged copies are deleted after the upload and the folder is wiped at every start. |
@@ -35,7 +40,7 @@ Do not open public issues for security problems.
 | OpenSSH config import | `~/.ssh/config` is only read (1 MB limit, `Include` depth 8, loops refused). Nothing in it is executed: `ProxyCommand`, `LocalCommand`, `Match exec` and other unsupported options are listed in the preview and ignored. Host names and users go through the normal validation, so option-looking values such as `-oProxyCommand=…` are rejected. The export contains no passwords or key passphrases. |
 | SSH agent forwarding | Off by default, enabled per session with a warning. Agent channels are refused unless enabled for that session, and never accepted from the bastion. Keys stay in the local agent: the server can ask for signatures only while the connection is open. |
 | Conditional macro steps | Conditions only decide whether a step the user wrote and previewed runs; they never add commands. They need exit codes, so they are refused when typing into terminals. |
-| Server status bar | Runs one fixed, read-only command (`/proc`, `df`, `hostname`, `id -un`) on the terminal's existing SSH connection; nothing typed by the user is ever included. It only runs for the visible tab, never logs to history, never closes the connection and stops after three failures. Can be turned off in Settings. |
+| Server status bar | Runs one fixed, read-only command on the terminal's existing SSH connection (`/proc`, `df`, `hostname`, `id -un` on Linux; `sysctl`, `vm_stat`, `netstat`, `df` on macOS/FreeBSD; a PowerShell CIM query passed with `-EncodedCommand` on Windows); the OS is detected once with `uname -s`; nothing typed by the user is ever included. It only runs for the visible tab, never logs to history, never closes the connection and stops after three failures. Can be turned off in Settings. |
 | Backups | Backups contain metadata and credential *references* only. Restores are validated before being applied and the previous database is kept. |
 | Crash reports | Written locally only, never uploaded. They contain the panic message (truncated), location and backtrace; NexTerm never formats secrets into panic messages. |
 | Accidental actions on production | Sessions carry an environment; PRODUCTION is highlighted everywhere and connecting asks for confirmation (configurable). Synchronized input shows a persistent warning banner. |
@@ -44,15 +49,20 @@ Do not open public issues for security problems.
 
 ## Residual risks / known limitations
 
-* If the OS vault is unavailable (e.g. headless Linux without a Secret Service), NexTerm falls back to an
-  in-memory store and shows a persistent warning; secrets are then not persisted.
+* If the OS vault is unavailable (e.g. headless Linux without a Secret Service), NexTerm uses the encrypted
+  vault file; its strength depends on the master password chosen. Until it is unlocked, saved secrets
+  cannot be used (connections ask for passwords instead).
 * Private key files stay where the user keeps them; keys generated or imported in the key manager are stored
   in NexTerm's data folder (owner-only permissions on Unix) and encrypted when given a passphrase.
 * Telnet and VNC without TLS are clear-text protocols; NexTerm warns about Telnet and offers SSH tunnelling
   through a bastion for VNC and RDP.
-* Remote desktop clients started for RDP are separate programs whose own security is outside NexTerm.
+* Remote desktop clients started for RDP (when the session is handed to FreeRDP / mstsc) are separate
+  programs whose own security is outside NexTerm. The embedded client does not redirect clipboard, drives
+  or devices.
+* The embedded RDP engine is pinned to a reviewed IronRDP commit (the released crates conflict with the SSH
+  library); it is updated deliberately, never automatically.
 * A local attacker with the user's OS session can use the user's vault — this is inherent to OS vaults.
-* Code signing is prepared (`certificateThumbprint`, `digestAlgorithm`) but requires a certificate.
+* Code signing is wired in the release workflow but requires a certificate (or Azure Trusted Signing).
 
 ## Secure development rules
 

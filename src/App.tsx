@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { VaultUnlockHost } from "@/features/vault/VaultUnlock";
 import { Toaster } from "sonner";
 import { TitleBar } from "@/layouts/TitleBar";
 import { TabBar } from "@/layouts/TabBar";
@@ -170,6 +171,7 @@ export default function App() {
       <SshPromptHost />
       <MacroShortcutHost />
       <CrashNotice />
+      <VaultUnlockHost />
       <Toaster
         theme={resolveDesign(settings["appearance.theme"], settings["appearance.followSystem"], prefersDarkScheme()).mode}
         position="bottom-right"

@@ -15,6 +15,8 @@ interface MockState {
   settings: Record<string, unknown>;
   credentials: (Credential & { secret?: string })[];
   layouts: Record<string, unknown>;
+  /** Simulated encrypted file vault (tests); absent = OS / in-memory vault. */
+  fileVault?: { password: string | null; unlocked: boolean };
 }
 
 const now = () => new Date().toISOString();
@@ -34,6 +36,7 @@ export function resetMockBackend() {
   mockState.settings = {};
   mockState.credentials = [];
   mockState.layouts = {};
+  delete mockState.fileVault;
 }
 
 function fail(kind: string, message: string): never {
@@ -211,7 +214,24 @@ const handlers: Record<string, Handler> = {
   delete_credential: ({ id }) => {
     mockState.credentials = mockState.credentials.filter((c) => c.id !== id);
   },
-  vault_info: () => (demoMode ? { backend: "Windows Credential Manager", persistent: true } : { backend: "Preview (in-memory)", persistent: false }),
+  vault_info: () =>
+    demoMode
+      ? { backend: "Windows Credential Manager", persistent: true, kind: "os", locked: false, initialized: true }
+      : mockState.fileVault
+        ? { backend: "Encrypted file vault", persistent: true, kind: "file", locked: !mockState.fileVault.unlocked, initialized: !!mockState.fileVault.password }
+        : { backend: "Preview (in-memory)", persistent: false, kind: "memory", locked: false, initialized: true },
+  vault_unlock: (a) => {
+    const v = mockState.fileVault;
+    if (!v) fail("validation", "the OS credential store does not need unlocking");
+    if (!v.password) {
+      if (a.password.length < 8) fail("validation", "the master password needs at least 8 characters");
+      v.password = a.password;
+    } else if (v.password !== a.password) fail("vault", "wrong master password");
+    v.unlocked = true;
+  },
+  vault_lock: () => {
+    if (mockState.fileVault) mockState.fileVault.unlocked = false;
+  },
   trust_host_key: () => undefined,
   list_known_hosts: () => [],
   remove_known_host: () => undefined,

@@ -45,6 +45,8 @@ pub struct SshTarget {
     /// Lets the server reach the local SSH agent (ForwardAgent). Only the
     /// final target ever gets it, never a bastion.
     pub agent_forwarding: bool,
+    /// X11 forwarding state for this connection (final target only).
+    pub x11: Option<Arc<super::x11::X11Forward>>,
 }
 
 #[derive(Debug, Clone)]
@@ -56,6 +58,8 @@ pub struct ShellOptions {
     pub startup_command: Option<String>,
     /// Ask the server to forward agent requests on this shell.
     pub agent_forwarding: bool,
+    /// Ask the server for X11 forwarding on this shell (fake cookie).
+    pub x11: Option<Arc<super::x11::X11Forward>>,
 }
 
 #[derive(Default)]
@@ -74,6 +78,8 @@ pub struct ClientHandler {
     forwards: ForwardMap,
     /// Agent channels are refused unless agent forwarding was enabled.
     allow_agent: bool,
+    /// X11 channels are refused unless X11 forwarding was enabled.
+    x11: Option<Arc<super::x11::X11Forward>>,
 }
 
 pub fn describe_key(host: &str, port: u16, key: &PublicKey) -> HostKeyPrompt {
@@ -171,6 +177,29 @@ impl client::Handler for ClientHandler {
         }
         Ok(())
     }
+
+    /// The server relays a remote X client. Refused unless X11 forwarding
+    /// was enabled; the relay itself checks the fake cookie.
+    async fn server_channel_open_x11(
+        &mut self,
+        channel: russh::Channel<client::Msg>,
+        _originator_address: &str,
+        _originator_port: u32,
+        reply: client::ChannelOpenHandle,
+        _session: &mut client::Session,
+    ) -> Result<(), Self::Error> {
+        let Some(x11) = self.x11.clone() else {
+            drop(reply);
+            return Ok(());
+        };
+        reply.accept().await;
+        tokio::spawn(async move {
+            if let Err(e) = x11.relay(channel.into_stream()).await {
+                tracing::warn!("X11 forwarding: {e}");
+            }
+        });
+        Ok(())
+    }
 }
 
 trait AgentStream: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send {}
@@ -233,12 +262,12 @@ pub async fn connect_with_forwards(
 ) -> AppResult<(SshHandle, Option<SshHandle>)> {
     match jump {
         None => {
-            let h = connect_direct(db, &target, forwards, target.agent_forwarding).await?;
+            let h = connect_direct(db, &target, forwards, target.agent_forwarding, target.x11.clone()).await?;
             let h = authenticate(h, &target).await?;
             Ok((h, None))
         }
         Some(j) => {
-            let jh = connect_direct(db, &j, ForwardMap::default(), false).await?;
+            let jh = connect_direct(db, &j, ForwardMap::default(), false, None).await?;
             let jh = authenticate(jh, &j).await?;
             let channel =
                 jh.channel_open_direct_tcpip(target.host.clone(), target.port as u32, "127.0.0.1", 0).await.map_err(
@@ -253,6 +282,7 @@ pub async fn connect_with_forwards(
                 check: check.clone(),
                 forwards,
                 allow_agent: target.agent_forwarding,
+                x11: target.x11.clone(),
             };
             let fut = client::connect_stream(config(&target), stream, handler);
             let h = tokio::time::timeout(target.connect_timeout, fut)
@@ -265,7 +295,13 @@ pub async fn connect_with_forwards(
     }
 }
 
-async fn connect_direct(db: &Db, target: &SshTarget, forwards: ForwardMap, allow_agent: bool) -> AppResult<SshHandle> {
+async fn connect_direct(
+    db: &Db,
+    target: &SshTarget,
+    forwards: ForwardMap,
+    allow_agent: bool,
+    x11: Option<Arc<super::x11::X11Forward>>,
+) -> AppResult<SshHandle> {
     let check = Arc::new(Mutex::new(KeyCheck::default()));
     let handler = ClientHandler {
         db: db.clone(),
@@ -274,6 +310,7 @@ async fn connect_direct(db: &Db, target: &SshTarget, forwards: ForwardMap, allow
         check: check.clone(),
         forwards,
         allow_agent,
+        x11,
     };
     let host = target.host.trim_start_matches('[').trim_end_matches(']').to_string();
     let fut = client::connect(config(target), (host, target.port), handler);
@@ -436,7 +473,7 @@ pub async fn start_shell(
     sink: OutputSink,
 ) -> AppResult<mpsc::UnboundedSender<TermInput>> {
     let ssh = |e: russh::Error| AppError::Ssh(e.to_string());
-    let channel = handle.channel_open_session().await.map_err(ssh)?;
+    let mut channel = handle.channel_open_session().await.map_err(ssh)?;
     for (k, v) in &opts.env {
         // Servers commonly restrict accepted variables (AcceptEnv); ignore refusals.
         let _ = channel.set_env(false, k.as_str(), v.as_str()).await;
@@ -444,6 +481,27 @@ pub async fn start_shell(
     if opts.agent_forwarding {
         // Best effort: servers may refuse (AllowAgentForwarding no).
         let _ = channel.agent_forward(false).await;
+    }
+    if let Some(x11) = &opts.x11 {
+        channel
+            .request_x11(true, false, super::x11::AUTH_PROTO, x11.fake_cookie_hex(), x11.display().screen())
+            .await
+            .map_err(ssh)?;
+        // The server replies Success/Failure; a refusal (X11Forwarding no,
+        // no xauth there) is reported in the terminal but is not fatal.
+        loop {
+            match channel.wait().await {
+                Some(ChannelMsg::Success) => break,
+                Some(ChannelMsg::Failure) => {
+                    sink(TerminalEvent::Data {
+                        data: "\x1b[33mNexTerm: the server refused X11 forwarding (X11Forwarding no, or xauth is not installed there).\x1b[0m\r\n".into(),
+                    });
+                    break;
+                }
+                Some(_) => continue,
+                None => return Err(AppError::Ssh("channel closed during X11 setup".into())),
+            }
+        }
     }
     channel.request_pty(false, &opts.term, opts.cols as u32, opts.rows as u32, 0, 0, &[]).await.map_err(ssh)?;
     channel.request_shell(true).await.map_err(ssh)?;

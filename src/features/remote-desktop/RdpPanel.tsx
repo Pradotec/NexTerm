@@ -20,7 +20,7 @@ type State =
  * RDP runs in the native client's own window (FreeRDP or Windows' Remote
  * Desktop Connection). This tab tracks and controls that process.
  */
-export function RdpPanel({ session }: { session: Session }) {
+export function RdpPanel({ session, onEmbedded }: { session: Session; onEmbedded?: () => void }) {
   const client = useQuery({ queryKey: ["rdp-client"], queryFn: api.rdpClientInfo, staleTime: 60_000 });
   const [state, setState] = useState<State>({ kind: "idle" });
   const [output, setOutput] = useState<string[]>([]);
@@ -125,6 +125,11 @@ export function RdpPanel({ session }: { session: Session }) {
         )}
 
         <div className="mt-4 flex justify-end gap-2">
+          {onEmbedded && state.kind !== "running" && (
+            <Button variant="ghost" onClick={onEmbedded}>
+              <MonitorPlay /> Show in this tab instead
+            </Button>
+          )}
           {state.kind === "running" ? (
             <Button variant="secondary" onClick={() => idRef.current && api.rdpStop(idRef.current)}>
               <Square /> End session

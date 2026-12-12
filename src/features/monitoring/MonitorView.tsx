@@ -95,7 +95,7 @@ export function MonitorView({ tab }: { tab: Tab }) {
           title={m?.status === "starting" ? "Collecting the first sample…" : "Monitoring is off"}
           action={!running ? <Button onClick={() => start(session.id, session.name, interval)}>Start monitoring</Button> : undefined}
         >
-          NexTerm reads /proc, df and ps over SSH with one read-only command per interval. Nothing is installed on the server and nothing runs until you start it.
+          NexTerm runs one fixed, read-only command per interval over SSH (/proc on Linux, sysctl and vm_stat on macOS and FreeBSD, PowerShell CIM queries on Windows OpenSSH servers). Nothing is installed on the server and nothing runs until you start it.
         </EmptyState>
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto p-4">

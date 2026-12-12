@@ -20,6 +20,9 @@ export interface SessionOptions {
   workingDirectory?: string | null;
   jumpHost?: { sessionId?: string | null } | null;
   agentForwarding?: boolean;
+  x11Forwarding?: boolean;
+  x11Display?: string | null;
+  mosh?: boolean;
   domain?: string | null;
   resolution?: string | null;
   serialPort?: string | null;
@@ -421,6 +424,22 @@ export type VncInput =
   | { type: "key"; keysym: number; down: boolean }
   | { type: "clipboard"; text: string }
   | { type: "refresh" };
+
+export interface RdpViewInfo {
+  id: string;
+  width: number;
+  height: number;
+  viaBastion: boolean;
+}
+
+export type RdpViewEvent = { type: "closed"; reason: string | null };
+
+export type RdpInput =
+  | { type: "pointer"; x: number; y: number; buttons: number }
+  | { type: "wheel"; x: number; y: number; delta: number }
+  | { type: "key"; code: string; down: boolean }
+  | { type: "text"; text: string }
+  | { type: "releaseAll" };
 
 export interface RdpClient {
   kind: "free-rdp3" | "free-rdp2" | "mstsc" | "mac-open";

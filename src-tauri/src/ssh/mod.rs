@@ -10,5 +10,7 @@
 pub mod client;
 pub mod config;
 pub mod keys;
+pub mod mosh;
+pub mod x11;
 
 pub use client::*;

@@ -3,6 +3,7 @@
 //! input is ever interpolated) and parses /proc, df and ps output.
 
 pub mod parse;
+pub mod probes;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -109,7 +110,7 @@ impl MonitorManager {
         interval: Duration,
         on_event: impl Fn(MonitorEvent) + Send + Sync + 'static,
     ) {
-        self.start_with(id, session_id, Conn::Owned(handle, jump), PROBE, interval, on_event)
+        self.start_with(id, session_id, Conn::Owned(handle, jump), true, interval, on_event)
     }
 
     /// Status bar of an SSH terminal: runs `STATUS_PROBE` on the terminal's own
@@ -122,7 +123,7 @@ impl MonitorManager {
         interval: Duration,
         on_event: impl Fn(MonitorEvent) + Send + Sync + 'static,
     ) {
-        self.start_with(id, session_id, Conn::Shared(handle), STATUS_PROBE, interval, on_event)
+        self.start_with(id, session_id, Conn::Shared(handle), false, interval, on_event)
     }
 
     fn start_with(
@@ -130,7 +131,7 @@ impl MonitorManager {
         id: String,
         session_id: String,
         conn: Conn,
-        probe: &'static str,
+        processes: bool,
         interval: Duration,
         on_event: impl Fn(MonitorEvent) + Send + Sync + 'static,
     ) {
@@ -144,10 +145,25 @@ impl MonitorManager {
         tokio::spawn(async move {
             let mut prev: Option<Snapshot> = None;
             let mut failures = 0;
+            // Which fixed probe to run: detected once from `uname -s`.
+            let platform =
+                match tokio::time::timeout(Duration::from_secs(15), ssh::exec(conn.handle(), probes::DETECT, 4096))
+                    .await
+                {
+                    Ok(Ok((code, out))) => probes::platform_from_uname(code, &out),
+                    _ => probes::Platform::Linux,
+                };
+            let probe = probes::probe(platform, processes);
             loop {
                 let handle = conn.handle();
-                let result = tokio::time::timeout(Duration::from_secs(30), ssh::exec(handle, probe, 256 * 1024)).await;
+                let result = tokio::time::timeout(Duration::from_secs(30), ssh::exec(handle, &probe, 256 * 1024)).await;
                 match result {
+                    Ok(Ok((_, out))) if !out.contains("@@end") => {
+                        failures += 1;
+                        on_event(MonitorEvent::Error {
+                            message: "this server does not provide statistics NexTerm can read (Linux, macOS, FreeBSD or Windows)".into(),
+                        });
+                    }
                     Ok(Ok((_, out))) => {
                         failures = 0;
                         let snap = parse::parse(&out);

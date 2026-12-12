@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { mockState, resetMockBackend } from "@/lib/mock-backend";
 import { emptySessionInput } from "@/lib/sessions";
@@ -60,9 +60,12 @@ function wrap(ui: React.ReactNode) {
 describe("remote desktop tab", () => {
   beforeEach(() => resetMockBackend());
 
-  it("launches RDP in the native client and reports it", async () => {
+  it("shows RDP in the tab, and can hand it to the native client", async () => {
     mockState.sessions = [session({ protocol: "rdp", options: { ...emptySessionInput().options, domain: "CORP", resolution: "1600x900" } })];
     wrap(<RemoteDesktopView tab={{ id: "t", kind: "remote-desktop", title: "win-01", sessionId: "rd" }} />);
+    expect(await screen.findByText(/CORP\\admin@win.lan:3389 · 1600×900/)).toBeInTheDocument();
+    expect(screen.getByTestId("rdp-canvas")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Open in external client" }));
     expect(await screen.findByText(/Running in the Remote Desktop Connection \(mstsc\) window/)).toBeInTheDocument();
     expect(screen.getByText(/CORP\\admin@win.lan:3389 · 1600x900/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /End session/ })).toBeInTheDocument();

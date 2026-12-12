@@ -25,6 +25,7 @@ use std::sync::Arc;
 
 use tauri::Manager;
 
+use crate::security::file_vault::FileSecretStore;
 use crate::security::secrets::{MemorySecretStore, OsSecretStore, SecretStore};
 use crate::state::{AppPaths, AppState};
 
@@ -34,9 +35,14 @@ fn init_tracing() {
     let _ = fmt().with_env_filter(filter).with_target(false).try_init();
 }
 
-/// Probes the OS vault once at startup; falls back to an in-memory store
-/// (reported in the UI) when no keyring service is available.
-fn select_vault() -> Arc<dyn SecretStore> {
+/// Probes the OS vault once at startup; falls back to an encrypted file vault
+/// (master password) when no keyring service is available. `NEXTERM_VAULT=file`
+/// forces the file vault.
+fn select_vault(data_dir: std::path::PathBuf) -> Arc<dyn SecretStore> {
+    let file = || -> Arc<dyn SecretStore> { Arc::new(FileSecretStore::new(data_dir.join("vault.json"))) };
+    if std::env::var("NEXTERM_VAULT").as_deref() == Ok("file") {
+        return file();
+    }
     let os = OsSecretStore;
     let probe_key = "nexterm:probe";
     match os.set(probe_key, "ok").and_then(|_| os.get(probe_key)) {
@@ -45,8 +51,8 @@ fn select_vault() -> Arc<dyn SecretStore> {
             Arc::new(os)
         }
         other => {
-            tracing::warn!(error = ?other.err(), "OS credential store unavailable; secrets will not persist");
-            Arc::new(MemorySecretStore::default())
+            tracing::warn!(error = ?other.err(), "OS credential store unavailable; using the encrypted file vault");
+            file()
         }
     }
 }
@@ -105,8 +111,11 @@ pub fn run() {
                     }
                 });
             }
-            let vault = tauri::async_runtime::block_on(async { tokio::task::spawn_blocking(select_vault).await })
-                .unwrap_or_else(|_| Arc::new(MemorySecretStore::default()));
+            let vault_dir = data_dir.clone();
+            let vault = tauri::async_runtime::block_on(async {
+                tokio::task::spawn_blocking(move || select_vault(vault_dir)).await
+            })
+            .unwrap_or_else(|_| Arc::new(MemorySecretStore::default()));
             // Managed editor workspace: recreated empty at every start.
             let edit_dir = app.path().app_cache_dir().unwrap_or_else(|_| data_dir.join("cache")).join("edit");
             let _ = std::fs::remove_dir_all(&edit_dir);
@@ -122,6 +131,7 @@ pub fn run() {
                 sftp: sftp::SftpManager::default(),
                 tunnels: tunnels::TunnelManager::default(),
                 vnc: vnc::VncManager::default(),
+                rdp_view: rdp::embedded::RdpViewManager::default(),
                 rdp: rdp::RdpManager::default(),
                 net: commands::network::NetRuns::default(),
                 monitors: monitoring::MonitorManager::default(),
@@ -136,6 +146,7 @@ pub fn run() {
                         state.terminals.close_all();
                         state.tunnels.stop_all();
                         state.vnc.close_all();
+                        state.rdp_view.close_all();
                         state.rdp.stop_all();
                         state.net.cancel_all();
                         state.monitors.stop_all();
@@ -192,6 +203,8 @@ pub fn run() {
             commands::credentials::update_credential,
             commands::credentials::delete_credential,
             commands::credentials::vault_info,
+            commands::credentials::vault_unlock,
+            commands::credentials::vault_lock,
             commands::credentials::trust_host_key,
             commands::credentials::list_known_hosts,
             commands::credentials::remove_known_host,
@@ -287,6 +300,9 @@ pub fn run() {
             commands::remote::vnc_connect,
             commands::remote::vnc_input,
             commands::remote::vnc_disconnect,
+            commands::remote::rdp_view_connect,
+            commands::remote::rdp_view_input,
+            commands::remote::rdp_view_disconnect,
             commands::remote::rdp_client_info,
             commands::remote::rdp_launch,
             commands::remote::rdp_stop,

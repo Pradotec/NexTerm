@@ -10,6 +10,7 @@ use tokio::net::{TcpListener, TcpStream};
 use crate::commands::terminal::{resolve_jump, OneTimeSecret};
 use crate::error::{AppError, AppResult};
 use crate::models::{new_id, Protocol, Session};
+use crate::rdp::embedded::{EmbedParams, RdpEmbedded, RdpInput, RdpViewEvent};
 use crate::rdp::{self, ClientKind, RdpClient, RdpEvent, RdpParams};
 use crate::ssh::{self, SshHandle};
 use crate::state::AppState;
@@ -143,6 +144,153 @@ pub fn vnc_input(state: State<'_, AppState>, id: String, input: VncInput) -> App
 #[tauri::command]
 pub fn vnc_disconnect(state: State<'_, AppState>, id: String) {
     state.vnc.remove(&id);
+}
+
+// --------------------------------------------------------- embedded RDP ---
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RdpViewInfo {
+    pub id: String,
+    pub width: u16,
+    pub height: u16,
+    pub via_bastion: bool,
+}
+
+/// Opens an RDP session drawn in the tab (IronRDP).
+#[tauri::command]
+pub async fn rdp_view_connect(
+    state: State<'_, AppState>,
+    session_id: String,
+    width: u16,
+    height: u16,
+    secret: Option<OneTimeSecret>,
+    on_event: Channel<RdpViewEvent>,
+    on_frame: Channel<InvokeResponseBody>,
+) -> AppResult<RdpViewInfo> {
+    let s = state.db.get_session(&session_id).await?;
+    if s.protocol != Protocol::Rdp {
+        return Err(AppError::Validation(format!("'{}' is not an RDP session", s.name)));
+    }
+    let username = s.username.clone().filter(|u| !u.trim().is_empty()).ok_or_else(|| {
+        AppError::Validation(format!("'{}' has no user name: set one in the session to connect", s.name))
+    })?;
+    let Some(password) = password_for(&state, &s, secret.as_ref()).await? else {
+        return Err(AppError::AuthRequired(format!("Password for {username} on {}", s.host)));
+    };
+    // Even sizes in a sane range (some servers reject odd widths).
+    let (width, height) = ((width.clamp(640, 4096) / 2) * 2, (height.clamp(480, 4096) / 2) * 2);
+    let (width, height) = match s.options.resolution.as_deref().and_then(parse_resolution) {
+        Some(fixed) => fixed,
+        None => (width, height),
+    };
+    let port = s.port.unwrap_or(3389);
+    let timeout = Duration::from_secs(s.options.connect_timeout_secs.unwrap_or(15) as u64);
+    let _ = state.db.record_connection_event(&s, "attempt", None).await;
+    let result = async {
+        let jump = bastion(&state, &s).await?;
+        let (stream, client_addr, keepalive): (
+            Box<dyn Stream>,
+            std::net::SocketAddr,
+            Option<Box<dyn std::any::Any + Send + Sync>>,
+        ) = match jump {
+            Some(h) => {
+                let ch = h
+                    .channel_open_direct_tcpip(s.host.clone(), port as u32, "127.0.0.1".to_string(), 0)
+                    .await
+                    .map_err(|e| AppError::Ssh(format!("the bastion could not reach {}:{port}: {e}", s.host)))?;
+                (Box::new(ch.into_stream()), ([127, 0, 0, 1], 0).into(), Some(Box::new(h)))
+            }
+            None => {
+                let host = s.host.trim_start_matches('[').trim_end_matches(']').to_string();
+                let sock = tokio::time::timeout(timeout, TcpStream::connect((host.as_str(), port)))
+                    .await
+                    .map_err(|_| AppError::RemoteDesktop(format!("connection to {}:{port} timed out", s.host)))?
+                    .map_err(|e| AppError::RemoteDesktop(format!("cannot connect to {}:{port}: {e}", s.host)))?;
+                let _ = sock.set_nodelay(true);
+                let local = sock.local_addr()?;
+                (Box::new(sock), local, None)
+            }
+        };
+        let via_bastion = keepalive.is_some();
+        let id = new_id();
+        let db = state.db.clone();
+        let session = s.clone();
+        let manager = state.rdp_view.clone();
+        let close_id = id.clone();
+        let params = EmbedParams {
+            host: s.host.clone(),
+            port,
+            username: username.clone(),
+            password,
+            domain: s.options.domain.clone().filter(|d| !d.is_empty()),
+            width,
+            height,
+        };
+        let (size, conn) = tokio::time::timeout(
+            timeout + Duration::from_secs(15),
+            RdpEmbedded::start(
+                &state.db,
+                stream,
+                client_addr,
+                params,
+                move |batch| {
+                    let _ = on_frame.send(InvokeResponseBody::Raw(batch));
+                },
+                move |ev| {
+                    let RdpViewEvent::Closed { reason } = &ev;
+                    manager.remove(&close_id);
+                    let db = db.clone();
+                    let session = session.clone();
+                    let reason = reason.clone();
+                    tokio::spawn(async move {
+                        let event = if reason.is_some() { "error" } else { "disconnected" };
+                        let _ = db.record_connection_event(&session, event, reason.as_deref()).await;
+                    });
+                    let _ = on_event.send(ev);
+                },
+                keepalive,
+            ),
+        )
+        .await
+        .map_err(|_| AppError::RemoteDesktop("the RDP connection timed out".into()))??;
+        state.rdp_view.insert(id.clone(), conn);
+        Ok(RdpViewInfo { id, width: size.width, height: size.height, via_bastion })
+    }
+    .await;
+    match &result {
+        Ok(_) => {
+            let _ = state.db.record_connection_event(&s, "connected", None).await;
+            let _ = state.db.mark_session_connected(&s.id).await;
+        }
+        Err(AppError::AuthRequired(_)) | Err(AppError::HostKeyUnknown(_)) => {}
+        Err(e) => {
+            let _ = state.db.record_connection_event(&s, "error", Some(&e.to_string())).await;
+        }
+    }
+    result
+}
+
+/// "1920x1080" → (1920, 1080); anything else (dynamic, fullscreen) → None.
+fn parse_resolution(r: &str) -> Option<(u16, u16)> {
+    let (w, h) = r.split_once(['x', 'X', '×'])?;
+    let (w, h): (u16, u16) = (w.trim().parse().ok()?, h.trim().parse().ok()?);
+    ((640..=8192).contains(&w) && (480..=8192).contains(&h)).then_some((w, h))
+}
+
+#[tauri::command]
+pub fn rdp_view_input(state: State<'_, AppState>, id: String, input: RdpInput) -> AppResult<()> {
+    if let RdpInput::Text { text } = &input {
+        if text.len() > 64 * 1024 {
+            return Err(AppError::Validation("text is too large".into()));
+        }
+    }
+    state.rdp_view.get(&id)?.send(input)
+}
+
+#[tauri::command]
+pub fn rdp_view_disconnect(state: State<'_, AppState>, id: String) {
+    state.rdp_view.remove(&id);
 }
 
 // ------------------------------------------------------------------ RDP ---

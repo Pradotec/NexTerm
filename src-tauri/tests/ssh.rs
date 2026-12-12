@@ -67,7 +67,7 @@ fn start_sshd() -> Option<Sshd> {
         "Port {port}\nListenAddress 127.0.0.1\nHostKey {d}/host_ed25519\nPidFile {d}/sshd.pid\n\
          AuthorizedKeysFile {d}/authorized_keys\nStrictModes no\nUsePAM no\nPasswordAuthentication no\n\
          KbdInteractiveAuthentication no\nPubkeyAuthentication yes\nPermitRootLogin prohibit-password\n\
-         AllowTcpForwarding yes\nMaxStartups 100\nAcceptEnv NEXTERM_*\nSubsystem sftp internal-sftp\nLogLevel ERROR\n",
+         AllowTcpForwarding yes\nX11Forwarding yes\nX11UseLocalhost yes\nMaxStartups 100\nAcceptEnv NEXTERM_*\nSubsystem sftp internal-sftp\nLogLevel ERROR\n",
         d = d.display()
     );
     std::fs::write(d.join("sshd_config"), config).unwrap();
@@ -100,6 +100,7 @@ fn target(s: &Sshd, key: &str, passphrase: Option<&str>) -> SshTarget {
         connect_timeout: Duration::from_secs(10),
         keepalive: Some(Duration::from_secs(30)),
         agent_forwarding: false,
+        x11: None,
     }
 }
 
@@ -159,6 +160,7 @@ async fn ssh_end_to_end() {
             env: vec![("NEXTERM_TEST".into(), "env-ok".into())],
             startup_command: Some("echo startup-ok".into()),
             agent_forwarding: false,
+            x11: None,
         },
         sink,
     )
@@ -583,6 +585,15 @@ async fn monitoring_end_to_end() {
 
 /// Runs a shell command in a fresh PTY shell and returns its output.
 async fn shell_output(handle: ssh::SshHandle, agent: bool, command: &str) -> String {
+    shell_output_x11(handle, agent, None, command).await
+}
+
+async fn shell_output_x11(
+    handle: ssh::SshHandle,
+    agent: bool,
+    x11: Option<Arc<ssh::x11::X11Forward>>,
+    command: &str,
+) -> String {
     let events = Arc::new(Mutex::new(Vec::<TerminalEvent>::new()));
     let ev = events.clone();
     let sink: OutputSink = Arc::new(move |e| ev.lock().unwrap().push(e));
@@ -593,6 +604,7 @@ async fn shell_output(handle: ssh::SshHandle, agent: bool, command: &str) -> Str
         env: vec![],
         startup_command: None,
         agent_forwarding: agent,
+        x11,
     };
     let tx = ssh::start_shell(Arc::new(handle), None, opts, sink).await.unwrap();
     tx.send(TermInput::Data(format!("{command}; exit\n").into_bytes())).unwrap();
@@ -700,6 +712,7 @@ async fn perf_concurrent_shells() {
                 env: vec![],
                 startup_command: None,
                 agent_forwarding: false,
+                x11: None,
             };
             let tx = ssh::start_shell(Arc::new(h), None, opts, sink).await.unwrap();
             tx.send(TermInput::Data(format!("echo PERF-$(( {i} + 1000 ))\n").into_bytes())).unwrap();
@@ -795,4 +808,137 @@ async fn status_bar_monitor_shares_the_connection() {
     assert!(!handle.is_closed(), "stopping the status bar must not close the terminal's connection");
     let (code, out) = ssh::exec(&handle, "echo still-open", 1024).await.unwrap();
     assert_eq!((code, out.trim()), (Some(0), "still-open"));
+}
+
+/// Kills a helper process when the test ends, whatever happens.
+struct Reap(std::process::Child);
+impl Drop for Reap {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// A real X server (Xvfb) with access control on: only clients presenting
+/// its MIT cookie get in. A remote `xdpyinfo` can only reach it if NexTerm
+/// swaps the fake cookie it gave the server for the real one.
+#[tokio::test(flavor = "multi_thread")]
+async fn x11_forwarding_end_to_end() {
+    let (Some(server), Some(xvfb), Some(xauth)) = (start_sshd(), find("Xvfb", &[]), find("xauth", &[])) else {
+        eprintln!("sshd/Xvfb/xauth not available — skipping X11 forwarding test");
+        return;
+    };
+    if find("xdpyinfo", &[]).is_none() {
+        eprintln!("xdpyinfo not available — skipping X11 forwarding test");
+        return;
+    }
+    let n = (60..99).find(|n| !Path::new(&format!("/tmp/.X11-unix/X{n}")).exists()).unwrap();
+    let auth = server.dir.path().join("xauthority");
+    let cookie: String = (0..16).map(|i| format!("{:02x}", (i * 37 + 11) % 256)).collect();
+    assert!(Command::new(&xauth)
+        .arg("-f")
+        .arg(&auth)
+        .args(["add", &format!(":{n}"), ".", &cookie])
+        .status()
+        .unwrap()
+        .success());
+    let _x = Reap(
+        Command::new(xvfb)
+            .arg(format!(":{n}"))
+            .arg("-auth")
+            .arg(&auth)
+            .args(["-nolisten", "tcp"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let sock = format!("/tmp/.X11-unix/X{n}");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !Path::new(&sock).exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    // `xauth list` (run by NexTerm to read the real cookie) uses XAUTHORITY.
+    std::env::set_var("XAUTHORITY", &auth);
+
+    let db = Db::open_memory().await.unwrap();
+    trust_first(&db, &server).await;
+    let probe = "xdpyinfo >/dev/null 2>&1; echo X11-RC=$?; echo DISP=$DISPLAY";
+
+    let fw = ssh::x11::X11Forward::new(ssh::x11::parse_display(&format!(":{n}")).unwrap());
+    let mut t = target(&server, "id_plain", None);
+    t.x11 = Some(fw.clone());
+    let (h, _) = ssh::connect(&db, t, None).await.unwrap();
+    let out = shell_output_x11(h, false, Some(fw), probe).await;
+    assert!(out.contains("X11-RC=0"), "remote X client could not reach the local X server: {out}");
+    assert!(out.contains("DISP=localhost:"), "DISPLAY not set by the server: {out}");
+
+    // Not enabled: no DISPLAY on the server, nothing reaches the X server.
+    let (h, _) = ssh::connect(&db, target(&server, "id_plain", None), None).await.unwrap();
+    let out = shell_output(h, false, probe).await;
+    assert!(out.contains("X11-RC=") && !out.contains("X11-RC=0"), "X11 must not be forwarded: {out}");
+}
+
+/// Logs in over SSH, starts the real mosh-server, then runs the real
+/// mosh-client in a pseudo-terminal and types a command through it.
+#[tokio::test(flavor = "multi_thread")]
+async fn mosh_end_to_end() {
+    let Some(server) = start_sshd() else {
+        eprintln!("sshd not available — skipping mosh test");
+        return;
+    };
+    let (Some(_), Ok(client)) = (find("mosh-server", &[]), ssh::mosh::find_client()) else {
+        eprintln!("mosh not installed — skipping mosh test");
+        return;
+    };
+    let db = Db::open_memory().await.unwrap();
+    trust_first(&db, &server).await;
+    let (h, _) = ssh::connect(&db, target(&server, "id_plain", None), None).await.unwrap();
+    let connect = match ssh::mosh::start_server(&h).await {
+        Ok(c) => c,
+        Err(e) if e.to_string().contains("locale") => {
+            eprintln!("no UTF-8 locale for mosh-server here — skipping: {e}");
+            return;
+        }
+        Err(e) => panic!("mosh-server: {e}"),
+    };
+    let _ = h.disconnect(russh::Disconnect::ByApplication, "", "en").await;
+
+    let events = Arc::new(Mutex::new(Vec::<TerminalEvent>::new()));
+    let ev = events.clone();
+    let sink: OutputSink = Arc::new(move |e| ev.lock().unwrap().push(e));
+    let tx = nexterm_lib::terminal::local::spawn_local(
+        nexterm_lib::terminal::local::LocalSpawn {
+            program: client.to_string_lossy().into_owned(),
+            args: vec!["127.0.0.1".into(), connect.port.to_string()],
+            cwd: None,
+            env: [vec![("MOSH_KEY".to_string(), connect.key)], ssh::mosh::client_locale_env()].concat(),
+            cols: 120,
+            rows: 30,
+        },
+        sink,
+        Box::new(|| {}),
+    )
+    .unwrap();
+    let text = || -> String {
+        events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|e| if let TerminalEvent::Data { data } = e { Some(data.clone()) } else { None })
+            .collect()
+    };
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    tx.send(TermInput::Data(b"echo MOSH-$((40+2))\n".to_vec())).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !text().contains("MOSH-42") && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(text().contains("MOSH-42"), "no output through mosh: {}", text());
+    tx.send(TermInput::Data(b"exit\n".to_vec())).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while !events.lock().unwrap().iter().any(|e| matches!(e, TerminalEvent::Exit { .. })) && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(events.lock().unwrap().iter().any(|e| matches!(e, TerminalEvent::Exit { .. })), "mosh-client did not exit");
 }
