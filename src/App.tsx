@@ -36,6 +36,7 @@ import { openLocalShell } from "@/features/sessions/connect";
 import { SquareTerminal } from "lucide-react";
 import type { Tab } from "@/stores/workspace";
 import { CrashNotice, ViewErrorBoundary } from "@/features/maintenance/Maintenance";
+import { prefersDarkScheme, resolveDesign } from "@/lib/themes";
 
 function TabContent({ tab, visible }: { tab: Tab; visible: boolean }) {
   switch (tab.kind) {
@@ -163,7 +164,7 @@ export default function App() {
       <MacroShortcutHost />
       <CrashNotice />
       <Toaster
-        theme={settings["appearance.theme"] === "light" ? "light" : "dark"}
+        theme={resolveDesign(settings["appearance.theme"], settings["appearance.followSystem"], prefersDarkScheme()).mode}
         position="bottom-right"
         toastOptions={{ style: { background: "var(--nx-panel)", border: "1px solid var(--nx-border)", color: "var(--nx-text)" } }}
       />

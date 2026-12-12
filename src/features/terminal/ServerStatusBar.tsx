@@ -79,7 +79,7 @@ function Cell({ title, children, className }: { title?: string; children: React.
     <div
       title={title}
       className={cn(
-        "flex h-[20px] shrink-0 items-center gap-1.5 rounded-[2px] border border-[#3a424e] bg-[#181c22] px-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] [&_svg.lucide]:size-[15px]",
+        "flex h-[20px] shrink-0 items-center gap-1.5 rounded-[2px] border border-border bg-bg px-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] [&_svg.lucide]:size-[15px]",
         className,
       )}
     >
@@ -146,7 +146,7 @@ export function ServerStatusBar({ terminalId }: { terminalId: string }) {
     </button>
   );
 
-  const bar = "flex h-[26px] shrink-0 items-center gap-[3px] overflow-hidden border-t border-[#2a313b] bg-[#111418] px-[3px] text-[12px] whitespace-nowrap text-fg";
+  const bar = "flex h-[26px] shrink-0 items-center gap-[3px] overflow-hidden border-t border-border bg-sidebar px-[3px] text-[12px] whitespace-nowrap text-fg";
 
   if (!sample) {
     return (

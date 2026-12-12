@@ -1,11 +1,15 @@
 import { create } from "zustand";
 import { api } from "@/lib/ipc";
+import { designVariables, resolveDesign, type DesignId } from "@/lib/themes";
 
-export type ThemeMode = "dark" | "light" | "system";
+/** A design id (see lib/themes), or the legacy values "dark" / "light" / "system". */
+export type ThemeMode = DesignId | "dark" | "light" | "system";
 export type CursorStyle = "block" | "bar" | "underline";
 
 export interface Settings {
   "appearance.theme": ThemeMode;
+  /** Use Paper while the OS is in light mode, the chosen design otherwise. */
+  "appearance.followSystem": boolean;
   "appearance.accent": string;
   "appearance.density": "comfortable" | "compact";
   "appearance.uiFontSize": number;
@@ -39,7 +43,8 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  "appearance.theme": "dark",
+  "appearance.theme": "nexterm",
+  "appearance.followSystem": false,
   "appearance.accent": "#5B9CF5",
   "appearance.density": "comfortable",
   "appearance.uiFontSize": 13,
@@ -107,11 +112,17 @@ export const useSettings = create<SettingsStore>((set, get) => ({
   },
 }));
 
-/** Applies theme, accent and density to the document root. */
+export function activeDesign(s: Settings, prefersDark: boolean) {
+  return resolveDesign(s["appearance.theme"], s["appearance.followSystem"], prefersDark);
+}
+
+/** Applies design, accent and density to the document root. */
 export function applyAppearance(s: Settings, prefersDark: boolean) {
   const root = document.documentElement;
-  const theme = s["appearance.theme"] === "system" ? (prefersDark ? "dark" : "light") : s["appearance.theme"];
-  root.dataset.theme = theme;
+  const design = activeDesign(s, prefersDark);
+  root.dataset.theme = design.mode;
+  root.dataset.design = design.id;
+  for (const [k, v] of Object.entries(designVariables(design))) root.style.setProperty(k, v);
   root.dataset.density = s["appearance.density"];
   root.style.setProperty("--nx-accent", s["appearance.accent"]);
   root.style.fontSize = `${s["appearance.uiFontSize"]}px`;

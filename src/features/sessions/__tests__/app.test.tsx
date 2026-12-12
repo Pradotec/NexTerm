@@ -209,3 +209,25 @@ describe("Custom keyboard shortcuts", () => {
     await waitFor(() => expect(useSettings.getState().values["keyboard.shortcuts"]).toEqual({}));
   });
 });
+
+describe("Designs", () => {
+  it("applies a design and its accent, and lets the accent be changed", async () => {
+    const user = userEvent.setup();
+    renderApp();
+    await user.click(within(sidebar()).getByRole("button", { name: "Settings" }));
+    const group = await screen.findByRole("radiogroup", { name: "Design" });
+    expect(within(group).getAllByRole("radio")).toHaveLength(6);
+    await user.click(within(group).getByRole("radio", { name: "Design Ember" }));
+    await waitFor(() => expect(document.documentElement.dataset.design).toBe("ember"));
+    expect(useSettings.getState().values["appearance.accent"]).toBe("#F0A34A");
+    expect(document.documentElement.style.getPropertyValue("--nx-bg")).toBe("#16110E");
+    expect(within(group).getByRole("radio", { name: "Design Ember" })).toHaveAttribute("aria-checked", "true");
+
+    await user.click(screen.getByRole("button", { name: "Accent #7FC8A9" }));
+    expect(useSettings.getState().values["appearance.accent"]).toBe("#7FC8A9");
+
+    await user.click(within(group).getByRole("radio", { name: "Design Paper" }));
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBe("light"));
+    expect(mockState.settings["appearance.theme"]).toBe("paper");
+  });
+});

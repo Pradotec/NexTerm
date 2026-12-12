@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { confirmDialog } from "@/components/ui/prompt";
 import { Switch } from "@/components/ui/misc";
 import { ShortcutEditor } from "./ShortcutEditor";
+import { DesignPicker } from "./DesignPicker";
 import { cn } from "@/lib/utils";
 import { writeClipboard } from "@/lib/clipboard";
 import { BackupSettings, UpdateCheck } from "@/features/maintenance/Maintenance";
@@ -25,7 +26,6 @@ const SECTIONS: { id: SectionId; label: string; icon: React.ReactNode }[] = [
   { id: "about", label: "About", icon: <Info /> },
 ];
 
-const ACCENTS = ["#5B9CF5", "#36B879", "#A57CF0", "#E5AD4E", "#E45C68", "#4CC2D1"];
 
 function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
@@ -84,7 +84,6 @@ function SelectSetting({ k, options }: { k: keyof Settings; options: { value: st
 
 export function SettingsView() {
   const [section, setSection] = useState<SectionId>("appearance");
-  const [accent, setAccent] = useSetting("appearance.accent");
   const [font, setFont] = useSetting("terminal.fontFamily");
   const shells = useShells();
   const info = useAppInfo();
@@ -114,22 +113,9 @@ export function SettingsView() {
 
           {section === "appearance" && (
             <>
-              <Row label="Theme">
-                <SelectSetting k="appearance.theme" options={[{ value: "dark", label: "Dark" }, { value: "light", label: "Light" }, { value: "system", label: "Follow system" }]} />
-              </Row>
-              <Row label="Accent color">
-                <div className="flex items-center gap-1.5">
-                  {ACCENTS.map((c) => (
-                    <button
-                      key={c}
-                      aria-label={`Accent ${c}`}
-                      onClick={() => setAccent(c)}
-                      className={cn("size-6 rounded-full", accent.toLowerCase() === c.toLowerCase() && "ring-2 ring-fg ring-offset-2 ring-offset-bg")}
-                      style={{ background: c }}
-                    />
-                  ))}
-                  <input aria-label="Custom accent" type="color" value={accent} onChange={(e) => setAccent(e.target.value)} className="size-6 cursor-pointer rounded border-0 bg-transparent p-0" />
-                </div>
+              <DesignPicker />
+              <Row label="Follow Windows light / dark mode" hint="Uses Paper while the system is in light mode, the design above otherwise.">
+                <BoolSetting k="appearance.followSystem" />
               </Row>
               <Row label="Interface density">
                 <SelectSetting k="appearance.density" options={[{ value: "comfortable", label: "Comfortable" }, { value: "compact", label: "Compact" }]} />

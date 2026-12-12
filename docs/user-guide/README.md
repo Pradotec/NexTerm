@@ -1,5 +1,12 @@
 # NexTerm user guide
 
+## Appearance
+* **Settings → Appearance** shows six designs with a preview: **NexTerm** (default, blue-grey), **Midnight**
+  (navy and cyan), **Graphite** (neutral grey), **Ember** (warm amber), **Forest** (green and mint), all dark,
+  and **Paper** (light). A design changes the whole interface, the terminal colours and the editor.
+* Each design suggests six accent colours; the colour picker next to them accepts any other colour.
+* *Follow Windows light / dark mode* switches to Paper while Windows is in light mode.
+
 ## Sessions
 * **New session**: `Ctrl+Shift+N` or the **+** button in the sidebar. Choose SSH, SFTP, RDP, VNC, Telnet,
   Serial or Local Terminal.

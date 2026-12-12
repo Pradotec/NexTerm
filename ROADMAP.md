@@ -4,6 +4,8 @@ Legend: ✅ done · 🟡 partial · ⬜ not started. "Tested" means covered by a
 service in CI or in development; everything else is covered by unit/UI tests only.
 
 ## Phase 1 — Foundation ✅
+
+- ✅ Six designs (5 dark + 1 light) with per-design terminal/editor colours, suggested accents, custom accent, follow-system option; WCAG contrast checked by tests
 - ✅ Tauri 2 application, Rust backend, React + TypeScript + Vite frontend
 - ✅ Visual identity (logo, icons, dark/light/system themes, accent colors, density)
 - ✅ Main layout: custom title bar with native window controls, collapsible & resizable sidebar, tab bar, right details panel, status bar

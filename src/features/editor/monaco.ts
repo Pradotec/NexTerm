@@ -5,6 +5,7 @@ import JsonWorker from "monaco-editor/language/json/json.worker?worker";
 import CssWorker from "monaco-editor/language/css/css.worker?worker";
 import HtmlWorker from "monaco-editor/language/html/html.worker?worker";
 import TsWorker from "monaco-editor/language/typescript/ts.worker?worker";
+import { DESIGNS } from "@/lib/themes";
 
 self.MonacoEnvironment = {
   getWorker(_id: string, label: string) {
@@ -74,29 +75,26 @@ function registerExtraLanguages() {
   });
 }
 
+/** One Monaco theme per NexTerm design: `nexterm-<design id>`. */
 export function defineThemes() {
-  monaco.editor.defineTheme("nexterm-dark", {
-    base: "vs-dark",
-    inherit: true,
-    rules: [],
-    colors: {
-      "editor.background": "#101216",
-      "editor.lineHighlightBackground": "#1b2028",
-      "editorLineNumber.foreground": "#4b5563",
-      "editorLineNumber.activeForeground": "#9ba7b5",
-      "editor.selectionBackground": "#5b9cf540",
-      "editorWidget.background": "#15191f",
-      "editorWidget.border": "#303844",
-      "editorGutter.background": "#101216",
-      "scrollbarSlider.background": "#30384480",
-    },
-  });
-  monaco.editor.defineTheme("nexterm-light", {
-    base: "vs",
-    inherit: true,
-    rules: [],
-    colors: { "editor.background": "#ffffff" },
-  });
+  for (const d of DESIGNS) {
+    monaco.editor.defineTheme(`nexterm-${d.id}`, {
+      base: d.mode === "light" ? "vs" : "vs-dark",
+      inherit: true,
+      rules: [],
+      colors: {
+        "editor.background": d.mode === "light" ? "#FFFFFF" : d.ui.bg,
+        "editor.foreground": d.terminal.foreground,
+        "editor.lineHighlightBackground": d.mode === "light" ? "#F1F3F6" : d.ui.secondary,
+        "editorLineNumber.foreground": d.ui.muted,
+        "editorLineNumber.activeForeground": d.ui.text2,
+        "editorWidget.background": d.ui.sidebar,
+        "editorWidget.border": d.ui.border,
+        "editorGutter.background": d.mode === "light" ? "#FFFFFF" : d.ui.bg,
+        "scrollbarSlider.background": `${d.ui.border}80`,
+      },
+    });
+  }
 }
 
 export function setupMonaco() {

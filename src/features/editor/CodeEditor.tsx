@@ -12,6 +12,7 @@ import { useSettings } from "@/stores/settings";
 import { useWorkspace, type EditorTarget, type Tab } from "@/stores/workspace";
 import { languageFor } from "@/features/sftp/fs";
 import { monaco, setupMonaco } from "./monaco";
+import { prefersDarkScheme, resolveDesign } from "@/lib/themes";
 
 const LANGUAGES = [
   "plaintext", "apache", "bat", "c", "cpp", "csharp", "css", "dockerfile", "go", "html", "ini", "java",
@@ -34,10 +35,8 @@ export default function CodeEditor({ tab, file, visible }: { tab: Tab; file: Edi
   const [wrap, setWrap] = useState(false);
   const [cursor, setCursor] = useState({ line: 1, col: 1 });
   const themeSetting = useSettings((s) => s.values["appearance.theme"]);
-  const theme =
-    themeSetting === "light" || (themeSetting === "system" && !window.matchMedia("(prefers-color-scheme: dark)").matches)
-      ? "light"
-      : "dark";
+  const followSystem = useSettings((s) => s.values["appearance.followSystem"]);
+  const theme = `nexterm-${resolveDesign(themeSetting, followSystem, prefersDarkScheme()).id}`;
   const fontFamily = useSettings((s) => s.values["terminal.fontFamily"]) as string | undefined;
   const setTabDirty = useWorkspace((s) => s.setTabDirty);
 
@@ -64,7 +63,7 @@ export default function CodeEditor({ tab, file, visible }: { tab: Tab; file: Edi
     const ed = monaco.editor.create(host.current, {
       value: "",
       language,
-      theme: theme === "light" ? "nexterm-light" : "nexterm-dark",
+      theme,
       automaticLayout: true,
       fontFamily: fontFamily || "'Cascadia Code', 'JetBrains Mono', Consolas, monospace",
       fontSize: 13,
@@ -95,7 +94,7 @@ export default function CodeEditor({ tab, file, visible }: { tab: Tab; file: Edi
   }, [language]);
 
   useEffect(() => {
-    monaco.editor.setTheme(theme === "light" ? "nexterm-light" : "nexterm-dark");
+    monaco.editor.setTheme(theme);
   }, [theme]);
 
   useEffect(() => {
