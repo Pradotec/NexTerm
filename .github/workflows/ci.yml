@@ -59,6 +59,10 @@ jobs:
           printf '#!/bin/sh\nxsetroot -solid "#2a6fb0"\nexec xterm -geometry 80x24+40+40\n' | sudo tee /home/nxrdp/.xsession >/dev/null
           sudo chmod +x /home/nxrdp/.xsession
           sudo chown nxrdp:nxrdp /home/nxrdp/.xsession
+          # Ubuntu's xrdp reads the snakeoil key only as a member of ssl-cert;
+          # without it it silently falls back to legacy RDP security.
+          sudo adduser xrdp ssl-cert
+          sudo sed -i 's/^security_layer=.*/security_layer=tls/' /etc/xrdp/xrdp.ini
           sudo systemctl restart xrdp-sesman xrdp
           for i in $(seq 1 20); do (echo > /dev/tcp/127.0.0.1/3389) 2>/dev/null && break; sleep 1; done
           echo "NEXTERM_RDP_TEST_HOST=127.0.0.1" >> "$GITHUB_ENV"

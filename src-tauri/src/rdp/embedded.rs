@@ -408,7 +408,12 @@ async fn handshake(
 /// Turns connector errors into something a user can act on.
 fn explain(e: &str) -> String {
     let l = e.to_lowercase();
-    if l.contains("logon") || l.contains("authentication") || l.contains("credssp") || l.contains("ntlm") {
+    if l.contains("standard_rdp_security") {
+        format!(
+            "the server only offers legacy RDP security, which is not encrypted with TLS and cannot be verified. \
+             Enable TLS or NLA on the server, or use the external client ({e})"
+        )
+    } else if l.contains("logon") || l.contains("authentication") || l.contains("credssp") || l.contains("ntlm") {
         format!("the server rejected the user name or password ({e})")
     } else {
         e.to_string()
@@ -758,6 +763,13 @@ pub fn scancode(code: &str) -> Option<Scancode> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_security_is_explained() {
+        let m =
+            explain("[Initiation] reason: client advertised SSL | HYBRID, but server selected STANDARD_RDP_SECURITY");
+        assert!(m.contains("legacy RDP security"));
+    }
 
     #[test]
     fn maps_physical_keys() {
