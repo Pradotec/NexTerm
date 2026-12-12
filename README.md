@@ -1,60 +1,182 @@
-# NexTerm
+<div align="center">
 
-**One workspace. Every server.**
+<img src="docs/assets/banner.png" alt="NexTerm — One workspace. Every server." width="100%">
 
-NexTerm is a native desktop application for system administrators, developers and DevOps engineers:
-SSH sessions, local terminals, session management and a secure credential vault in one fast, dark-first
-workspace. Windows 10/11 x64 is the primary target; Linux and macOS are supported from the same codebase.
+<br>
 
-NexTerm is **desktop software**, not a website: it ships as `NexTerm.exe` with NSIS and MSI installers,
-runs without a browser, without a web server and without an internet connection.
+[![CI](https://github.com/Pradotec/NexTerm/actions/workflows/ci.yml/badge.svg)](https://github.com/Pradotec/NexTerm/actions/workflows/ci.yml)
+![Version](https://img.shields.io/badge/version-0.1.0-5B9CF5?style=flat)
+![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=flat&logo=windows&logoColor=white)
+![Linux](https://img.shields.io/badge/Linux-supported-FCC624?style=flat&logo=linux&logoColor=black)
+![macOS](https://img.shields.io/badge/macOS-supported-000000?style=flat&logo=apple&logoColor=white)
+<br>
+![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB?style=flat&logo=tauri&logoColor=white)
+![Rust](https://img.shields.io/badge/Rust-backend-CE422B?style=flat&logo=rust&logoColor=white)
+![React](https://img.shields.io/badge/React-19-61DAFB?style=flat&logo=react&logoColor=black)
+![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=flat&logo=typescript&logoColor=white)
+![SQLite](https://img.shields.io/badge/SQLite-local-003B57?style=flat&logo=sqlite&logoColor=white)
 
-## Status
+**A native desktop workstation for sysadmins, developers and DevOps engineers.**<br>
+SSH and local terminals, remote files, tunnels, multi-server execution, monitoring and a secure credential vault —<br>
+in one fast, dark-first app. No browser, no web server, no cloud account.
 
-Version 0.1.0 + unreleased Phases 3–7. See [ROADMAP.md](ROADMAP.md) for the detailed checklist, including
-what is tested against real servers and what is not yet.
+[**Download**](#download) · [**Features**](#features) · [**Screenshots**](#screenshots) · [**Shortcuts**](#shortcuts) · [**User guide**](docs/user-guide/README.md) · [**Roadmap**](ROADMAP.md)
 
-| Module | |
+</div>
+
+---
+
+## ✨ Highlights
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+### 🖥️ SSH, the MobaXterm way
+Connect, and the **file explorer opens beside the terminal** over the same connection — no second login.
+A **live status bar** shows CPU with history, memory, network, uptime, user and disks.
+
+</td>
+<td width="50%" valign="top">
+
+### 📂 Drag & drop files
+Drop files and folders from Windows Explorer to upload them. Conflicts are always asked —
+replace, skip, rename or cancel — **never silently overwritten**.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+### 🎨 Your workspace, your way
+**6 colour designs × 6 layouts** (including a MobaXterm-style ribbon), and **dockable panels**
+you drag to the left, right or bottom, or group as tabs.
+
+</td>
+<td valign="top">
+
+### 🔐 Secure by default
+Passwords live in the **OS credential vault**, never in the database or exports.
+Unknown host keys are always shown before connecting. Nothing is scanned automatically.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+### ⚡ Many servers at once
+Tabs, splits, **synchronized input**, one command on several servers with per-server results,
+and **macros** with preview and conditional steps.
+
+</td>
+<td valign="top">
+
+### 🧰 Full admin toolbox
+SSH keys, local / remote / SOCKS **tunnels**, bastions, VNC, RDP, ping, traceroute, DNS, WHOIS,
+TLS inspection, HTTP tester, monitoring charts and a complete history.
+
+</td>
+</tr>
+</table>
+
+<a id="features"></a>
+
+## 🧩 Features
+
+| Module | What you get |
 |---|---|
-| Session manager | Create / edit / duplicate / delete, nested folders, drag & drop, favorites, tags, environments (PROD/STAGING/…), search with `tag:` `env:` `proto:` `is:fav`, sorting, multi-select & bulk actions, JSON import/export (never includes secrets) |
-| Terminals | Local (ConPTY / openpty, auto-detected shells), SSH, Telnet, Serial; xterm.js with WebGL, tabs, splits, search, synchronized input |
-| SSH | Password, key (+ passphrase), agent (OpenSSH agent / Pageant), keyboard-interactive; strict host-key verification; bastion; keepalive |
-| SFTP | Dual-pane explorer, transfer manager (pause/resume/retry, conflict handling), permissions, Monaco remote editor |
-| SSH keys & tunnels | Key generation/import/export; local, remote and SOCKS tunnels with live status |
-| Multi-exec & macros | Run commands on several servers with per-server results; macros with preview before running |
-| Remote desktop | Embedded VNC viewer; RDP launched through FreeRDP / mstsc (separate window, not yet tested against a real RDP server) |
-| Network tools | Ping, traceroute, DNS, WHOIS, TCP/UDP checks, HTTP tester, TLS inspection, bandwidth, routes, connections |
-| Monitoring | Off by default; SSH-based CPU/memory/disk/network/process charts |
-| Credential vault | Windows Credential Manager / macOS Keychain / Linux Secret Service. SQLite stores only references |
-| Dashboard & history | Real data only; customizable widgets; connections, activity, commands and transfers history |
-| Maintenance | Backup & restore, daily automatic backups, local crash reports, update check |
+| Session manager | Nested folders, drag & drop, favorites, tags, environments (PRODUCTION highlighted and confirmed before connecting), search with `tag:` `env:` `proto:` `is:fav`, sorting, multi-select, bulk edit, JSON import/export without secrets, OpenSSH `~/.ssh/config` import/export |
+| Terminals | Local (ConPTY on Windows, PTY elsewhere, shells auto-detected: PowerShell, CMD, WSL, Git Bash, bash, zsh, fish), SSH, Telnet, Serial; xterm.js with WebGL, tabs, splits, search, synchronized input |
+| SSH | Password, key (+ passphrase), agent (OpenSSH agent / Pageant), keyboard-interactive; strict host-key verification; bastion / jump host; keepalive; optional agent forwarding |
+| Files (SFTP) | Explorer beside the terminal or dual-pane view, transfer queue (pause / resume / retry / cancel), permissions, drag & drop from the OS, Monaco remote editor with conflict detection |
+| SSH keys & tunnels | Key generation, import and export; local, remote and SOCKS tunnels with live status |
+| Multi-exec & macros | One command on several servers with per-server results and safeguards; macros with preview and conditional steps (if previous succeeded / failed) |
+| Remote desktop | Embedded VNC viewer; RDP launched through FreeRDP / mstsc in a separate window |
+| Network tools | Ping, traceroute, DNS, WHOIS, TCP/UDP checks, HTTP tester, TLS inspection, bandwidth, routes, connections. Nothing is ever scanned automatically |
+| Monitoring | Server status bar under SSH terminals; full monitoring page with charts (off by default) |
+| Credential vault | Windows Credential Manager / macOS Keychain / Linux Secret Service; SQLite stores only references |
+| Appearance | 6 designs × 6 layouts, dockable panels, custom accent, density, fonts, follow Windows light/dark mode |
+| Dashboard & history | Real data only, customizable widgets; connections, activity, commands and transfers history |
+| Maintenance | Backup & restore, daily automatic backups (7 kept), local-only crash reports, update check |
 
-## Screenshots
+The detailed status of every item — and what is tested against real servers — is in [ROADMAP.md](ROADMAP.md).
+
+<a id="screenshots"></a>
+
+## 📸 Screenshots
+
+Taken from the interface running on demo data. More in [docs/screenshots](docs/screenshots).
 
 | | |
 |---|---|
-| ![Dashboard](docs/screenshots/01-dashboard.png) | ![Split terminals](docs/screenshots/02-terminal-split.png) |
-| ![SFTP explorer](docs/screenshots/03-sftp.png) | ![Server monitoring](docs/screenshots/07-monitoring.png) |
-| ![Network tools](docs/screenshots/08-network-tls.png) | ![Light theme](docs/screenshots/17-dashboard-light.png) |
-| ![SSH terminal with file explorer](docs/screenshots/18-ssh-files-left.png) | ![File explorer on the right](docs/screenshots/19-ssh-files-right.png) |
+| ![SSH terminal with file explorer](docs/screenshots/18-ssh-files-left.png) | ![Dashboard](docs/screenshots/01-dashboard.png) |
+| ![Split terminals](docs/screenshots/02-terminal-split.png) | ![SFTP explorer](docs/screenshots/03-sftp.png) |
+| ![Server monitoring](docs/screenshots/07-monitoring.png) | ![Network tools](docs/screenshots/08-network-tls.png) |
 
-More in [docs/screenshots](docs/screenshots). They are taken from the UI running on demo data.
+<details open>
+<summary><b>Designs and layouts</b></summary>
 
-## Install (Windows)
+### Designs and layouts
 
-Download from the GitHub Actions artifacts (or a Release):
+![The six designs](docs/screenshots/26-designs-overview.png)
+
+![The six layouts](docs/screenshots/29-layouts-overview.png)
+
+</details>
+
+### Dockable panels
+
+| Dragging a panel | Files docked at the bottom | Sessions grouped with Details |
+|---|---|---|
+| ![Drop zones](docs/screenshots/30-dock-2-dragging.png) | ![Files at the bottom](docs/screenshots/30-dock-3-files-bottom.png) | ![Grouped panels](docs/screenshots/30-dock-4-grouped-right.png) |
+
+<a id="shortcuts"></a>
+
+## ⌨️ Keyboard shortcuts
+
+All of them can be changed in **Settings → Keyboard shortcuts**.
+
+| Shortcut | Action | Shortcut | Action |
+|---|---|---|---|
+| `Ctrl+K` | Global search | `Ctrl+Shift+P` | Command palette |
+| `Ctrl+T` | New terminal | `Ctrl+Shift+N` | New SSH session |
+| `Ctrl+W` / `Ctrl+Shift+W` | Close tab (from a terminal: `Ctrl+Shift+W`) | `Ctrl+Shift+T` | Reopen closed tab |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next / previous tab | `Ctrl+Shift+F` | Search sessions |
+| `Ctrl+Shift+D` / `Ctrl+Shift+E` | Split right / down | `Ctrl+Shift+S` | Synchronized input |
+| `Ctrl+Shift+O` | Show / hide the file explorer | `Ctrl+Alt+B` | Show / hide details |
+| `Ctrl+B` | Collapse the sidebar | `F11` | Full screen |
+| `Ctrl+,` | Settings | | |
+
+Inside a terminal, `Ctrl+K`, `Ctrl+T` and `Ctrl+W` go to the shell.
+
+<a id="download"></a>
+
+## 📦 Install (Windows)
+
+Download the `NexTerm-windows-x64` artifact from the latest green [GitHub Actions run](https://github.com/Pradotec/NexTerm/actions/workflows/ci.yml)
+(signed in to GitHub), or from a Release:
 
 - `NexTerm_x64-setup.exe` — NSIS installer (per-user or per-machine, Start Menu shortcut, uninstaller)
 - `NexTerm_x64.msi` — MSI package for managed deployment
 - `NexTerm.exe` — the application binary
 
-Optional: install [FreeRDP](https://www.freerdp.com/) to open RDP sessions on Linux/macOS (Windows can use
-the built-in Remote Desktop client).
-
 The installer embeds the WebView2 bootstrapper, so a clean Windows 10 machine gets the runtime installed
 automatically (Windows 11 ships with it). No Node.js, Rust or other developer tools are required.
 
-## Build from source
+The application is not code-signed yet, so Windows SmartScreen may warn on first install.
+
+Optional: install [FreeRDP](https://www.freerdp.com/) to open RDP sessions on Linux/macOS (Windows uses the
+built-in Remote Desktop client).
+
+## 🚧 Known limitations
+
+- RDP opens in a separate window and has not yet been tested against a real RDP server.
+- X11 forwarding and Mosh are not implemented.
+- Automatic updates need a signing key and a published release; code signing needs a certificate.
+- The server status bar and monitoring read Linux `/proc`; other systems show "unavailable".
+- On Linux without a Secret Service, the vault falls back to memory (a warning is shown).
+
+## 🛠️ Build from source
 
 See [docs/development/README.md](docs/development/README.md). In short:
 
@@ -64,10 +186,20 @@ npm run tauri:dev      # run the desktop app in development
 npm run tauri:build    # produce installers for the current OS
 ```
 
-## Documentation
+CI runs type checking, frontend tests, `cargo fmt`, `clippy -D warnings` and the Rust tests (including
+end-to-end tests against a real OpenSSH server) on Windows, Linux and macOS, then builds the Windows installers.
 
+## 📚 Documentation
+
+- [User guide](docs/user-guide/README.md)
 - [ARCHITECTURE.md](ARCHITECTURE.md) — layers, IPC design, data model
 - [SECURITY.md](SECURITY.md) — threat model and security controls
 - [ROADMAP.md](ROADMAP.md) — phases and development status checklist
 - [CHANGELOG.md](CHANGELOG.md)
-- [User guide](docs/user-guide/README.md)
+
+---
+
+<div align="center">
+<img src="docs/assets/logo.svg" width="48" alt="NexTerm logo"><br>
+<sub><b>NexTerm</b> — One workspace. Every server.</sub>
+</div>
