@@ -1,13 +1,10 @@
 import { useEffect } from "react";
 import { Toaster } from "sonner";
 import { TitleBar } from "@/layouts/TitleBar";
-import { Sidebar } from "@/layouts/Sidebar";
 import { TabBar } from "@/layouts/TabBar";
-import { RightPanel } from "@/layouts/RightPanel";
 import { StatusBar } from "@/layouts/StatusBar";
 import { TooltipProvider } from "@/components/ui/misc";
 import { useWorkspace } from "@/stores/workspace";
-import { useUi } from "@/stores/ui";
 import { applyAppearance, useSettings } from "@/stores/settings";
 import { useGlobalShortcuts } from "@/hooks/useGlobalShortcuts";
 import { useLayoutPersistence } from "@/hooks/useLayoutPersistence";
@@ -38,7 +35,9 @@ import type { Tab } from "@/stores/workspace";
 import { CrashNotice, ViewErrorBoundary } from "@/features/maintenance/Maintenance";
 import { prefersDarkScheme, resolveDesign } from "@/lib/themes";
 import { Ribbon } from "@/layouts/Ribbon";
-import { cn } from "@/lib/utils";
+import { DockArea } from "@/layouts/dock/DockArea";
+import { FilesHost } from "@/layouts/dock/FilesDock";
+import { useDock } from "@/stores/dock";
 import { layoutById } from "@/lib/layouts";
 
 function TabContent({ tab, visible }: { tab: Tab; visible: boolean }) {
@@ -78,10 +77,13 @@ function TabContent({ tab, visible }: { tab: Tab; visible: boolean }) {
 
 export default function App() {
   const { tabs, activeTabId } = useWorkspace();
-  const rightPanelOpen = useUi((s) => s.rightPanelOpen);
   const settings = useSettings((s) => s.values);
   const layout = layoutById(settings["appearance.layout"]);
   const loaded = useSettings((s) => s.loaded);
+
+  useEffect(() => {
+    if (!useDock.getState().custom) useDock.getState().reset(layout);
+  }, [layout]);
 
   useGlobalShortcuts();
   useLayoutPersistence(loaded);
@@ -122,9 +124,8 @@ export default function App() {
       <div className="flex h-full flex-col">
         <TitleBar />
         {layout.ribbon && <Ribbon />}
-        <div className={cn("flex min-h-0 flex-1", layout.sidebar === "right" && "flex-row-reverse")}>
-          <Sidebar layout={layout} />
-          <main className="flex min-w-0 flex-1 flex-col">
+        <DockArea layout={layout}>
+          <main className="flex h-full min-w-0 flex-col">
             {layout.tabs === "top" && <TabBar slim={layout.id === "focus"} />}
             <div className="relative min-h-0 flex-1">
               {tabs.length === 0 && (
@@ -159,8 +160,8 @@ export default function App() {
             </div>
             {layout.tabs === "bottom" && <TabBar position="bottom" />}
           </main>
-          {rightPanelOpen && <RightPanel side={layout.sidebar === "right" ? "left" : "right"} />}
-        </div>
+        </DockArea>
+        <FilesHost />
         {layout.statusBar && <StatusBar />}
       </div>
       <SessionEditor />

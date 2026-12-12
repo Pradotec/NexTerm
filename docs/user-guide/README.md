@@ -10,6 +10,17 @@
   * **Mirrored**: sidebar on the right, details panel on the left.
   * **Bottom tabs**: the tab bar runs along the bottom edge.
 * Layouts can also be switched from the command palette (`Ctrl+Shift+P`, type "Layout").
+
+## Panels
+* The **Sessions**, **Files** (SSH file explorer) and **Details** panels can be placed anywhere: drag a panel's
+  title (top of the panel) and drop it on a zone — *Dock left*, *Dock right*, *Dock bottom*, *Beside* the terminal,
+  or onto another panel to **group them as tabs**.
+* Without a mouse: the **⋯** button of a panel moves it left, right or to the bottom, or hides it.
+* Panels side by side are resized by dragging the line between them; sizes are remembered per arrangement.
+* Hidden panels come back with their shortcut (`Ctrl+Shift+O` Files, `Ctrl+Alt+B` Details), the ribbon, or the command
+  palette. Hiding Sessions collapses it to the icon rail (`Ctrl+B` brings it back).
+* Choosing a layout resets the panels to that layout's arrangement; *Reset panel positions* in the command palette does
+  the same for the current layout. The arrangement is saved with the workspace.
 * **Settings → Appearance** shows six designs with a preview: **NexTerm** (default, blue-grey), **Midnight**
   (navy and cyan), **Graphite** (neutral grey), **Ember** (warm amber), **Forest** (green and mint), all dark,
   and **Paper** (light). A design changes the whole interface, the terminal colours and the editor.

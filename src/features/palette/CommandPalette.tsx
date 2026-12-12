@@ -1,4 +1,5 @@
 import { Command } from "cmdk";
+import { useDock } from "@/stores/dock";
 import { Dialog as D } from "radix-ui";
 import {
   Folder,
@@ -26,7 +27,7 @@ import { Kbd } from "@/components/ui/misc";
 import { shortcutLabel } from "@/lib/utils";
 import { windowControls } from "@/lib/window";
 import { keysFor } from "@/lib/shortcuts";
-import { LAYOUTS } from "@/lib/layouts";
+import { LAYOUTS, layoutById } from "@/lib/layouts";
 import { useSettings } from "@/stores/settings";
 
 const itemClass =
@@ -117,15 +118,25 @@ export function CommandPalette() {
                   icon={<FolderTree />}
                   label="Toggle SSH file explorer"
                   shortcut={keysFor("sftpPanel")}
-                  onSelect={() => run(() => useTerminals.getState().setSftpPanel({ open: !useTerminals.getState().sftpPanel.open }))}
+                  onSelect={() => run(() => useDock.getState().toggle("files"))}
                 />
                 <Action icon={<PanelLeft />} label="Toggle sidebar" shortcut={keysFor("toggleSidebar")} onSelect={() => run(toggleSidebar)} />
+                <Action
+                  icon={<LayoutTemplate />}
+                  label="Reset panel positions"
+                  onSelect={() => run(() => useDock.getState().reset(layoutById(useSettings.getState().values["appearance.layout"])))}
+                />
                 {LAYOUTS.map((l) => (
                   <Action
                     key={l.id}
                     icon={<LayoutTemplate />}
                     label={`Layout: ${l.name}`}
-                    onSelect={() => run(() => void useSettings.getState().update({ "appearance.layout": l.id }))}
+                    onSelect={() =>
+                      run(() => {
+                        useDock.getState().reset(l);
+                        void useSettings.getState().update({ "appearance.layout": l.id });
+                      })
+                    }
                   />
                 ))}
                 <Action icon={<Maximize />} label="Toggle full screen" shortcut={keysFor("fullscreen")} onSelect={() => run(() => windowControls.toggleFullscreen())} />

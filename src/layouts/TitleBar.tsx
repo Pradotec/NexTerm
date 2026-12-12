@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useDock } from "@/stores/dock";
 import { Copy, Minus, PanelLeft, PanelRight, Search, Square, X } from "lucide-react";
 import logo from "@/assets/logo.svg";
 import { windowControls } from "@/lib/window";
@@ -10,7 +11,9 @@ import { keysFor } from "@/lib/shortcuts";
 /** Custom title bar: drag region, global search entry and native window controls. */
 export function TitleBar() {
   const [maximized, setMaximized] = useState(false);
-  const { toggleSidebar, toggleRightPanel, rightPanelOpen, sidebarCollapsed, setPaletteOpen } = useUi();
+  const { toggleSidebar, sidebarCollapsed, setPaletteOpen } = useUi();
+  const rightPanelOpen = useDock((s) => !s.docks.hidden.includes("details"));
+  const toggleRightPanel = () => useDock.getState().toggle("details");
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;

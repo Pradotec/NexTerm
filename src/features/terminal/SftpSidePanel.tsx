@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { findPanel, useDock } from "@/stores/dock";
 import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
 import { ArrowLeftRight, FolderTree, Loader2, PanelBottom, Upload, X } from "lucide-react";
 import { toast } from "sonner";
@@ -7,7 +8,6 @@ import { Tooltip } from "@/components/ui/misc";
 import { api } from "@/lib/ipc";
 import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
-import { useTerminals } from "@/stores/terminals";
 import { onTransferFinished, useTransfers } from "@/stores/transfers";
 import { useWorkspace } from "@/stores/workspace";
 import type { FileEntry, SftpInfo } from "@/types";
@@ -31,8 +31,8 @@ export function SftpSidePanel({ terminalId, title }: { terminalId: string; title
   const [permEntry, setPermEntry] = useState<FileEntry | null>(null);
   const [propsEntry, setPropsEntry] = useState<FileEntry | null>(null);
   const path = useRef("");
-  const side = useTerminals((s) => s.sftpPanel.side);
-  const setSftpPanel = useTerminals((s) => s.setSftpPanel);
+  const side = useDock((s) => findPanel(s.docks, "files")?.side ?? "left");
+  const leftCount = useDock((s) => s.docks.left.length);
   const subscribe = useTransfers((s) => s.subscribe);
 
   useEffect(() => {
@@ -127,7 +127,9 @@ export function SftpSidePanel({ terminalId, title }: { terminalId: string; title
             variant="ghost"
             size="icon-sm"
             aria-label="Move file explorer to the other side"
-            onClick={() => setSftpPanel({ side: side === "left" ? "right" : "left" })}
+            onClick={() =>
+              useDock.getState().move("files", side === "left" ? { side: "right", index: 0 } : { side: "left", index: leftCount })
+            }
           >
             <ArrowLeftRight />
           </Button>
@@ -137,7 +139,7 @@ export function SftpSidePanel({ terminalId, title }: { terminalId: string; title
             variant="ghost"
             size="icon-sm"
             aria-label="Hide file explorer"
-            onClick={() => setSftpPanel({ open: false })}
+            onClick={() => useDock.getState().hide("files")}
           >
             <X />
           </Button>

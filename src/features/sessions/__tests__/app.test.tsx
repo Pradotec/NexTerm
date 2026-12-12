@@ -9,6 +9,8 @@ import { useUi } from "@/stores/ui";
 import { DEFAULT_SETTINGS, useSettings } from "@/stores/settings";
 import { validateSessionInput } from "@/features/sessions/SessionEditor";
 import { emptySessionInput } from "@/lib/sessions";
+import { useDock } from "@/stores/dock";
+import { LAYOUTS } from "@/lib/layouts";
 
 function renderApp() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -24,6 +26,8 @@ beforeEach(() => {
   useWorkspace.setState({ tabs: [{ id: "dashboard", kind: "dashboard", title: "Dashboard" }], activeTabId: "dashboard", closedTabs: [] });
   useUi.setState({ editor: null, sessionFilter: "", selectedSessionIds: [], sidebarCollapsed: false, sidebarSection: "all", paletteOpen: false });
   useSettings.setState({ values: DEFAULT_SETTINGS, loaded: false });
+  useDock.getState().reset(LAYOUTS[0]);
+  useDock.setState((s) => ({ docks: { ...s.docks, hidden: ["details"] } }));
 });
 
 const sidebar = () => screen.getByRole("navigation", { name: "Sidebar" });
@@ -285,5 +289,33 @@ describe("Layouts", () => {
     await withLayout("mirrored");
     const nav = sidebar();
     expect(nav.closest(".flex-row-reverse")).not.toBeNull();
+  });
+});
+
+describe("Dockable panels", () => {
+  it("moves the Sessions panel to the right and to the bottom from its menu", async () => {
+    const user = userEvent.setup();
+    renderApp();
+    await screen.findByRole("tree", { name: "Sessions" });
+    await user.click(screen.getByRole("button", { name: "Sessions panel options" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Move to the right" }));
+    expect(useDock.getState().docks.right[0].panels).toEqual(["sessions"]);
+    expect(screen.getByRole("tablist", { name: "right dock" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Sessions panel options" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Move to the bottom" }));
+    expect(screen.getByRole("tablist", { name: "bottom dock" })).toBeInTheDocument();
+    expect(screen.getByRole("tree", { name: "Sessions" })).toBeInTheDocument();
+  });
+
+  it("shows and hides the details panel", async () => {
+    const user = userEvent.setup();
+    renderApp();
+    await screen.findByRole("tree", { name: "Sessions" });
+    expect(screen.queryByRole("complementary", { name: "Details" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Toggle details panel" }));
+    expect(await screen.findByRole("complementary", { name: "Details" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Details panel options" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Hide" }));
+    await waitFor(() => expect(screen.queryByRole("complementary", { name: "Details" })).not.toBeInTheDocument());
   });
 });

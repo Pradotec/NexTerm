@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { useDock } from "@/stores/dock";
 import { findShortcut } from "@/lib/shortcuts";
 import { useUi } from "@/stores/ui";
 import { useWorkspace } from "@/stores/workspace";
@@ -62,7 +63,7 @@ export function useGlobalShortcuts() {
           ui.toggleSidebar();
           break;
         case "toggleRightPanel":
-          ui.toggleRightPanel();
+          useDock.getState().toggle("details");
           break;
         case "splitRight":
         case "splitDown":
@@ -70,8 +71,7 @@ export function useGlobalShortcuts() {
             ws.splitPane(active.id, active.activePaneId, id === "splitRight" ? "horizontal" : "vertical");
           break;
         case "sftpPanel": {
-          const t = useTerminals.getState();
-          t.setSftpPanel({ open: !t.sftpPanel.open });
+          useDock.getState().toggle("files");
           break;
         }
         case "settings":

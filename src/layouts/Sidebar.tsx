@@ -81,7 +81,16 @@ function RailButton({
   );
 }
 
-export function Sidebar({ layout = LAYOUTS[0] }: { layout?: LayoutDef }) {
+export function Sidebar({
+  layout = LAYOUTS[0],
+  mode = "docked",
+  side = "left",
+}: {
+  layout?: LayoutDef;
+  /** "docked": the full panel, sized by its dock. "rail": icons only (collapsed sidebar or Focus layout). */
+  mode?: "docked" | "rail";
+  side?: "left" | "right";
+}) {
   const ui = useUi();
   const { openView, activeTabId, tabs } = useWorkspace();
   const activeKind = tabs.find((t) => t.id === activeTabId)?.kind;
@@ -92,7 +101,6 @@ export function Sidebar({ layout = LAYOUTS[0] }: { layout?: LayoutDef }) {
   const invalidate = useInvalidateSessions();
   const [sort, setSort] = useState<SortKey>("manual");
   const searchRef = useRef<HTMLInputElement>(null);
-  const resizing = useRef(false);
 
   useEffect(() => {
     const focus = () => {
@@ -114,17 +122,7 @@ export function Sidebar({ layout = LAYOUTS[0] }: { layout?: LayoutDef }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [ui.sidebarPeek, setPeek]);
   const [pane, setPane] = useState<"sessions" | "tools">("sessions");
-  const right = layout.sidebar === "right";
-
-  const startResize = (e: React.PointerEvent) => {
-    resizing.current = true;
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
-  };
-  const onResize = (e: React.PointerEvent) => {
-    if (!resizing.current) return;
-    const left = (e.currentTarget.parentElement?.getBoundingClientRect().left ?? 0);
-    ui.setSidebarWidth(right ? window.innerWidth - e.clientX : e.clientX - left);
-  };
+  const right = side === "right";
 
   const exportAll = async () => {
     const path = await pickSaveJson("nexterm-sessions.json");
@@ -169,7 +167,7 @@ export function Sidebar({ layout = LAYOUTS[0] }: { layout?: LayoutDef }) {
     { id: "recent", label: "Recent", icon: <Clock className="size-3.5" /> },
   ];
 
-  if (ui.sidebarCollapsed || railOnly) {
+  if (mode === "rail") {
     return (
       <div className="relative flex shrink-0">
       <nav
@@ -213,11 +211,7 @@ export function Sidebar({ layout = LAYOUTS[0] }: { layout?: LayoutDef }) {
 
 
   return (
-    <nav
-      aria-label="Sidebar"
-      className={cn("relative flex shrink-0 border-border bg-sidebar", right ? "flex-row-reverse border-l" : "border-r")}
-      style={{ width: ui.sidebarWidth }}
-    >
+    <nav aria-label="Sidebar" className={cn("flex h-full w-full bg-sidebar", right && "flex-row-reverse")}>
       {layout.sideTabs && (
         <div
           role="tablist"
@@ -243,15 +237,6 @@ export function Sidebar({ layout = LAYOUTS[0] }: { layout?: LayoutDef }) {
         </div>
       )}
       <div className="flex min-w-0 flex-1 flex-col">{body(true)}</div>
-      <div
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="Resize sidebar"
-        onPointerDown={startResize}
-        onPointerMove={onResize}
-        onPointerUp={() => (resizing.current = false)}
-        className={cn("absolute top-0 z-10 h-full w-[6px] cursor-col-resize hover:bg-accent/40", right ? "-left-[3px]" : "-right-[3px]")}
-      />
       <SshConfigImportDialog open={sshImportOpen} onOpenChange={setSshImportOpen} />
     </nav>
   );

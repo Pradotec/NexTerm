@@ -15,6 +15,7 @@ import {
   Waypoints,
   Workflow,
 } from "lucide-react";
+import { useDock } from "@/stores/dock";
 import { useUi } from "@/stores/ui";
 import { useWorkspace, type SingletonKind } from "@/stores/workspace";
 import { useTerminals } from "@/stores/terminals";
@@ -60,13 +61,12 @@ const Sep = () => <div className="mx-1 h-9 w-px bg-border" />;
 /** Classic layout: a MobaXterm-like ribbon of large labelled buttons. */
 export function Ribbon() {
   const openEditor = useUi((s) => s.openEditor);
-  const rightPanelOpen = useUi((s) => s.rightPanelOpen);
-  const toggleRightPanel = useUi((s) => s.toggleRightPanel);
+  const rightPanelOpen = useDock((s) => !s.docks.hidden.includes("details"));
+  const filesOpen = useDock((s) => !s.docks.hidden.includes("files"));
+  const toggleDock = useDock((s) => s.toggle);
   const ws = useWorkspace();
   const sync = useTerminals((s) => s.syncInput);
   const toggleSync = useTerminals((s) => s.toggleSyncInput);
-  const sftp = useTerminals((s) => s.sftpPanel);
-  const setSftp = useTerminals((s) => s.setSftpPanel);
   const active = ws.tabs.find((t) => t.id === ws.activeTabId);
   const activeKind = active?.kind;
   const view = (kind: SingletonKind) => () => ws.openView(kind);
@@ -83,7 +83,7 @@ export function Ribbon() {
         disabled={!isTerminal}
         onClick={() => active?.activePaneId && ws.splitPane(active.id, active.activePaneId, "horizontal")}
       />
-      <RibbonButton label="Files" icon={<FolderTree />} shortcut="sftpPanel" active={sftp.open} onClick={() => setSftp({ open: !sftp.open })} />
+      <RibbonButton label="Files" icon={<FolderTree />} shortcut="sftpPanel" active={filesOpen} onClick={() => toggleDock("files")} />
       <RibbonButton label="Sync input" icon={<Radio />} shortcut="syncInput" active={sync} onClick={toggleSync} />
       <Sep />
       <RibbonButton label="Multi-exec" icon={<Rows3 />} active={activeKind === "multi-exec"} onClick={view("multi-exec")} />
@@ -96,7 +96,7 @@ export function Ribbon() {
       <RibbonButton label="Dashboard" icon={<LayoutDashboard />} active={activeKind === "dashboard"} onClick={view("dashboard")} />
       <RibbonButton label="History" icon={<History />} active={activeKind === "history"} onClick={view("history")} />
       <div className="flex-1" />
-      <RibbonButton label="Details" icon={<PanelRight />} shortcut="toggleRightPanel" active={rightPanelOpen} onClick={toggleRightPanel} />
+      <RibbonButton label="Details" icon={<PanelRight />} shortcut="toggleRightPanel" active={rightPanelOpen} onClick={() => toggleDock("details")} />
       <RibbonButton label="Settings" icon={<Settings />} shortcut="settings" active={activeKind === "settings"} onClick={view("settings")} />
     </div>
   );

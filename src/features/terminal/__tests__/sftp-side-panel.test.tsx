@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { mockInvoke, resetMockBackend } from "@/lib/mock-backend";
 import { PromptHost } from "@/components/ui/prompt";
@@ -8,7 +9,11 @@ import { SftpSidePanel } from "@/features/terminal/SftpSidePanel";
 import { TerminalWorkspace } from "@/features/terminal/TerminalWorkspace";
 import { useTerminals } from "@/stores/terminals";
 import { useTransfers } from "@/stores/transfers";
-import type { Tab } from "@/stores/workspace";
+import { useWorkspace, type Tab } from "@/stores/workspace";
+import { findPanel, useDock } from "@/stores/dock";
+import { LAYOUTS } from "@/lib/layouts";
+import { DockArea } from "@/layouts/dock/DockArea";
+import { FilesHost } from "@/layouts/dock/FilesDock";
 import type { DirListing } from "@/types";
 
 // xterm needs a real canvas; the workspace layout is what is under test here.
@@ -35,10 +40,9 @@ describe("SSH file explorer beside the terminal", () => {
     resetMockBackend();
     localStorage.clear();
     useTransfers.setState({ items: {}, order: [], subscribed: false });
-    useTerminals.setState({
-      panes: {},
-      sftpPanel: { open: true, side: "left" },
-    });
+    useTerminals.setState({ panes: {} });
+    useDock.getState().reset(LAYOUTS[0]);
+    useDock.setState((s) => ({ docks: { ...s.docks, hidden: ["details"] } }));
   });
 
   it("lists the remote home over the terminal's connection and can move or hide", async () => {
@@ -61,14 +65,10 @@ describe("SSH file explorer beside the terminal", () => {
         name: "Move file explorer to the other side",
       }),
     );
-    expect(useTerminals.getState().sftpPanel.side).toBe("right");
-    expect(JSON.parse(localStorage.getItem("nexterm.sftpPanel")!)).toEqual({
-      open: true,
-      side: "right",
-    });
+    expect(findPanel(useDock.getState().docks, "files")).toMatchObject({ side: "right", index: 0 });
 
     await user.click(within(panel).getByRole("button", { name: "Hide file explorer" }));
-    expect(useTerminals.getState().sftpPanel.open).toBe(false);
+    expect(useDock.getState().docks.hidden).toContain("files");
   });
 
   it("uploads files dropped from the operating system, then removes the staged copy", async () => {
@@ -109,17 +109,24 @@ describe("SSH file explorer beside the terminal", () => {
       activePaneId: "p1",
       root: { type: "leaf", id: "p1", spec: { kind: "ssh", sessionId: "s1" } },
     } as Tab;
+    useWorkspace.setState({ tabs: [tab], activeTabId: "t1", closedTabs: [] });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
-      <TooltipProvider>
-        <TerminalWorkspace tab={tab} visible />
-      </TooltipProvider>,
+      <QueryClientProvider client={qc}>
+        <TooltipProvider>
+          <DockArea layout={LAYOUTS[0]}>
+            <TerminalWorkspace tab={tab} visible />
+          </DockArea>
+          <FilesHost />
+        </TooltipProvider>
+      </QueryClientProvider>,
     );
     expect(screen.queryByRole("complementary", { name: "SSH file explorer" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Show file explorer" })).not.toBeInTheDocument();
     useTerminals.getState().setPane("p1", { status: "connected", terminalId: "term-9" });
     expect(await screen.findByRole("complementary", { name: "SSH file explorer" })).toBeInTheDocument();
 
-    useTerminals.getState().setSftpPanel({ open: false });
+    act(() => useDock.getState().hide("files"));
     await waitFor(() =>
       expect(screen.queryByRole("complementary", { name: "SSH file explorer" })).not.toBeInTheDocument(),
     );

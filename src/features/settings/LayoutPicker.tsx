@@ -1,4 +1,5 @@
 import { Check } from "lucide-react";
+import { useDock } from "@/stores/dock";
 import { toast } from "sonner";
 import { LAYOUTS, layoutById, type LayoutDef } from "@/lib/layouts";
 import { useSettings } from "@/stores/settings";
@@ -108,7 +109,10 @@ export function LayoutPicker() {
             role="radio"
             aria-checked={selected}
             aria-label={`Layout ${l.name}`}
-            onClick={() => update({ "appearance.layout": l.id }).catch((e) => toast.error(String(e?.message ?? e)))}
+            onClick={() => {
+              useDock.getState().reset(l);
+              update({ "appearance.layout": l.id }).catch((e) => toast.error(String(e?.message ?? e)));
+            }}
             className={cn(
               "flex flex-col rounded-md border p-2 text-left transition-colors hover:border-accent/60",
               selected ? "border-accent bg-selected" : "border-border bg-secondary",

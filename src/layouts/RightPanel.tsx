@@ -1,5 +1,3 @@
-import { cn } from "@/lib/utils";
-import { Info } from "lucide-react";
 import { useWorkspace, leaves } from "@/stores/workspace";
 import { useTerminals } from "@/stores/terminals";
 import { useSessions } from "@/hooks/useData";
@@ -20,7 +18,7 @@ function KV({ k, v }: { k: string; v: React.ReactNode }) {
 }
 
 /** Context-sensitive details for the active tab. */
-export function RightPanel({ side = "right" }: { side?: "left" | "right" }) {
+export function RightPanel() {
   const { tabs, activeTabId } = useWorkspace();
   const tab = tabs.find((t) => t.id === activeTabId);
   const sessions = useSessions();
@@ -31,10 +29,7 @@ export function RightPanel({ side = "right" }: { side?: "left" | "right" }) {
   const shown = session ?? selected;
 
   return (
-    <aside className={cn("flex w-[300px] shrink-0 flex-col border-border bg-sidebar", side === "right" ? "border-l" : "border-r")}>
-      <header className="flex h-[34px] items-center gap-2 border-b border-border px-3 text-[0.85rem] font-semibold text-fg-2">
-        <Info className="size-4" /> Details
-      </header>
+    <aside aria-label="Details" className="flex h-full flex-col bg-sidebar">
       <div className="min-h-0 flex-1 overflow-y-auto p-4 text-[0.9rem]">
         {shown ? (
           <>
