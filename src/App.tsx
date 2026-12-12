@@ -37,6 +37,9 @@ import { SquareTerminal } from "lucide-react";
 import type { Tab } from "@/stores/workspace";
 import { CrashNotice, ViewErrorBoundary } from "@/features/maintenance/Maintenance";
 import { prefersDarkScheme, resolveDesign } from "@/lib/themes";
+import { Ribbon } from "@/layouts/Ribbon";
+import { cn } from "@/lib/utils";
+import { layoutById } from "@/lib/layouts";
 
 function TabContent({ tab, visible }: { tab: Tab; visible: boolean }) {
   switch (tab.kind) {
@@ -77,6 +80,7 @@ export default function App() {
   const { tabs, activeTabId } = useWorkspace();
   const rightPanelOpen = useUi((s) => s.rightPanelOpen);
   const settings = useSettings((s) => s.values);
+  const layout = layoutById(settings["appearance.layout"]);
   const loaded = useSettings((s) => s.loaded);
 
   useGlobalShortcuts();
@@ -117,10 +121,11 @@ export default function App() {
     <TooltipProvider>
       <div className="flex h-full flex-col">
         <TitleBar />
-        <div className="flex min-h-0 flex-1">
-          <Sidebar />
+        {layout.ribbon && <Ribbon />}
+        <div className={cn("flex min-h-0 flex-1", layout.sidebar === "right" && "flex-row-reverse")}>
+          <Sidebar layout={layout} />
           <main className="flex min-w-0 flex-1 flex-col">
-            <TabBar />
+            {layout.tabs === "top" && <TabBar slim={layout.id === "focus"} />}
             <div className="relative min-h-0 flex-1">
               {tabs.length === 0 && (
                 <EmptyState
@@ -152,10 +157,11 @@ export default function App() {
                 );
               })}
             </div>
+            {layout.tabs === "bottom" && <TabBar position="bottom" />}
           </main>
-          {rightPanelOpen && <RightPanel />}
+          {rightPanelOpen && <RightPanel side={layout.sidebar === "right" ? "left" : "right"} />}
         </div>
-        <StatusBar />
+        {layout.statusBar && <StatusBar />}
       </div>
       <SessionEditor />
       <CommandPalette />

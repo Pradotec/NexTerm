@@ -1,6 +1,15 @@
 # NexTerm user guide
 
 ## Appearance
+* **Settings → Appearance → Layout** chooses where things sit; any layout works with any colour design:
+  * **Studio** (default): sessions on the left, tabs on top, tools under the session tree.
+  * **Classic**: a ribbon of large buttons under the title bar and *Sessions / Tools* side tabs, square corners.
+  * **Focus**: only an icon rail; the *Sessions* button opens the session list over the terminal (Escape or a
+    click elsewhere closes it). No status bar.
+  * **Vertical tabs**: open tabs are listed at the top of the sidebar instead of a tab bar.
+  * **Mirrored**: sidebar on the right, details panel on the left.
+  * **Bottom tabs**: the tab bar runs along the bottom edge.
+* Layouts can also be switched from the command palette (`Ctrl+Shift+P`, type "Layout").
 * **Settings → Appearance** shows six designs with a preview: **NexTerm** (default, blue-grey), **Midnight**
   (navy and cyan), **Graphite** (neutral grey), **Ember** (warm amber), **Forest** (green and mint), all dark,
   and **Paper** (light). A design changes the whole interface, the terminal colours and the editor.

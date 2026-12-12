@@ -231,3 +231,59 @@ describe("Designs", () => {
     expect(mockState.settings["appearance.theme"]).toBe("paper");
   });
 });
+
+describe("Layouts", () => {
+  async function withLayout(layout: string) {
+    mockState.settings["appearance.layout"] = layout;
+    useSettings.setState({ values: { ...DEFAULT_SETTINGS, "appearance.layout": layout as never }, loaded: false });
+    renderApp();
+    await waitFor(() => expect(document.documentElement.dataset.layout).toBe(layout));
+  }
+
+  it("switches layout from settings", async () => {
+    const user = userEvent.setup();
+    renderApp();
+    expect(await screen.findByRole("tablist", { name: "Open tabs" })).toBeInTheDocument();
+    await user.click(within(sidebar()).getByRole("button", { name: "Settings" }));
+    const group = await screen.findByRole("radiogroup", { name: "Layout" });
+    expect(within(group).getAllByRole("radio")).toHaveLength(6);
+    await user.click(within(group).getByRole("radio", { name: "Layout Classic" }));
+    await waitFor(() => expect(document.documentElement.dataset.layout).toBe("classic"));
+    expect(mockState.settings["appearance.layout"]).toBe("classic");
+    expect(screen.getByRole("toolbar", { name: "Ribbon" })).toBeInTheDocument();
+    expect(screen.getByRole("tablist", { name: "Sidebar panes" })).toBeInTheDocument();
+  });
+
+  it("classic side tabs swap the sessions tree for the tools list", async () => {
+    const user = userEvent.setup();
+    await withLayout("classic");
+    expect(await screen.findByRole("tree", { name: "Sessions" })).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Tools" }));
+    expect(screen.queryByRole("tree", { name: "Sessions" })).not.toBeInTheDocument();
+    expect(within(sidebar()).getByRole("button", { name: "History" })).toBeInTheDocument();
+  });
+
+  it("vertical tabs list open tabs in the sidebar", async () => {
+    await withLayout("vertical");
+    const tabs = await within(sidebar()).findByRole("tablist", { name: "Open tabs" });
+    expect(within(tabs).getByRole("tab", { name: /Dashboard/ })).toBeInTheDocument();
+    expect(screen.getAllByRole("tablist", { name: "Open tabs" })).toHaveLength(1);
+  });
+
+  it("focus shows a rail whose sessions panel opens and closes", async () => {
+    const user = userEvent.setup();
+    await withLayout("focus");
+    expect(screen.queryByRole("tree", { name: "Sessions" })).not.toBeInTheDocument();
+    await user.click(within(sidebar()).getByRole("button", { name: "Sessions" }));
+    const panel = await screen.findByRole("dialog", { name: "Sessions panel" });
+    expect(within(panel).getByRole("tree", { name: "Sessions" })).toBeInTheDocument();
+    await user.click(within(sidebar()).getByRole("button", { name: "Sessions" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Sessions panel" })).not.toBeInTheDocument());
+  });
+
+  it("mirrored puts the sidebar after the workspace", async () => {
+    await withLayout("mirrored");
+    const nav = sidebar();
+    expect(nav.closest(".flex-row-reverse")).not.toBeNull();
+  });
+});

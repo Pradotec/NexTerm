@@ -38,6 +38,8 @@ import { pickOpenJson, pickSaveJson } from "@/lib/dialogs";
 import { errorMessage } from "@/lib/errors";
 import type { SortKey } from "@/lib/sessions";
 import { keysFor } from "@/lib/shortcuts";
+import { LAYOUTS, type LayoutDef } from "@/lib/layouts";
+import { VerticalTabs } from "@/layouts/TabBar";
 
 const NAV: { kind: SingletonKind; label: string; icon: React.ReactNode }[] = [
   { kind: "dashboard", label: "Dashboard", icon: <LayoutDashboard /> },
@@ -79,7 +81,7 @@ function RailButton({
   );
 }
 
-export function Sidebar() {
+export function Sidebar({ layout = LAYOUTS[0] }: { layout?: LayoutDef }) {
   const ui = useUi();
   const { openView, activeTabId, tabs } = useWorkspace();
   const activeKind = tabs.find((t) => t.id === activeTabId)?.kind;
@@ -94,19 +96,34 @@ export function Sidebar() {
 
   useEffect(() => {
     const focus = () => {
-      if (ui.sidebarCollapsed) ui.setSidebarCollapsed(false);
+      if (layout.sidebarMode === "rail") ui.setSidebarPeek(true);
+      else if (ui.sidebarCollapsed) ui.setSidebarCollapsed(false);
       setTimeout(() => searchRef.current?.focus(), 0);
     };
     window.addEventListener("nexterm:focus-session-search", focus);
     return () => window.removeEventListener("nexterm:focus-session-search", focus);
-  }, [ui]);
+  }, [ui, layout.sidebarMode]);
+
+  // The overlay closes once something is opened from it.
+  const setPeek = ui.setSidebarPeek;
+  useEffect(() => setPeek(false), [activeTabId, setPeek]);
+  useEffect(() => {
+    if (!ui.sidebarPeek) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setPeek(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [ui.sidebarPeek, setPeek]);
+  const [pane, setPane] = useState<"sessions" | "tools">("sessions");
+  const right = layout.sidebar === "right";
 
   const startResize = (e: React.PointerEvent) => {
     resizing.current = true;
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
   };
   const onResize = (e: React.PointerEvent) => {
-    if (resizing.current) ui.setSidebarWidth(e.clientX);
+    if (!resizing.current) return;
+    const left = (e.currentTarget.parentElement?.getBoundingClientRect().left ?? 0);
+    ui.setSidebarWidth(right ? window.innerWidth - e.clientX : e.clientX - left);
   };
 
   const exportAll = async () => {
@@ -145,10 +162,26 @@ export function Sidebar() {
     }
   };
 
-  if (ui.sidebarCollapsed) {
+  const railOnly = layout.sidebarMode === "rail";
+  const sections: { id: SidebarSection; label: string; icon: React.ReactNode }[] = [
+    { id: "all", label: "All", icon: <Server className="size-3.5" /> },
+    { id: "favorites", label: "Favorites", icon: <Star className="size-3.5" /> },
+    { id: "recent", label: "Recent", icon: <Clock className="size-3.5" /> },
+  ];
+
+  if (ui.sidebarCollapsed || railOnly) {
     return (
-      <nav aria-label="Sidebar" className="flex w-12 shrink-0 flex-col items-center gap-1 border-r border-border bg-sidebar py-2">
-        <RailButton label="Sessions" icon={<Server />} onClick={() => ui.setSidebarCollapsed(false)} />
+      <div className="relative flex shrink-0">
+      <nav
+        aria-label="Sidebar"
+        className={cn("relative z-40 flex w-12 shrink-0 flex-col items-center gap-1 border-border bg-sidebar py-2", right ? "border-l" : "border-r")}
+      >
+        <RailButton
+          label="Sessions"
+          icon={<Server />}
+          active={railOnly && ui.sidebarPeek}
+          onClick={() => (railOnly ? ui.setSidebarPeek(!ui.sidebarPeek) : ui.setSidebarCollapsed(false))}
+        />
         <RailButton label="New terminal" icon={<SquareTerminal />} shortcut={keysFor("newTerminal")} onClick={() => openLocalShell()} />
         <div className="my-1 h-px w-6 bg-border" />
         {NAV.map((n) => (
@@ -157,21 +190,86 @@ export function Sidebar() {
         <div className="flex-1" />
         <RailButton label="Settings" icon={<SettingsIcon />} active={activeKind === "settings"} onClick={() => openView("settings")} />
       </nav>
+      {railOnly && ui.sidebarPeek && (
+        <>
+          <div className="fixed inset-0 z-30" onClick={() => ui.setSidebarPeek(false)} aria-hidden />
+          <div
+            role="dialog"
+            aria-label="Sessions panel"
+            className={cn(
+              "absolute top-0 bottom-0 z-40 flex flex-col border-border bg-sidebar shadow-2xl",
+              right ? "right-12 border-l" : "left-12 border-r",
+            )}
+            style={{ width: ui.sidebarWidth }}
+          >
+            {body(false)}
+          </div>
+        </>
+      )}
+      <SshConfigImportDialog open={sshImportOpen} onOpenChange={setSshImportOpen} />
+      </div>
     );
   }
 
-  const sections: { id: SidebarSection; label: string; icon: React.ReactNode }[] = [
-    { id: "all", label: "All", icon: <Server className="size-3.5" /> },
-    { id: "favorites", label: "Favorites", icon: <Star className="size-3.5" /> },
-    { id: "recent", label: "Recent", icon: <Clock className="size-3.5" /> },
-  ];
 
   return (
     <nav
       aria-label="Sidebar"
-      className="relative flex shrink-0 flex-col border-r border-border bg-sidebar"
+      className={cn("relative flex shrink-0 border-border bg-sidebar", right ? "flex-row-reverse border-l" : "border-r")}
       style={{ width: ui.sidebarWidth }}
     >
+      {layout.sideTabs && (
+        <div
+          role="tablist"
+          aria-label="Sidebar panes"
+          aria-orientation="vertical"
+          className={cn("flex w-7 shrink-0 flex-col gap-1 border-border bg-bg py-2", right ? "border-l" : "border-r")}
+        >
+          {(["sessions", "tools"] as const).map((p) => (
+            <button
+              key={p}
+              role="tab"
+              aria-selected={pane === p}
+              onClick={() => setPane(p)}
+              className={cn(
+                "flex items-center justify-center gap-1.5 py-2.5 text-[0.75rem] font-medium text-fg-2 [writing-mode:vertical-rl] hover:text-fg",
+                !right && "rotate-180",
+                pane === p && "bg-selected text-fg",
+              )}
+            >
+              {p === "sessions" ? "Sessions" : "Tools"}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="flex min-w-0 flex-1 flex-col">{body(true)}</div>
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize sidebar"
+        onPointerDown={startResize}
+        onPointerMove={onResize}
+        onPointerUp={() => (resizing.current = false)}
+        className={cn("absolute top-0 z-10 h-full w-[6px] cursor-col-resize hover:bg-accent/40", right ? "-left-[3px]" : "-right-[3px]")}
+      />
+      <SshConfigImportDialog open={sshImportOpen} onOpenChange={setSshImportOpen} />
+    </nav>
+  );
+
+  function body(docked: boolean) {
+    const tools = layout.sideTabs && docked && pane === "tools";
+    if (tools)
+      return (
+        <div className="space-y-0.5 overflow-y-auto px-2 py-2">
+          {NAV.map((n) => (
+            <NavItem key={n.kind} {...n} active={activeKind === n.kind} onClick={() => openView(n.kind)} />
+          ))}
+          <NavItem kind="settings" label="Settings" icon={<SettingsIcon />} active={activeKind === "settings"} onClick={() => openView("settings")} />
+        </div>
+      );
+    return (
+      <>
+      {layout.tabs === "sidebar" && <VerticalTabs />}
       <div className="space-y-0.5 px-2 pt-2">
         {NAV.slice(0, 1).map((n) => (
           <NavItem key={n.kind} {...n} active={activeKind === n.kind} onClick={() => openView(n.kind)} />
@@ -282,25 +380,17 @@ export function Sidebar() {
         </div>
       )}
 
-      <div className="space-y-0.5 border-t border-border px-2 py-2">
-        {NAV.slice(1).map((n) => (
-          <NavItem key={n.kind} {...n} active={activeKind === n.kind} onClick={() => openView(n.kind)} />
-        ))}
-        <NavItem kind="settings" label="Settings" icon={<SettingsIcon />} active={activeKind === "settings"} onClick={() => openView("settings")} />
-      </div>
-
-      <div
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="Resize sidebar"
-        onPointerDown={startResize}
-        onPointerMove={onResize}
-        onPointerUp={() => (resizing.current = false)}
-        className="absolute top-0 -right-[3px] z-10 h-full w-[6px] cursor-col-resize hover:bg-accent/40"
-      />
-      <SshConfigImportDialog open={sshImportOpen} onOpenChange={setSshImportOpen} />
-    </nav>
-  );
+      {!layout.sideTabs && docked && (
+        <div className="space-y-0.5 border-t border-border px-2 py-2">
+          {NAV.slice(1).map((n) => (
+            <NavItem key={n.kind} {...n} active={activeKind === n.kind} onClick={() => openView(n.kind)} />
+          ))}
+          <NavItem kind="settings" label="Settings" icon={<SettingsIcon />} active={activeKind === "settings"} onClick={() => openView("settings")} />
+        </div>
+      )}
+      </>
+    );
+  }
 }
 
 function NavItem({

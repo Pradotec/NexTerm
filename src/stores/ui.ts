@@ -10,6 +10,9 @@ interface UiState {
   sessionFilter: string;
   selectedSessionIds: string[];
   paletteOpen: boolean;
+  /** Focus layout: the full sidebar shown over the workspace. */
+  sidebarPeek: boolean;
+  setSidebarPeek: (v: boolean) => void;
   /** Session editor dialog: null = closed, "new" = create, id = edit. */
   editor: { mode: "new"; folderId?: string | null; protocol?: string } | { mode: "edit"; id: string } | null;
   setSidebarCollapsed: (v: boolean) => void;
@@ -33,6 +36,8 @@ export const useUi = create<UiState>((set) => ({
   sessionFilter: "",
   selectedSessionIds: [],
   paletteOpen: false,
+  sidebarPeek: false,
+  setSidebarPeek: (sidebarPeek) => set({ sidebarPeek }),
   editor: null,
   setSidebarCollapsed: (v) => set({ sidebarCollapsed: v }),
   toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),

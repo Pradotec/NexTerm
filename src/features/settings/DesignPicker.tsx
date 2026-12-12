@@ -67,7 +67,7 @@ export function DesignPicker() {
               aria-label={`Design ${d.name}`}
               onClick={() => save({ "appearance.theme": d.id, "appearance.accent": d.accents[0] })}
               className={cn(
-                "group rounded-md border p-2 text-left transition-colors hover:border-accent/60",
+                "group flex flex-col rounded-md border p-2 text-left transition-colors hover:border-accent/60",
                 selected ? "border-accent bg-selected" : "border-border bg-secondary",
               )}
             >

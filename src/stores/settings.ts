@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { api } from "@/lib/ipc";
 import { designVariables, resolveDesign, type DesignId } from "@/lib/themes";
+import { layoutById, type LayoutId } from "@/lib/layouts";
 
 /** A design id (see lib/themes), or the legacy values "dark" / "light" / "system". */
 export type ThemeMode = DesignId | "dark" | "light" | "system";
@@ -10,6 +11,8 @@ export interface Settings {
   "appearance.theme": ThemeMode;
   /** Use Paper while the OS is in light mode, the chosen design otherwise. */
   "appearance.followSystem": boolean;
+  /** Interface layout (lib/layouts): where the sidebar, tabs and tools sit. */
+  "appearance.layout": LayoutId;
   "appearance.accent": string;
   "appearance.density": "comfortable" | "compact";
   "appearance.uiFontSize": number;
@@ -45,6 +48,7 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   "appearance.theme": "nexterm",
   "appearance.followSystem": false,
+  "appearance.layout": "studio",
   "appearance.accent": "#5B9CF5",
   "appearance.density": "comfortable",
   "appearance.uiFontSize": 13,
@@ -122,6 +126,7 @@ export function applyAppearance(s: Settings, prefersDark: boolean) {
   const design = activeDesign(s, prefersDark);
   root.dataset.theme = design.mode;
   root.dataset.design = design.id;
+  root.dataset.layout = layoutById(s["appearance.layout"]).id;
   for (const [k, v] of Object.entries(designVariables(design))) root.style.setProperty(k, v);
   root.dataset.density = s["appearance.density"];
   root.style.setProperty("--nx-accent", s["appearance.accent"]);

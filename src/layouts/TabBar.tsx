@@ -60,7 +60,16 @@ const STATUS_COLOR: Record<string, string> = {
   idle: "bg-muted",
 };
 
-function TabItem({ tab, active }: { tab: Tab; active: boolean }) {
+export function TabItem({
+  tab,
+  active,
+  orientation = "top",
+}: {
+  tab: Tab;
+  active: boolean;
+  /** "top" / "bottom": in a tab bar; "vertical": in the sidebar's open-tab list. */
+  orientation?: "top" | "bottom" | "vertical";
+}) {
   const ws = useWorkspace();
   const panes = useTerminals((s) => s.panes);
   const [renaming, setRenaming] = useState(false);
@@ -122,13 +131,35 @@ function TabItem({ tab, active }: { tab: Tab; active: boolean }) {
         onDoubleClick={() => setRenaming(true)}
         title={tab.title}
         className={cn(
-          "group relative flex h-full max-w-[220px] min-w-[120px] shrink-0 cursor-default items-center gap-1.5 border-r border-border pr-1 pl-3 text-fg-2 hover:bg-hover hover:text-fg [&>svg]:size-3.5",
-          active && "bg-bg text-fg hover:bg-bg",
+          "group relative flex cursor-default items-center gap-1.5 pr-1 text-fg-2 hover:bg-hover hover:text-fg [&>svg]:size-3.5",
+          orientation === "vertical"
+            ? "h-7 w-full rounded-md pl-2.5"
+            : "h-full max-w-[220px] min-w-[120px] shrink-0 border-r border-border pl-3",
+          active && (orientation === "vertical" ? "bg-selected text-fg hover:bg-selected" : "bg-bg text-fg hover:bg-bg"),
           dragOver && "bg-selected",
         )}
       >
-        {active && <span className="absolute inset-x-0 top-0 h-[2px] bg-accent" />}
-        {env && <span className="absolute inset-x-0 bottom-0 h-[2px]" style={{ background: env.color }} />}
+        {active && (
+          <span
+            className={cn(
+              "absolute bg-accent",
+              orientation === "top" && "inset-x-0 top-0 h-[2px]",
+              orientation === "bottom" && "inset-x-0 bottom-0 h-[2px]",
+              orientation === "vertical" && "inset-y-1 left-0 w-[2px] rounded-full",
+            )}
+          />
+        )}
+        {env && (
+          <span
+            className={cn(
+              "absolute",
+              orientation === "top" && "inset-x-0 bottom-0 h-[2px]",
+              orientation === "bottom" && "inset-x-0 top-0 h-[2px]",
+              orientation === "vertical" && "inset-y-1 right-0 w-[2px] rounded-full",
+            )}
+            style={{ background: env.color }}
+          />
+        )}
         {tab.kind === "terminal" ? <SquareTerminal /> : VIEW_ICONS[tab.kind]}
         {renaming ? (
           <input
@@ -165,14 +196,18 @@ function TabItem({ tab, active }: { tab: Tab; active: boolean }) {
   );
 }
 
-export function TabBar() {
+export function TabBar({ position = "top", slim = false }: { position?: "top" | "bottom"; slim?: boolean }) {
   const { tabs, activeTabId } = useWorkspace();
-  const openEditor = useUi((s) => s.openEditor);
-  const shells = useShells();
   const scroller = useRef<HTMLDivElement>(null);
 
   return (
-    <div className="flex h-[34px] shrink-0 items-stretch border-b border-border bg-sidebar">
+    <div
+      className={cn(
+        "flex shrink-0 items-stretch border-border bg-sidebar",
+        slim ? "h-[28px]" : "h-[34px]",
+        position === "top" ? "border-b" : "border-t",
+      )}
+    >
       <div
         ref={scroller}
         role="tablist"
@@ -181,9 +216,20 @@ export function TabBar() {
         className="flex min-w-0 items-stretch overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {tabs.map((t) => (
-          <TabItem key={t.id} tab={t} active={t.id === activeTabId} />
+          <TabItem key={t.id} tab={t} active={t.id === activeTabId} orientation={position} />
         ))}
       </div>
+      <NewTabButtons />
+      <div data-tauri-drag-region className="flex-1" />
+    </div>
+  );
+}
+
+/** "+" (new local terminal) and the shell chooser. */
+export function NewTabButtons() {
+  const openEditor = useUi((s) => s.openEditor);
+  const shells = useShells();
+  return (
       <div className="flex items-center px-1">
         <Tooltip content="New terminal" shortcut={keysFor("newTerminal")}>
           <button
@@ -211,7 +257,24 @@ export function TabBar() {
           </button>
         </DropdownMenu>
       </div>
-      <div data-tauri-drag-region className="flex-1" />
+  );
+}
+
+/** Open tabs as a vertical list (Vertical tabs layout). */
+export function VerticalTabs() {
+  const { tabs, activeTabId } = useWorkspace();
+  return (
+    <div className="px-2 pt-2">
+      <div className="mb-1 flex items-center px-1 text-[0.75rem] font-medium tracking-wide text-muted uppercase">
+        <span className="flex-1">Open tabs</span>
+        <NewTabButtons />
+      </div>
+      <div role="tablist" aria-label="Open tabs" aria-orientation="vertical" className="max-h-[40vh] space-y-px overflow-y-auto">
+        {tabs.map((t) => (
+          <TabItem key={t.id} tab={t} active={t.id === activeTabId} orientation="vertical" />
+        ))}
+        {tabs.length === 0 && <p className="px-2 py-1 text-[0.82rem] text-muted">No open tabs</p>}
+      </div>
     </div>
   );
 }

@@ -13,6 +13,7 @@ import {
   PanelLeft,
   Maximize,
   FolderTree,
+  LayoutTemplate,
 } from "lucide-react";
 import { useUi } from "@/stores/ui";
 import { useWorkspace } from "@/stores/workspace";
@@ -25,6 +26,8 @@ import { Kbd } from "@/components/ui/misc";
 import { shortcutLabel } from "@/lib/utils";
 import { windowControls } from "@/lib/window";
 import { keysFor } from "@/lib/shortcuts";
+import { LAYOUTS } from "@/lib/layouts";
+import { useSettings } from "@/stores/settings";
 
 const itemClass =
   "flex h-9 cursor-default items-center gap-2.5 rounded-md px-2.5 text-fg-2 data-[selected=true]:bg-selected data-[selected=true]:text-fg [&>svg]:size-4";
@@ -117,6 +120,14 @@ export function CommandPalette() {
                   onSelect={() => run(() => useTerminals.getState().setSftpPanel({ open: !useTerminals.getState().sftpPanel.open }))}
                 />
                 <Action icon={<PanelLeft />} label="Toggle sidebar" shortcut={keysFor("toggleSidebar")} onSelect={() => run(toggleSidebar)} />
+                {LAYOUTS.map((l) => (
+                  <Action
+                    key={l.id}
+                    icon={<LayoutTemplate />}
+                    label={`Layout: ${l.name}`}
+                    onSelect={() => run(() => void useSettings.getState().update({ "appearance.layout": l.id }))}
+                  />
+                ))}
                 <Action icon={<Maximize />} label="Toggle full screen" shortcut={keysFor("fullscreen")} onSelect={() => run(() => windowControls.toggleFullscreen())} />
                 <Action icon={<LayoutDashboard />} label="Go to dashboard" onSelect={() => run(() => ws.openView("dashboard"))} />
                 <Action icon={<History />} label="Go to history" onSelect={() => run(() => ws.openView("history"))} />

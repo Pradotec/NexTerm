@@ -9,6 +9,7 @@ import { confirmDialog } from "@/components/ui/prompt";
 import { Switch } from "@/components/ui/misc";
 import { ShortcutEditor } from "./ShortcutEditor";
 import { DesignPicker } from "./DesignPicker";
+import { LayoutPicker } from "./LayoutPicker";
 import { cn } from "@/lib/utils";
 import { writeClipboard } from "@/lib/clipboard";
 import { BackupSettings, UpdateCheck } from "@/features/maintenance/Maintenance";
@@ -113,6 +114,10 @@ export function SettingsView() {
 
           {section === "appearance" && (
             <>
+              <h3 className="mt-2 text-[0.95rem] font-semibold text-fg">Layout</h3>
+              <p className="text-[0.8rem] text-fg-2">Where the sessions, tabs and tools sit. Works with any colour design.</p>
+              <LayoutPicker />
+              <h3 className="mt-4 text-[0.95rem] font-semibold text-fg">Colours</h3>
               <DesignPicker />
               <Row label="Follow Windows light / dark mode" hint="Uses Paper while the system is in light mode, the design above otherwise.">
                 <BoolSetting k="appearance.followSystem" />
