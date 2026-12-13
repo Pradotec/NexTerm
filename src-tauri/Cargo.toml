@@ -1,6 +1,6 @@
 [package]
 name = "nexterm"
-version = "0.1.0"
+version = "0.2.0"
 description = "NexTerm — One workspace. Every server."
 authors = ["NexTerm Contributors"]
 license = "Proprietary"

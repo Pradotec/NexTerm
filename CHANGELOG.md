@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.0] — 2026-12-13
+
 ### Added
 - **SFTP & editor (Phase 3):** dual-pane explorer, transfer queue with pause/resume/cancel/retry and conflict handling (replace/skip/rename/cancel), permissions, Monaco remote editor with conflict detection.
 - **SSH advanced (Phase 4):** SSH key manager (generate/import/export), local/remote/dynamic tunnels, multi-server execution with safeguards, macros with shortcut previews.

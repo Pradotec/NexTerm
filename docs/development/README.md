@@ -41,6 +41,15 @@ CI copies them to `NexTerm.exe`, `NexTerm_x64-setup.exe` and `NexTerm_x64.msi`.
 Runtime dependencies on the end-user machine: **WebView2 runtime only** (bundled bootstrapper installs it
 when missing). No Node.js, Rust or dev tools are needed.
 
+### Branches and releases
+
+* **`dev`** is where work happens. Every push runs CI (frontend, Rust on Windows/Linux/macOS, Windows installers).
+* **`main`** only receives `dev` once CI is green on it and the build has been tried; it is always releasable.
+* To release: bump the version in `package.json`, `package-lock.json`, `src-tauri/tauri.conf.json` and
+  `src-tauri/Cargo.toml`, move the CHANGELOG "Unreleased" entries under the new version, push to `dev`, wait for
+  green CI, fast-forward `main` to `dev`, then tag `main` with `vX.Y.Z`. The release workflow refuses a tag
+  that is not on `main` or does not match the app version.
+
 ### Releases, updates and code signing
 
 Pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml`, which builds Windows, Linux and macOS

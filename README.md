@@ -5,7 +5,7 @@
 <br>
 
 [![CI](https://github.com/Pradotec/NexTerm/actions/workflows/ci.yml/badge.svg)](https://github.com/Pradotec/NexTerm/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-0.1.0-5B9CF5?style=flat)
+![Version](https://img.shields.io/badge/version-0.2.0-5B9CF5?style=flat)
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=flat&logo=windows&logoColor=white)
 ![Linux](https://img.shields.io/badge/Linux-supported-FCC624?style=flat&logo=linux&logoColor=black)
 ![macOS](https://img.shields.io/badge/macOS-supported-000000?style=flat&logo=apple&logoColor=white)
@@ -163,8 +163,9 @@ Inside a terminal, `Ctrl+K`, `Ctrl+T` and `Ctrl+W` go to the shell.
 
 ## 📦 Install (Windows)
 
-Download the `NexTerm-windows-x64` artifact from the latest green [GitHub Actions run](https://github.com/Pradotec/NexTerm/actions/workflows/ci.yml)
-(signed in to GitHub), or from a Release:
+Download the installer from the **[latest Release](https://github.com/Pradotec/NexTerm/releases/latest)** (built from `main`).
+Builds of the `dev` branch in progress are in the `NexTerm-windows-x64` artifact of each green
+[GitHub Actions run](https://github.com/Pradotec/NexTerm/actions/workflows/ci.yml) (signed in to GitHub).
 
 - `NexTerm_x64-setup.exe` — NSIS installer (per-user or per-machine, Start Menu shortcut, uninstaller)
 - `NexTerm_x64.msi` — MSI package for managed deployment
