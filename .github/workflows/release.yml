@@ -1,7 +1,13 @@
 name: Release
 
-# Builds the installers for a version tag (v0.2.0…) into a DRAFT GitHub
-# release. Nothing is published until a maintainer publishes the draft.
+# Publishes a GitHub release when a new version reaches main.
+#
+# Flow: work on dev → CI green → main is fast-forwarded to dev. If the version in
+# package.json has no release yet, this workflow creates a draft release
+# "vX.Y.Z" targeting that commit, builds Windows / Linux / macOS packages into
+# it, and publishes it (publishing creates the tag). A push to main that does
+# not change the version does nothing. A manually pushed vX.Y.Z tag also works,
+# as long as it is on main and matches the app version.
 #
 # Optional repository secrets (each feature turns on only when its secrets exist):
 #   TAURI_SIGNING_PRIVATE_KEY (+ TAURI_SIGNING_PRIVATE_KEY_PASSWORD)
@@ -16,41 +22,78 @@ name: Release
 
 on:
   push:
+    branches: [main]
     tags: ["v*"]
   workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 permissions:
   contents: write
 
 jobs:
-  # Releases come only from main: the tag must be vX.Y.Z, match the app version,
-  # and point at a commit that is on main (merged from dev once CI is green).
-  guard:
-    name: Release checks (tag on main, version)
+  # Releases come only from main, for a version that has no published release yet.
+  prepare:
+    name: Release checks and draft
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.check.outputs.tag }}
+      release: ${{ steps.check.outputs.release }}
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - shell: bash
+      - id: check
+        shell: bash
         run: |
           set -euo pipefail
-          if [ "${GITHUB_REF_TYPE}" != "tag" ]; then
-            echo "::error::Run this workflow from a version tag (vX.Y.Z), not a branch."; exit 1
-          fi
           version=$(node -p "require('./package.json').version")
           conf=$(node -p "require('./src-tauri/tauri.conf.json').version")
-          if [ "${GITHUB_REF_NAME}" != "v${version}" ] || [ "${conf}" != "${version}" ]; then
-            echo "::error::Tag ${GITHUB_REF_NAME} does not match package.json ${version} / tauri.conf.json ${conf}."; exit 1
+          if [ "${conf}" != "${version}" ]; then
+            echo "::error::package.json ${version} and tauri.conf.json ${conf} disagree."; exit 1
+          fi
+          tag="v${version}"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "${tag}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match the app version ${version}."; exit 1
+          fi
+          if [ "${GITHUB_REF_TYPE}" = "branch" ] && [ "${GITHUB_REF_NAME}" != "main" ]; then
+            echo "::error::Releases are made from main only."; exit 1
           fi
           git fetch --no-tags origin main
           if ! git merge-base --is-ancestor "${GITHUB_SHA}" origin/main; then
-            echo "::error::${GITHUB_REF_NAME} is not on main. Merge dev into main first."; exit 1
+            echo "::error::${GITHUB_SHA} is not on main. Merge dev into main first."; exit 1
           fi
-          echo "OK: ${GITHUB_REF_NAME} is on main and matches the app version."
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          state=$(gh release view "${tag}" --json isDraft --jq 'if .isDraft then "draft" else "published" end' 2>/dev/null || echo none)
+          if [ "${state}" = "published" ]; then
+            echo "${tag} is already released: nothing to do."
+            echo "release=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if [ "${state}" = "draft" ]; then
+            echo "Removing the unfinished draft ${tag} from an earlier run."
+            gh release delete "${tag}" --yes
+          fi
+          # Release notes: the CHANGELOG section of this version.
+          awk -v v="${version}" '
+            $0 ~ "^## \\[" v "\\]" { on=1; next }
+            on && /^## \[/ { exit }
+            on { print }' CHANGELOG.md > notes.md
+          {
+            echo
+            echo "---"
+            echo "**Windows:** \`NexTerm_x64-setup.exe\` (installer) or \`NexTerm_x64.msi\` (managed deployment)."
+            echo "**Linux:** \`.deb\` or \`.AppImage\`. **macOS:** \`.dmg\`."
+          } >> notes.md
+          gh release create "${tag}" --draft --target "${GITHUB_SHA}" --title "NexTerm ${version}" --notes-file notes.md
+          echo "release=true" >> "$GITHUB_OUTPUT"
 
   build:
-    needs: [guard]
+    needs: [prepare]
+    if: needs.prepare.outputs.release == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -149,15 +192,18 @@ jobs:
         with:
           name: release-${{ matrix.os }}
           path: out/*
-      - uses: softprops/action-gh-release@v2
-        with:
-          files: out/*
-          draft: true
+      - name: Attach to the draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ needs.prepare.outputs.tag }}" out/* --clobber
 
   updater-manifest:
     name: Updater manifest (latest.json)
-    needs: [build]
+    needs: [prepare, build]
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -171,10 +217,29 @@ jobs:
             echo "No updater signatures (TAURI_SIGNING_PRIVATE_KEY not set): no latest.json, in-app updates stay off."
             exit 0
           fi
-          node scripts/updater-manifest.mjs artifacts "${GITHUB_REF_NAME}" "https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}" > latest.json
+          tag="${{ needs.prepare.outputs.tag }}"
+          node scripts/updater-manifest.mjs artifacts "${tag}" "https://github.com/${GITHUB_REPOSITORY}/releases/download/${tag}" > latest.json
           cat latest.json
-      - uses: softprops/action-gh-release@v2
+      - name: Attach latest.json
         if: hashFiles('latest.json') != ''
-        with:
-          files: latest.json
-          draft: true
+        run: gh release upload "${{ needs.prepare.outputs.tag }}" latest.json --clobber
+
+  publish:
+    name: Publish the release
+    needs: [prepare, build, updater-manifest]
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check the installers are attached, then publish
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${{ needs.prepare.outputs.tag }}"
+          assets=$(gh release view "${tag}" -R "${GITHUB_REPOSITORY}" --json assets --jq '.assets[].name')
+          echo "${assets}"
+          for f in NexTerm_x64-setup.exe NexTerm_x64.msi NexTerm.exe; do
+            grep -qx "$f" <<<"${assets}" || { echo "::error::$f is missing from ${tag}."; exit 1; }
+          done
+          gh release edit "${tag}" -R "${GITHUB_REPOSITORY}" --draft=false --latest
+          echo "Published https://github.com/${GITHUB_REPOSITORY}/releases/tag/${tag}"

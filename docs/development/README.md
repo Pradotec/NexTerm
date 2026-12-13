@@ -47,13 +47,15 @@ when missing). No Node.js, Rust or dev tools are needed.
 * **`main`** only receives `dev` once CI is green on it and the build has been tried; it is always releasable.
 * To release: bump the version in `package.json`, `package-lock.json`, `src-tauri/tauri.conf.json` and
   `src-tauri/Cargo.toml`, move the CHANGELOG "Unreleased" entries under the new version, push to `dev`, wait for
-  green CI, fast-forward `main` to `dev`, then tag `main` with `vX.Y.Z`. The release workflow refuses a tag
-  that is not on `main` or does not match the app version.
+  green CI, then fast-forward `main` to `dev`. The release workflow sees a version with no release yet, builds
+  Windows / Linux / macOS packages, checks the Windows installers are attached and publishes release `vX.Y.Z`
+  (which creates the tag) with the CHANGELOG section as notes. A push to `main` that keeps the version does
+  nothing; a manually pushed `vX.Y.Z` tag must be on `main` and match the app version.
 
 ### Releases, updates and code signing
 
-Pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml`, which builds Windows, Linux and macOS
-packages into a **draft** release. Each optional feature turns on when its secrets exist
+A new version on `main` (or a `vX.Y.Z` tag) runs `.github/workflows/release.yml`, which builds Windows,
+Linux and macOS packages into a draft release and publishes it once the installers are attached. Each optional feature turns on when its secrets exist
 (`scripts/release-config.mjs` builds the config override and says what is on in the log):
 
 **In-app updates** (once, by the maintainer, on their own machine):
@@ -62,8 +64,8 @@ packages into a **draft** release. Each optional feature turns on when its secre
 2. Paste the printed **public** key into `plugins.updater.pubkey` in `src-tauri/tauri.conf.json` and commit.
 3. Add the repository secrets `TAURI_SIGNING_PRIVATE_KEY` (the content of `~/.tauri/nexterm.key`) and
    `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
-4. Tag a release. The workflow signs the NSIS installer, AppImage and macOS app archive, and attaches
-   `latest.json`. Publishing the draft makes it visible to "Check for updates" (the app reads
+4. Release a new version (see above). The workflow signs the NSIS installer, AppImage and macOS app archive, and attaches
+   `latest.json`. Once published, it is visible to "Check for updates" (the app reads
    `releases/latest/download/latest.json`, so drafts and pre-releases are never offered).
 
 **Windows code signing**, either:
