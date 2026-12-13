@@ -194,6 +194,34 @@ export interface ImportReport {
   skipped: string[];
 }
 
+export interface MobaPreviewHost {
+  key: string;
+  name: string;
+  folder: string;
+  protocol: string;
+  host: string;
+  port: number | null;
+  username: string | null;
+  hasPassword: boolean;
+  existing: boolean;
+  supported: boolean;
+  unsupported: string[];
+}
+
+export interface MobaPreview {
+  path: string;
+  hosts: MobaPreviewHost[];
+  passwordEntries: number;
+}
+
+export interface MobaImportReport {
+  folders: number;
+  sessions: number;
+  passwords: number;
+  passwordsFailed: number;
+  skipped: string[];
+}
+
 export interface BulkSessionUpdate {
   folderId?: string | null;
   environment?: Environment;

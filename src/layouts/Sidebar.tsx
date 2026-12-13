@@ -33,6 +33,7 @@ import { Tooltip } from "@/components/ui/misc";
 import { DropdownMenu } from "@/components/ui/menu";
 import { SessionTree } from "@/features/sessions/SessionTree";
 import { SshConfigImportDialog } from "@/features/sessions/SshConfigImport";
+import { MobaXtermImportDialog } from "@/features/sessions/MobaXtermImport";
 import { openLocalShell } from "@/features/sessions/connect";
 import { pickOpenJson, pickSaveJson } from "@/lib/dialogs";
 import { errorMessage } from "@/lib/errors";
@@ -135,6 +136,7 @@ export function Sidebar({
     }
   };
   const [sshImportOpen, setSshImportOpen] = useState(false);
+  const [mobaImportOpen, setMobaImportOpen] = useState(false);
   const exportSshConfig = async () => {
     const { pickSavePath } = await import("@/lib/dialogs");
     const path = await pickSavePath("config", "Export SSH sessions as an OpenSSH config");
@@ -205,6 +207,7 @@ export function Sidebar({
         </>
       )}
       <SshConfigImportDialog open={sshImportOpen} onOpenChange={setSshImportOpen} />
+      <MobaXtermImportDialog open={mobaImportOpen} onOpenChange={setMobaImportOpen} />
       </div>
     );
   }
@@ -238,6 +241,7 @@ export function Sidebar({
       )}
       <div className="flex min-w-0 flex-1 flex-col">{body(true)}</div>
       <SshConfigImportDialog open={sshImportOpen} onOpenChange={setSshImportOpen} />
+      <MobaXtermImportDialog open={mobaImportOpen} onOpenChange={setMobaImportOpen} />
     </nav>
   );
 
@@ -331,6 +335,7 @@ export function Sidebar({
             { label: "Export sessions…", icon: <Upload />, onSelect: exportAll },
             { separator: true },
             { label: "Import from ~/.ssh/config…", icon: <FileCode2 />, onSelect: () => setSshImportOpen(true) },
+            { label: "Import from MobaXterm…", icon: <FileCode2 />, onSelect: () => setMobaImportOpen(true) },
             { label: "Export as SSH config…", icon: <FileCode2 />, onSelect: exportSshConfig },
           ]}
         >

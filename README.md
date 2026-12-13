@@ -85,7 +85,7 @@ TLS inspection, HTTP tester, monitoring charts and a complete history.
 
 | Module | What you get |
 |---|---|
-| Session manager | Nested folders, drag & drop, favorites, tags, environments (PRODUCTION highlighted and confirmed before connecting), search with `tag:` `env:` `proto:` `is:fav`, sorting, multi-select, bulk edit, JSON import/export without secrets, OpenSSH `~/.ssh/config` import/export |
+| Session manager | Nested folders, drag & drop, favorites, tags, environments (PRODUCTION highlighted and confirmed before connecting), search with `tag:` `env:` `proto:` `is:fav`, sorting, multi-select, bulk edit, JSON import/export without secrets, OpenSSH `~/.ssh/config` import/export, **MobaXterm `.mobaconf` import** (sessions, folders and, with the master password, saved passwords into the OS vault) |
 | Terminals | Local (ConPTY on Windows, PTY elsewhere, shells auto-detected: PowerShell, CMD, WSL, Git Bash, bash, zsh, fish), SSH, Telnet, Serial; xterm.js with WebGL, tabs, splits, search, synchronized input |
 | SSH | Password, key (+ passphrase), agent (OpenSSH agent / Pageant), keyboard-interactive; strict host-key verification; bastion / jump host; keepalive; optional agent forwarding; X11 forwarding; Mosh |
 | Files (SFTP) | Explorer beside the terminal that follows its `cd`, or dual-pane view; transfer queue (pause / resume / retry / cancel), permissions, drag & drop from the OS and out to Explorer (Windows), Monaco remote editor with conflict detection |

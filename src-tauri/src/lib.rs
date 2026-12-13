@@ -11,6 +11,7 @@ mod dragout_win;
 pub mod error;
 pub mod filesystem;
 pub mod logging;
+pub mod mobaxterm;
 pub mod models;
 pub mod monitoring;
 pub mod network;
@@ -96,7 +97,8 @@ pub fn run() {
                 }
             }
             tracing::info!(path = %database.display(), "opening database");
-            let db = tauri::async_runtime::block_on(database::Db::open(&database))
+            let backups_dir = data_dir.join(database::backup::AUTO_BACKUP_DIR);
+            let db = tauri::async_runtime::block_on(database::Db::open_with_safety_backup(&database, &backups_dir))
                 .map_err(|e| Box::<dyn std::error::Error>::from(e.to_string()))?;
             // Apply history retention (default 90 days).
             let retention = tauri::async_runtime::block_on(db.get_settings())
@@ -195,6 +197,8 @@ pub fn run() {
             commands::sessions::ssh_config_preview,
             commands::sessions::ssh_config_import,
             commands::sessions::ssh_config_export,
+            commands::mobaxterm::mobaxterm_preview,
+            commands::mobaxterm::mobaxterm_import,
             commands::sessions::import_sessions,
             commands::folders::list_folders,
             commands::folders::create_folder,

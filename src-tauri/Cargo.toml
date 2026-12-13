@@ -48,6 +48,7 @@ keyring = { version = "3", features = ["apple-native", "windows-native", "sync-s
 portable-pty = "0.9"
 russh = "0.66"
 base64 = "0.22"
+aes = "0.8"
 async-trait = "0.1"
 which = "7"
 russh-sftp = "4.0.0"

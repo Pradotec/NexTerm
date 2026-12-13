@@ -3935,6 +3935,7 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 name = "nexterm"
 version = "0.2.0"
 dependencies = [
+ "aes 0.8.4",
  "anyhow",
  "argon2 0.5.3",
  "async-trait",

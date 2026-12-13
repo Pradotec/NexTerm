@@ -5,6 +5,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **MobaXterm import:** read a `.mobaconf` export and bring its sessions and folders into NexTerm. With the master password, saved passwords are decrypted on your machine (AES-256-CFB8) and stored in the OS credential vault — never written to the database in clear and never logged. SSH, RDP, VNC, SFTP, Telnet, Serial and Mosh sessions are mapped; unsupported types are listed but skipped. A preview lets you pick what to import and the destination folder.
+- **Pre-update database backup:** when a newer build has schema migrations to apply, NexTerm writes a `pre-update-vN-*.ntbak` snapshot of the previous database into the backups folder *before* migrating, so an update can never leave you without a copy of your data. Migrations remain additive and a backup from a newer version is still refused on restore.
+
 ## [0.2.0] — 2026-12-13
 
 ### Added

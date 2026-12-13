@@ -49,6 +49,8 @@ import type {
   HistoryQuery,
   HostKeyPrompt,
   ImportReport,
+  MobaPreview,
+  MobaImportReport,
   SshConfigPreview,
   KnownHost,
   Session,
@@ -91,6 +93,9 @@ export const api = {
   sshConfigImport: (path: string | null, aliases: string[], folderId: string | null) =>
     call<ImportReport>("ssh_config_import", { path, aliases, folderId }),
   sshConfigExport: (path: string, ids?: string[]) => call<number>("ssh_config_export", { path, ids: ids ?? null }),
+  mobaxtermPreview: (path: string) => call<MobaPreview>("mobaxterm_preview", { path }),
+  mobaxtermImport: (path: string, keys: string[], folderId: string | null, masterPassword: string | null) =>
+    call<MobaImportReport>("mobaxterm_import", { path, keys, folderId, masterPassword }),
 
   // Folders
   listFolders: () => call<Folder[]>("list_folders"),

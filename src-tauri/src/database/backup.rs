@@ -42,6 +42,47 @@ fn latest_migration() -> i64 {
     MIGRATOR.iter().map(|m| m.version).max().unwrap_or(0)
 }
 
+/// The newest migration bundled in this build.
+pub fn latest_migration_version() -> i64 {
+    latest_migration()
+}
+
+/// The highest migration already applied to `pool` (0 for a fresh/empty file
+/// with no `_sqlx_migrations` table yet).
+pub async fn applied_migration_version(pool: &sqlx::SqlitePool) -> i64 {
+    let has_table: Option<String> =
+        sqlx::query_scalar("SELECT name FROM sqlite_master WHERE type='table' AND name='_sqlx_migrations'")
+            .fetch_optional(pool)
+            .await
+            .ok()
+            .flatten();
+    if has_table.is_none() {
+        return 0;
+    }
+    sqlx::query_scalar::<_, i64>("SELECT COALESCE(MAX(version), 0) FROM _sqlx_migrations WHERE success = 1")
+        .fetch_one(pool)
+        .await
+        .unwrap_or(0)
+}
+
+/// Takes a snapshot of the database *before* migrations run, so an update that
+/// changes the schema always leaves a restore point from the previous version.
+/// Returns the file written. Kept apart from the daily auto-backups and never
+/// pruned by [`auto_backup`].
+pub async fn safety_backup(pool: &sqlx::SqlitePool, dir: &Path, from_version: i64) -> AppResult<PathBuf> {
+    std::fs::create_dir_all(dir)?;
+    let ts = chrono::Local::now().format("%Y%m%d-%H%M%S");
+    let dest = dir.join(format!("pre-update-v{from_version}-{ts}.ntbak"));
+    let tmp = dest.with_extension("partial");
+    let _ = std::fs::remove_file(&tmp);
+    sqlx::query("VACUUM INTO ?").bind(tmp.to_string_lossy().to_string()).execute(pool).await?;
+    if dest.exists() {
+        std::fs::remove_file(&dest)?;
+    }
+    std::fs::rename(&tmp, &dest)?;
+    Ok(dest)
+}
+
 /// Writes `tmp` then renames it over `dest`, so a failed snapshot never leaves
 /// a truncated file where the user asked for a backup.
 async fn snapshot(db: &Db, dest: &Path) -> AppResult<()> {
@@ -225,9 +266,92 @@ pub fn apply_pending_restore(database: &Path) -> AppResult<Option<PathBuf>> {
 mod tests {
     use super::*;
     use crate::models::SessionInput;
+    use sqlx::sqlite::SqliteConnectOptions;
 
     async fn file_db(dir: &Path) -> Db {
         Db::open(&dir.join("nexterm.db")).await.unwrap()
+    }
+
+    /// Builds a database that looks like one written by an older NexTerm: only
+    /// migration 0001 is applied (with the checksum sqlx expects), plus a row of
+    /// user data. Opening it with a newer build must migrate it forward.
+    async fn old_version_db(path: &Path) {
+        use sha2::{Digest, Sha384};
+        let sql = std::fs::read("migrations/0001_initial.sql").unwrap();
+        let checksum = Sha384::digest(&sql).to_vec();
+        let opts = SqliteConnectOptions::new().filename(path).create_if_missing(true).foreign_keys(true);
+        let pool = SqlitePoolOptions::new().max_connections(1).connect_with(opts).await.unwrap();
+        sqlx::raw_sql(std::str::from_utf8(&sql).unwrap()).execute(&pool).await.unwrap();
+        sqlx::raw_sql(
+            "CREATE TABLE IF NOT EXISTS _sqlx_migrations (
+                version BIGINT PRIMARY KEY,
+                description TEXT NOT NULL,
+                installed_on TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                success BOOLEAN NOT NULL,
+                checksum BLOB NOT NULL,
+                execution_time BIGINT NOT NULL
+            );",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) VALUES (1, 'initial', 1, ?, 0)")
+            .bind(checksum)
+            .execute(&pool)
+            .await
+            .unwrap();
+        // A row of real user data that must survive the upgrade.
+        sqlx::query("INSERT INTO application_settings (key, value, updated_at) VALUES ('probe', 'kept', '2026-01-01')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        pool.close().await;
+    }
+
+    #[tokio::test]
+    async fn update_takes_a_backup_and_keeps_data() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("nexterm.db");
+        old_version_db(&path).await;
+        let backups = dir.path().join("backups");
+
+        let db = Db::open_with_safety_backup(&path, &backups).await.unwrap();
+
+        // A pre-migration snapshot was written, and it is a valid, readable backup.
+        let snaps = std::fs::read_dir(&backups)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.path())
+            .filter(|p| p.file_name().unwrap().to_string_lossy().starts_with("pre-update-v1-"))
+            .collect::<Vec<_>>();
+        assert_eq!(snaps.len(), 1, "exactly one pre-migration backup");
+        inspect_backup(&snaps[0]).await.unwrap();
+
+        // The database is now at the latest schema and the user's data is intact.
+        let probe: String = sqlx::query_scalar("SELECT value FROM application_settings WHERE key = 'probe'")
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+        assert_eq!(probe, "kept");
+        let applied = applied_migration_version(&db.pool).await;
+        assert_eq!(applied, latest_migration());
+    }
+
+    #[tokio::test]
+    async fn fresh_and_current_databases_make_no_safety_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("nexterm.db");
+        let backups = dir.path().join("backups");
+
+        // Fresh install: nothing to protect yet.
+        let db = Db::open_with_safety_backup(&path, &backups).await.unwrap();
+        db.pool.close().await;
+        // Already up to date on the next launch.
+        let db = Db::open_with_safety_backup(&path, &backups).await.unwrap();
+        assert_eq!(applied_migration_version(&db.pool).await, latest_migration());
+
+        let made = std::fs::read_dir(&backups).map(|rd| rd.count()).unwrap_or(0);
+        assert_eq!(made, 0, "no safety backup without a pending migration");
     }
 
     #[tokio::test]

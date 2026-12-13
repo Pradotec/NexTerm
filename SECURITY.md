@@ -49,6 +49,8 @@ Do not open public issues for security problems.
 | Accidental actions on production | Sessions carry an environment; PRODUCTION is highlighted everywhere and connecting asks for confirmation (configurable). Synchronized input shows a persistent warning banner. |
 | Duplicate/unintended command execution | Interactive sessions are never reconnected automatically; reconnect is an explicit user action that opens a fresh shell. |
 | Data leakage through exports | Exports contain session metadata only. Credential and key references are stripped; secrets are never included. |
+| MobaXterm import | The `.mobaconf` file is parsed as data, never executed. Passwords are decrypted on the user's machine with the master password they supply (which is never stored or logged) and written straight to the OS credential vault, never to the database in clear. No real secret or master password appears in the source or tests — only the public reference vectors. The master password is held only for the duration of the import call. |
+| Update that changes the schema | Migrations are additive and run inside a transaction. Before a newer build migrates an existing database, a `pre-update` snapshot is written, so a failed or destructive migration always leaves a restore point from the previous version. A backup from a newer version is refused on restore. |
 
 ## Residual risks / known limitations
 

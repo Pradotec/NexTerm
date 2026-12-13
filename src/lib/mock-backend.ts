@@ -158,6 +158,19 @@ const handlers: Record<string, Handler> = {
     return { folders: 0, sessions, skipped };
   },
   ssh_config_export: () => mockState.sessions.filter((x) => x.protocol === "ssh").length,
+  mobaxterm_preview: ({ path }) => ({
+    path: path as string,
+    passwordEntries: 2,
+    hosts: [
+      { key: "\nWeb server", name: "Web server", folder: "", protocol: "ssh", host: "192.168.1.10", port: 22, username: "deploy", hasPassword: true, existing: false, supported: true, unsupported: [] },
+      { key: "Pro/Infra\nGateway", name: "Gateway", folder: "Pro/Infra", protocol: "rdp", host: "10.0.0.1", port: 3389, username: "administrator", hasPassword: true, existing: false, supported: true, unsupported: [] },
+      { key: "Pro/Infra\nLegacy FTP", name: "Legacy FTP", folder: "Pro/Infra", protocol: "unsupported", host: "ftp.example.com", port: 21, username: "anon", hasPassword: false, existing: false, supported: false, unsupported: ["FTP is not supported by NexTerm"] },
+    ],
+  }),
+  mobaxterm_import: ({ keys }) => {
+    const n = (keys as string[]).filter((k) => !k.endsWith("Legacy FTP")).length;
+    return { folders: 1, sessions: n, passwords: n, passwordsFailed: 0, skipped: [] };
+  },
   list_folders: () => mockState.folders,
   create_folder: ({ input }) => {
     if (!String(input.name).trim()) fail("validation", "folder name is required");
