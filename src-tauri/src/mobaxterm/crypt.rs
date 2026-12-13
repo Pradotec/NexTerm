@@ -160,14 +160,24 @@ pub fn decrypt_substitution(key: &[u8; 16], value: &str) -> Option<String> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn master_vector_from_reference() {
-        // HyperSine public reference vector (dummy master "12345678").
-        assert_eq!(decrypt_master("12345678", "1du11XKQBOxud/FWh4ouWA==").as_deref(), Some("Lw3+cZ2s.w@U@f]U"));
+    // Deterministic inverse of `decrypt_substitution`, for round-trip tests only.
+    fn encrypt_substitution_noiseless(key: &[u8; 16], plain: &[u8]) -> String {
+        let mut w = *key;
+        let mut out = String::with_capacity(plain.len() * 2);
+        for &byte in plain {
+            out.push(w[(byte & 0x0f) as usize] as char);
+            w.rotate_right(1);
+            out.push(w[(byte >> 4) as usize] as char);
+            w.rotate_right(1);
+        }
+        out
     }
 
+    // Every test below builds its own ciphertext from a dummy value: no captured
+    // password, master password or reference vector appears in this file.
+
     #[test]
-    fn master_roundtrip_utf8() {
+    fn master_mode_round_trips_utf8() {
         let (key, iv) = master_key_iv("example-master");
         let secret = "café-\u{1f600}".as_bytes();
         let ct = cfb8_encrypt(&key, &iv, secret);
@@ -176,23 +186,27 @@ mod tests {
     }
 
     #[test]
-    fn wrong_master_does_not_return_the_secret() {
-        let got = decrypt_master("not-the-password", "1du11XKQBOxud/FWh4ouWA==");
-        assert_ne!(got.as_deref(), Some("Lw3+cZ2s.w@U@f]U"));
+    fn wrong_master_does_not_return_the_value() {
+        let (key, iv) = master_key_iv("right-master");
+        let ct = cfb8_encrypt(&key, &iv, b"sample-value");
+        let b64 = base64::engine::general_purpose::STANDARD.encode(&ct);
+        assert_ne!(decrypt_master("other-master", &b64).as_deref(), Some("sample-value"));
     }
 
     #[test]
-    fn substitution_credentials_vector() {
-        // HyperSine public reference vectors.
-        let key = credentials_key("165821882556840");
-        let enc = "bSj4VWbHezNH3tTY9Nil2RzJX57p7/S6KqMw8VsiT/WH+I8p03pqnInAu";
-        assert_eq!(decrypt_substitution(&key, enc).as_deref(), Some("HyperSine"));
+    fn substitution_credentials_round_trip() {
+        let key = credentials_key("1234567890");
+        let enc = encrypt_substitution_noiseless(&key, b"sample-value");
+        assert_eq!(decrypt_substitution(&key, &enc).as_deref(), Some("sample-value"));
     }
 
     #[test]
-    fn substitution_passwords_vector() {
-        let key = passwords_key("DoubleSine", "ShadowSurface", "root", "45.32.110.171");
-        let enc = "F0+wuBvbe9qPW6ypiOeYHTHhKdShRc/nXaM1Ky1jeTfw46TzQoSesX9buGm0WW36yP4lhH70ZCHZpEo4wLJhIl1";
-        assert_eq!(decrypt_substitution(&key, enc).as_deref(), Some("Lw3+cZ2s.w@U@f]U"));
+    fn substitution_passwords_round_trip_ignores_noise() {
+        let key = passwords_key("local-user", "local-host", "conn-user", "conn-host");
+        let mut enc = encrypt_substitution_noiseless(&key, b"abc123");
+        // Junk characters outside the key must be ignored by the decoder.
+        let junk: String = ALPHABET.iter().filter(|c| !key.contains(c)).take(3).map(|&c| c as char).collect();
+        enc = format!("{junk}{enc}{junk}");
+        assert_eq!(decrypt_substitution(&key, &enc).as_deref(), Some("abc123"));
     }
 }

@@ -177,19 +177,21 @@ fn build_session(folder: &str, name: &str, value: &str) -> Option<MobaSession> {
 mod tests {
     use super::*;
 
-    const SAMPLE: &str = "\u{feff}[Misc]\r\nSessionP=165821882556840\r\n[Bookmarks]\r\nSubRep=\r\nImgNum=42\r\nWeb server= #91#0%192.168.1.10%22%deploy%%-1%-1%%%%%0#\r\n[Bookmarks_1]\r\nSubRep=Pro\\Infra\r\nImgNum=41\r\nGateway= #91#4%10.0.0.1%3389%administrator%\r\nLegacy= #91#6%ftp.example.com%21%anon%\r\n[Passwords]\r\ndeploy@192.168.1.10=1du11XKQBOxud/FWh4ouWA==\r\n";
+    // Synthetic sample (not a real export): dummy hosts and an opaque password
+    // placeholder, so no captured configuration or value lives in the source.
+    const SAMPLE: &str = "\u{feff}[Misc]\r\nSessionP=0000000000\r\n[Bookmarks]\r\nSubRep=\r\nImgNum=42\r\nWeb server= #91#0%192.0.2.10%22%deploy%%-1%-1%%%%%0#\r\n[Bookmarks_1]\r\nSubRep=Pro\\Infra\r\nImgNum=41\r\nGateway= #91#4%192.0.2.1%3389%administrator%\r\nLegacy= #91#6%ftp.example.com%21%anon%\r\n[Passwords]\r\ndeploy@192.0.2.10=PLACEHOLDER\r\n";
 
     #[test]
     fn parses_sessions_and_folders() {
         let cfg = parse(SAMPLE);
-        assert_eq!(cfg.session_p.as_deref(), Some("165821882556840"));
+        assert_eq!(cfg.session_p.as_deref(), Some("0000000000"));
         assert_eq!(cfg.sessions.len(), 3);
 
         let ssh = &cfg.sessions[0];
         assert_eq!(ssh.name, "Web server");
         assert_eq!(ssh.folder, "");
         assert_eq!(ssh.protocol, Some(Protocol::Ssh));
-        assert_eq!(ssh.host, "192.168.1.10");
+        assert_eq!(ssh.host, "192.0.2.10");
         assert_eq!(ssh.port, Some(22));
         assert_eq!(ssh.username.as_deref(), Some("deploy"));
 
@@ -208,7 +210,7 @@ mod tests {
         let cfg = parse(SAMPLE);
         assert_eq!(cfg.passwords.len(), 1);
         let (entry, _) = cfg.passwords.iter().next().unwrap();
-        assert_eq!(entry_user_host(entry), Some(("deploy".into(), "192.168.1.10".into())));
+        assert_eq!(entry_user_host(entry), Some(("deploy".into(), "192.0.2.10".into())));
     }
 
     #[test]
