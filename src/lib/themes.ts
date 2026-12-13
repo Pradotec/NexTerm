@@ -2,7 +2,7 @@
 // colours and the editor colours. The accent can be changed on top of any
 // design; `accents[0]` is the design's own accent.
 
-export type DesignId = "nexterm" | "midnight" | "graphite" | "ember" | "forest" | "paper";
+export type DesignId = "nexterm" | "midnight" | "graphite" | "ember" | "forest" | "hive" | "paper";
 
 export interface TerminalPalette {
   foreground: string;
@@ -162,6 +162,32 @@ export const DESIGNS: Design[] = [
       foreground: "#E4EEE9",
       ansi: ["#1E2A25", "#E0707A", "#5CC98E", "#D9C46A", "#6FA8DC", "#B994D9", "#5BC4BB", "#C9D8D0",
         "#627A6F", "#F0949C", "#84DDAA", "#E8D78F", "#95C2E9", "#D0B3E6", "#85D7D0", "#F0F6F3"],
+    },
+  },
+  {
+    id: "hive",
+    name: "Hive",
+    description: "Near-black surfaces with a honey-gold accent, in the spirit of a database studio.",
+    mode: "dark",
+    ui: {
+      bg: "#191919",
+      sidebar: "#121212",
+      secondary: "#1F1F1F",
+      panel: "#202020",
+      border: "#2E2E2E",
+      text: "#ECECEC",
+      text2: "#A6A6A6",
+      muted: "#767676",
+      success: "#3FB950",
+      warning: "#E3A008",
+      error: "#F0544F",
+      chart2: "#FF7A45",
+    },
+    accents: ["#F5C518", "#FF7A45", "#F0544F", "#3FB950", "#39C5BB", "#539BF5"],
+    terminal: {
+      foreground: "#ECECEC",
+      ansi: ["#2A2A2A", "#F0544F", "#3FB950", "#F5C518", "#539BF5", "#B083F0", "#39C5BB", "#C9C9C9",
+        "#767676", "#FF6B66", "#56D364", "#FFD438", "#6CB0FF", "#C9A0FF", "#56D4CA", "#F2F2F2"],
     },
   },
   {

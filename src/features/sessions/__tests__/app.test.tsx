@@ -242,7 +242,7 @@ describe("Designs", () => {
     renderApp();
     await user.click(within(sidebar()).getByRole("button", { name: "Settings" }));
     const group = await screen.findByRole("radiogroup", { name: "Design" });
-    expect(within(group).getAllByRole("radio")).toHaveLength(6);
+    expect(within(group).getAllByRole("radio")).toHaveLength(7);
     await user.click(within(group).getByRole("radio", { name: "Design Ember" }));
     await waitFor(() => expect(document.documentElement.dataset.design).toBe("ember"));
     expect(useSettings.getState().values["appearance.accent"]).toBe("#F0A34A");

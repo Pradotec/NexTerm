@@ -7,7 +7,7 @@ service in CI or in development; everything else is covered by unit/UI tests onl
 
 - ✅ Six layouts (Studio, Classic ribbon + side tabs, Focus icon rail, Vertical tabs, Mirrored, Bottom tabs), independent of the colour design
 - ✅ Dockable panels: Sessions, Files and Details dragged to the left / right / bottom dock, beside the terminal or grouped as tabs; menu alternative; arrangement persisted
-- ✅ Six designs (5 dark + 1 light) with per-design terminal/editor colours, suggested accents, custom accent, follow-system option; WCAG contrast checked by tests
+- ✅ Seven designs (6 dark + 1 light), including Hive (near-black, honey-gold accent), with per-design terminal/editor colours, suggested accents, custom accent, follow-system option; WCAG contrast checked by tests
 - ✅ Tauri 2 application, Rust backend, React + TypeScript + Vite frontend
 - ✅ Visual identity (logo, icons, dark/light/system themes, accent colors, density)
 - ✅ Main layout: custom title bar with native window controls, collapsible & resizable sidebar, tab bar, right details panel, status bar

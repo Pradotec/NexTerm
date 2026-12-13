@@ -21,9 +21,10 @@
   palette. Hiding Sessions collapses it to the icon rail (`Ctrl+B` brings it back).
 * Choosing a layout resets the panels to that layout's arrangement; *Reset panel positions* in the command palette does
   the same for the current layout. The arrangement is saved with the workspace.
-* **Settings → Appearance** shows six designs with a preview: **NexTerm** (default, blue-grey), **Midnight**
-  (navy and cyan), **Graphite** (neutral grey), **Ember** (warm amber), **Forest** (green and mint), all dark,
-  and **Paper** (light). A design changes the whole interface, the terminal colours and the editor.
+* **Settings → Appearance** shows seven designs with a preview: **NexTerm** (default, blue-grey), **Midnight**
+  (navy and cyan), **Graphite** (neutral grey), **Ember** (warm amber), **Forest** (green and mint),
+  **Hive** (near-black with a honey-gold accent), all dark, and **Paper** (light). A design changes the whole
+  interface, the terminal colours and the editor.
 * Each design suggests six accent colours; the colour picker next to them accepts any other colour.
 * *Follow Windows light / dark mode* switches to Paper while Windows is in light mode.
 

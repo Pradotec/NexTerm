@@ -5,6 +5,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Hive design:** a seventh design with near-black surfaces and a honey-gold accent, in the spirit of a database studio, with its own warm terminal and editor palette and six suggested accents (gold, orange, red, green, teal, blue). WCAG contrast is checked by tests like the other designs.
+
 ## [0.2.0] — 2026-12-13
 
 ### Added

@@ -95,7 +95,7 @@ TLS inspection, HTTP tester, monitoring charts and a complete history.
 | Network tools | Ping, traceroute, DNS, WHOIS, TCP/UDP checks, HTTP tester, TLS inspection, bandwidth, routes, connections. Nothing is ever scanned automatically |
 | Monitoring | Server status bar under SSH terminals; full monitoring page with charts (off by default). Linux, macOS, FreeBSD and Windows (OpenSSH) servers |
 | Credential vault | Windows Credential Manager / macOS Keychain / Linux Secret Service, or an encrypted vault file (Argon2id + XChaCha20-Poly1305) when no keyring exists; SQLite stores only references |
-| Appearance | 6 designs × 6 layouts, dockable panels, custom accent, density, fonts, follow Windows light/dark mode |
+| Appearance | 7 designs × 6 layouts, dockable panels, custom accent, density, fonts, follow Windows light/dark mode |
 | Dashboard & history | Real data only, customizable widgets; connections, activity, commands and transfers history |
 | Maintenance | Backup & restore, daily automatic backups (7 kept), local-only crash reports, signed in-app updates (once a release key is configured) |
 
@@ -118,7 +118,7 @@ Taken from the interface running on demo data. More in [docs/screenshots](docs/s
 
 ### Designs and layouts
 
-![The six designs](docs/screenshots/26-designs-overview.png)
+![The seven designs](docs/screenshots/26-designs-overview.png)
 
 ![The six layouts](docs/screenshots/29-layouts-overview.png)
 
