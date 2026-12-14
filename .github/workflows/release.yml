@@ -184,11 +184,15 @@ jobs:
           # .deb and .dmg (the updater manifest is generated from these same names).
           for f in out/*; do
             case "$f" in
-              *.AppImage) mv "$f" "out/NexTerm_${version}_amd64.AppImage" ;;
-              *.AppImage.sig) mv "$f" "out/NexTerm_${version}_amd64.AppImage.sig" ;;
-              *.app.tar.gz) mv "$f" "out/NexTerm_${version}_aarch64.app.tar.gz" ;;
-              *.app.tar.gz.sig) mv "$f" "out/NexTerm_${version}_aarch64.app.tar.gz.sig" ;;
+              *.AppImage) dest="out/NexTerm_${version}_amd64.AppImage" ;;
+              *.AppImage.sig) dest="out/NexTerm_${version}_amd64.AppImage.sig" ;;
+              *.app.tar.gz) dest="out/NexTerm_${version}_aarch64.app.tar.gz" ;;
+              *.app.tar.gz.sig) dest="out/NexTerm_${version}_aarch64.app.tar.gz.sig" ;;
+              *) continue ;;
             esac
+            # Recent Tauri already embeds the version in the AppImage name, so the
+            # source may already equal the target: skip the mv instead of erroring.
+            [ "$f" = "$dest" ] || mv "$f" "$dest"
           done
           ls -la out
       - uses: actions/upload-artifact@v4
