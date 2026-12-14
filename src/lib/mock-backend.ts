@@ -266,7 +266,7 @@ const handlers: Record<string, Handler> = {
   recent_sessions: () => mockState.sessions.filter((s) => s.lastConnectedAt),
   app_info: () => ({
     name: "NexTerm",
-    version: "0.2.0",
+    version: "0.3.0",
     os: demoMode ? "windows" : "preview",
     arch: demoMode ? "x86_64" : "",
     dataDir: demoMode ? "C:\\Users\\admin\\AppData\\Roaming\\NexTerm" : "(preview)",

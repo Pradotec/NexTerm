@@ -36,7 +36,8 @@ cargo test             # unit + integration tests (SSH test is skipped if sshd i
 - `src-tauri/target/release/bundle/nsis/NexTerm_<version>_x64-setup.exe`
 - `src-tauri/target/release/bundle/msi/NexTerm_<version>_x64_en-US.msi`
 
-CI copies them to `NexTerm.exe`, `NexTerm_x64-setup.exe` and `NexTerm_x64.msi`.
+The release workflow uploads them (version in every name) as `NexTerm_<version>_x64.exe`,
+`NexTerm_<version>_x64-setup.exe` and `NexTerm_<version>_x64.msi`.
 
 Runtime dependencies on the end-user machine: **WebView2 runtime only** (bundled bootstrapper installs it
 when missing). No Node.js, Rust or dev tools are needed.

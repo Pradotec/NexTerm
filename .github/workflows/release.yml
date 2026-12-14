@@ -85,7 +85,7 @@ jobs:
           {
             echo
             echo "---"
-            echo "**Windows:** \`NexTerm_x64-setup.exe\` (installer) or \`NexTerm_x64.msi\` (managed deployment)."
+            echo "**Windows:** \`NexTerm_${version}_x64-setup.exe\` (installer) or \`NexTerm_${version}_x64.msi\` (managed deployment)."
             echo "**Linux:** \`.deb\` or \`.AppImage\`. **macOS:** \`.dmg\`."
           } >> notes.md
           gh release create "${tag}" --draft --target "${GITHUB_SHA}" --title "NexTerm ${version}" --notes-file notes.md
@@ -165,26 +165,29 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path out | Out-Null
-          Copy-Item src-tauri/target/release/NexTerm.exe out/NexTerm.exe
-          Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1 | Copy-Item -Destination out/NexTerm_x64-setup.exe
-          Get-ChildItem src-tauri/target/release/bundle/msi/*.msi | Select-Object -First 1 | Copy-Item -Destination out/NexTerm_x64.msi
+          $v = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          Copy-Item src-tauri/target/release/NexTerm.exe "out/NexTerm_${v}_x64.exe"
+          Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1 | Copy-Item -Destination "out/NexTerm_${v}_x64-setup.exe"
+          Get-ChildItem src-tauri/target/release/bundle/msi/*.msi | Select-Object -First 1 | Copy-Item -Destination "out/NexTerm_${v}_x64.msi"
           # Updater artifacts keep their signatures next to them.
           Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe.sig -ErrorAction SilentlyContinue | ForEach-Object {
-            Copy-Item $_.FullName -Destination out/NexTerm_x64-setup.exe.sig
+            Copy-Item $_.FullName -Destination "out/NexTerm_${v}_x64-setup.exe.sig"
           }
       - name: Collect Linux/macOS files
         if: runner.os != 'Windows'
         shell: bash
         run: |
           mkdir -p out
+          version=$(node -p "require('./package.json').version")
           find src-tauri/target/release/bundle -maxdepth 2 -type f \( -name '*.deb' -o -name '*.AppImage' -o -name '*.AppImage.sig' -o -name '*.dmg' -o -name '*.app.tar.gz' -o -name '*.app.tar.gz.sig' \) -exec cp {} out/ \;
-          # Stable names for the updater manifest.
+          # Give the AppImage and macOS updater bundle versioned names, matching the
+          # .deb and .dmg (the updater manifest is generated from these same names).
           for f in out/*; do
             case "$f" in
-              *.AppImage) mv "$f" out/NexTerm_x86_64.AppImage ;;
-              *.AppImage.sig) mv "$f" out/NexTerm_x86_64.AppImage.sig ;;
-              *.app.tar.gz) mv "$f" out/NexTerm_aarch64.app.tar.gz ;;
-              *.app.tar.gz.sig) mv "$f" out/NexTerm_aarch64.app.tar.gz.sig ;;
+              *.AppImage) mv "$f" "out/NexTerm_${version}_amd64.AppImage" ;;
+              *.AppImage.sig) mv "$f" "out/NexTerm_${version}_amd64.AppImage.sig" ;;
+              *.app.tar.gz) mv "$f" "out/NexTerm_${version}_aarch64.app.tar.gz" ;;
+              *.app.tar.gz.sig) mv "$f" "out/NexTerm_${version}_aarch64.app.tar.gz.sig" ;;
             esac
           done
           ls -la out
@@ -236,9 +239,10 @@ jobs:
         run: |
           set -euo pipefail
           tag="${{ needs.prepare.outputs.tag }}"
+          version="${tag#v}"
           assets=$(gh release view "${tag}" -R "${GITHUB_REPOSITORY}" --json assets --jq '.assets[].name')
           echo "${assets}"
-          for f in NexTerm_x64-setup.exe NexTerm_x64.msi NexTerm.exe; do
+          for f in "NexTerm_${version}_x64-setup.exe" "NexTerm_${version}_x64.msi" "NexTerm_${version}_x64.exe"; do
             grep -qx "$f" <<<"${assets}" || { echo "::error::$f is missing from ${tag}."; exit 1; }
           done
           gh release edit "${tag}" -R "${GITHUB_REPOSITORY}" --draft=false --latest

@@ -16,11 +16,12 @@ if (!/^\d+\.\d+\.\d+([-+][\w.-]+)?$/.test(version)) {
   process.exit(1);
 }
 
-// Updater platform → file the app downloads (its .sig sits next to it).
+// Updater platform → file the app downloads (its .sig sits next to it). The
+// names carry the version, matching what the release workflow uploads.
 const targets = {
-  "windows-x86_64": "NexTerm_x64-setup.exe",
-  "linux-x86_64": "NexTerm_x86_64.AppImage",
-  "darwin-aarch64": "NexTerm_aarch64.app.tar.gz",
+  "windows-x86_64": `NexTerm_${version}_x64-setup.exe`,
+  "linux-x86_64": `NexTerm_${version}_amd64.AppImage`,
+  "darwin-aarch64": `NexTerm_${version}_aarch64.app.tar.gz`,
 };
 
 const platforms = {};

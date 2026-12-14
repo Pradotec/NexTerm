@@ -5,9 +5,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.0] — 2026-12-14
+
 ### Added
 - **FTP & FTPS:** connect to FTP servers in the same dual-pane file explorer and transfer queue as SFTP. Explicit FTPS (AUTH TLS) encrypts the connection and verifies the server certificate against the system trust store; plain FTP is unencrypted and the app warns before connecting, as it does for Telnet. Login uses a username and a vault-stored password, or anonymous when no username is set. MobaXterm FTP sessions (type 6) are now imported instead of skipped.
 - **Hive design:** a seventh design with near-black surfaces and a honey-gold accent, in the spirit of a database studio, with its own warm terminal and editor palette and six suggested accents (gold, orange, red, green, teal, blue). WCAG contrast is checked by tests like the other designs.
+
+### Changed
+- **Release assets carry the version in every file name**, matching the `.deb` and `.dmg`: `NexTerm_<version>_x64-setup.exe`, `NexTerm_<version>_x64.msi`, `NexTerm_<version>_x64.exe` and `NexTerm_<version>_amd64.AppImage` (previously the Windows files and the AppImage had no version in the name).
 
 ## [0.2.0] — 2026-12-13
 

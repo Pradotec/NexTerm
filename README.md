@@ -167,9 +167,11 @@ Download the installer from the **[latest Release](https://github.com/Pradotec/N
 Builds of the `dev` branch in progress are in the `NexTerm-windows-x64` artifact of each green
 [GitHub Actions run](https://github.com/Pradotec/NexTerm/actions/workflows/ci.yml) (signed in to GitHub).
 
-- `NexTerm_x64-setup.exe` — NSIS installer (per-user or per-machine, Start Menu shortcut, uninstaller)
-- `NexTerm_x64.msi` — MSI package for managed deployment
-- `NexTerm.exe` — the application binary
+- `NexTerm_<version>_x64-setup.exe` — NSIS installer (per-user or per-machine, Start Menu shortcut, uninstaller)
+- `NexTerm_<version>_x64.msi` — MSI package for managed deployment
+- `NexTerm_<version>_x64.exe` — the application binary
+
+(e.g. `NexTerm_0.3.0_x64-setup.exe`; every installer and binary carries its version in the file name.)
 
 The installer embeds the WebView2 bootstrapper, so a clean Windows 10 machine gets the runtime installed
 automatically (Windows 11 ships with it). No Node.js, Rust or other developer tools are required.
