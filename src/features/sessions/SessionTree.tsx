@@ -40,7 +40,9 @@ import {
   useToggleFavorite,
 } from "@/hooks/useData";
 import { api } from "@/lib/ipc";
-import { ProtocolIcon } from "./SessionIcon";
+import { useSettings } from "@/stores/settings";
+import { environmentColor } from "@/lib/sessionIcons";
+import { ProtocolIcon, SessionBadge, IconBadge } from "./SessionIcon";
 import { connectSession, sessionExtraActions } from "./connect";
 import { BulkEditDialog } from "./BulkEdit";
 
@@ -62,6 +64,24 @@ function scrollParent(el: HTMLElement | null): HTMLElement | null {
 interface DragPayload {
   sessions?: string[];
   folder?: string;
+}
+
+/** The environment shared by most sessions under a folder, for the colourful folder tint. */
+function dominantEnvironment(node: FolderNode): Session["environment"] {
+  const counts: Record<string, number> = {};
+  const walk = (n: FolderNode) => {
+    for (const s of n.sessions) counts[s.environment] = (counts[s.environment] ?? 0) + 1;
+    n.children.forEach(walk);
+  };
+  walk(node);
+  let best: Session["environment"] = "other";
+  let max = 0;
+  for (const [env, n] of Object.entries(counts))
+    if (n > max) {
+      max = n;
+      best = env as Session["environment"];
+    }
+  return best;
 }
 
 function readDrag(e: React.DragEvent): DragPayload | null {
@@ -86,6 +106,8 @@ export function SessionTree({
   recentIds: string[];
 }) {
   const { sessionFilter, selectedSessionIds, setSelection, toggleSelection, openEditor } = useUi();
+  const iconStyle = useSettings((s) => s.values["appearance.sessionIcons"]);
+  const colorful = iconStyle !== "classic";
   const [renaming, setRenaming] = useState<string | null>(null);
   const [bulkIds, setBulkIds] = useState<string[] | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
@@ -271,7 +293,11 @@ export function SessionTree({
           style={{ paddingLeft: 8 + depth * 14 }}
         >
           <span className="w-3" />
-          <ProtocolIcon protocol={s.protocol} color={s.color ?? (s.environment !== "other" ? env.color : null)} />
+          {colorful ? (
+            <SessionBadge protocol={s.protocol} environment={s.environment} size={20} showEnv />
+          ) : (
+            <ProtocolIcon protocol={s.protocol} color={s.color ?? (s.environment !== "other" ? env.color : null)} />
+          )}
           <span className="min-w-0 flex-1 truncate">{s.name}</span>
           {s.favorite && <Star className="size-3 shrink-0 fill-warning text-warning" />}
           {s.environment === "production" && (
@@ -314,7 +340,11 @@ export function SessionTree({
             style={{ paddingLeft: 8 + depth * 14 }}
           >
             <ChevronRight className={cn("size-3 shrink-0 text-muted transition-transform", !isCollapsed && "rotate-90")} />
-            {isCollapsed ? (
+            {colorful ? (
+              <IconBadge hue={environmentColor(dominantEnvironment(n))} style={iconStyle} size={20}>
+                {isCollapsed ? <FolderIcon className="size-full" /> : <FolderOpen className="size-full" />}
+              </IconBadge>
+            ) : isCollapsed ? (
               <FolderIcon className="size-3.5 shrink-0 text-fg-2" />
             ) : (
               <FolderOpen className="size-3.5 shrink-0 text-fg-2" />

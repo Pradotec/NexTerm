@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { Protocol } from "@/types";
 
 /** What a terminal pane is connected to. Serializable (used for restore). */
 export type TerminalSpec =
@@ -47,6 +48,8 @@ export interface Tab {
   activePaneId?: string;
   sessionId?: string | null;
   environment?: string | null;
+  /** Protocol of the bound session, for the coloured tab icon. */
+  protocol?: Protocol | null;
   color?: string | null;
   /** Editor tabs only. */
   file?: EditorTarget;
@@ -224,7 +227,12 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const tab = get().tabs.find((t) => t.id === id);
     if (!tab || tab.kind !== "terminal" || !tab.root) return;
     const pane = leaves(tab.root).find((l) => l.id === tab.activePaneId) ?? leaves(tab.root)[0];
-    get().openTerminal(pane.spec, tab.title, { sessionId: tab.sessionId, environment: tab.environment, color: tab.color });
+    get().openTerminal(pane.spec, tab.title, {
+      sessionId: tab.sessionId,
+      environment: tab.environment,
+      protocol: tab.protocol,
+      color: tab.color,
+    });
   },
 
   activateTab(id) {

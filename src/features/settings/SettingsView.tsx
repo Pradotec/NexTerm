@@ -10,6 +10,7 @@ import { Switch } from "@/components/ui/misc";
 import { ShortcutEditor } from "./ShortcutEditor";
 import { DesignPicker } from "./DesignPicker";
 import { LayoutPicker } from "./LayoutPicker";
+import { SessionIconPicker, HomePicker } from "./AppearanceExtras";
 import { cn } from "@/lib/utils";
 import { writeClipboard } from "@/lib/clipboard";
 import { BackupSettings, UpdateCheck } from "@/features/maintenance/Maintenance";
@@ -114,6 +115,12 @@ export function SettingsView() {
               <LayoutPicker />
               <h3 className="mt-4 text-[0.95rem] font-semibold text-fg">Colours</h3>
               <DesignPicker />
+              <h3 className="mt-4 text-[0.95rem] font-semibold text-fg">Session icons</h3>
+              <p className="text-[0.8rem] text-fg-2">Colourful protocol tiles for session rows and tabs. Layers on top of any design.</p>
+              <SessionIconPicker />
+              <h3 className="mt-4 text-[0.95rem] font-semibold text-fg">Home screen</h3>
+              <p className="text-[0.8rem] text-fg-2">What the empty workspace shows.</p>
+              <HomePicker />
               <Row label="Follow Windows light / dark mode" hint="Uses Paper while the system is in light mode, the design above otherwise.">
                 <BoolSetting k="appearance.followSystem" />
               </Row>

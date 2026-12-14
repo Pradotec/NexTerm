@@ -31,8 +31,10 @@ import { ContextMenu, DropdownMenu } from "@/components/ui/menu";
 import { Tooltip } from "@/components/ui/misc";
 import { cn } from "@/lib/utils";
 import { envMeta } from "@/lib/sessions";
+import { useSettings } from "@/stores/settings";
+import { SessionBadge } from "@/features/sessions/SessionIcon";
 import { openLocalShell } from "@/features/sessions/connect";
-import type { Environment } from "@/types";
+import type { Environment, Protocol } from "@/types";
 import { keysFor } from "@/lib/shortcuts";
 
 const VIEW_ICONS: Record<string, React.ReactNode> = {
@@ -72,6 +74,7 @@ export function TabItem({
 }) {
   const ws = useWorkspace();
   const panes = useTerminals((s) => s.panes);
+  const iconStyle = useSettings((s) => s.values["appearance.sessionIcons"]);
   const [renaming, setRenaming] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const status =
@@ -160,7 +163,18 @@ export function TabItem({
             style={{ background: env.color }}
           />
         )}
-        {tab.kind === "terminal" ? <SquareTerminal /> : VIEW_ICONS[tab.kind]}
+        {iconStyle !== "classic" && tab.protocol ? (
+          <SessionBadge
+            protocol={tab.protocol as Protocol}
+            environment={tab.environment as Environment | undefined}
+            size={18}
+            showEnv
+          />
+        ) : tab.kind === "terminal" ? (
+          <SquareTerminal />
+        ) : (
+          VIEW_ICONS[tab.kind]
+        )}
         {renaming ? (
           <input
             autoFocus

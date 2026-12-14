@@ -15,6 +15,10 @@ export interface Settings {
   /** Interface layout (lib/layouts): where the sidebar, tabs and tools sit. */
   "appearance.layout": LayoutId;
   "appearance.accent": string;
+  /** Colorful protocol icon treatment for session rows and tabs. Layers on top of any design. */
+  "appearance.sessionIcons": "classic" | "vivid" | "gradient" | "duotone";
+  /** Which home screen the empty workspace / Dashboard tab shows. */
+  "appearance.home": "dashboard" | "launcher" | "zones";
   "appearance.density": "comfortable" | "compact";
   "appearance.uiFontSize": number;
   "terminal.fontFamily": string;
@@ -55,6 +59,8 @@ export const DEFAULT_SETTINGS: Settings = {
   "appearance.followSystem": false,
   "appearance.layout": "studio",
   "appearance.accent": "#5B9CF5",
+  "appearance.sessionIcons": "classic",
+  "appearance.home": "dashboard",
   "appearance.density": "comfortable",
   "appearance.uiFontSize": 13,
   "terminal.fontFamily": '"Cascadia Code", "JetBrains Mono", Consolas, "DejaVu Sans Mono", monospace',
@@ -136,6 +142,7 @@ export function applyAppearance(s: Settings, prefersDark: boolean) {
   root.dataset.layout = layoutById(s["appearance.layout"]).id;
   for (const [k, v] of Object.entries(designVariables(design))) root.style.setProperty(k, v);
   root.dataset.density = s["appearance.density"];
+  root.dataset.sessionIcons = s["appearance.sessionIcons"];
   root.style.setProperty("--nx-accent", s["appearance.accent"]);
   root.style.fontSize = `${s["appearance.uiFontSize"]}px`;
 }

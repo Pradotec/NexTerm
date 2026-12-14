@@ -9,7 +9,7 @@ import { useWorkspace } from "@/stores/workspace";
 import { applyAppearance, useSettings } from "@/stores/settings";
 import { useGlobalShortcuts } from "@/hooks/useGlobalShortcuts";
 import { useLayoutPersistence } from "@/hooks/useLayoutPersistence";
-import { Dashboard } from "@/features/dashboard/Dashboard";
+import { Home } from "@/features/home/Home";
 import { TerminalWorkspace } from "@/features/terminal/TerminalWorkspace";
 import { SettingsView } from "@/features/settings/SettingsView";
 import { HistoryView } from "@/features/history/HistoryView";
@@ -44,7 +44,7 @@ import { layoutById } from "@/lib/layouts";
 function TabContent({ tab, visible }: { tab: Tab; visible: boolean }) {
   switch (tab.kind) {
     case "dashboard":
-      return <Dashboard />;
+      return <Home />;
     case "terminal":
       return <TerminalWorkspace tab={tab} visible={visible} />;
     case "settings":

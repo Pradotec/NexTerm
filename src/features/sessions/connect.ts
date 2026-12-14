@@ -27,6 +27,7 @@ export function openSftp(session: Session): string | null {
   return useWorkspace.getState().openSessionView("sftp", session.name, {
     sessionId: session.id,
     environment: session.environment,
+    protocol: session.protocol,
     color: session.color,
   });
 }
@@ -36,6 +37,7 @@ export function openMonitor(session: Session): string {
   return useWorkspace.getState().openSessionView("monitor", `${session.name} · monitor`, {
     sessionId: session.id,
     environment: session.environment,
+    protocol: session.protocol,
     color: session.color,
   });
 }
@@ -63,6 +65,7 @@ export function connectSession(session: Session): string | null {
     return useWorkspace.getState().openSessionView("remote-desktop", session.name, {
       sessionId: session.id,
       environment: session.environment,
+      protocol: session.protocol,
       color: session.color,
     });
   }
@@ -71,7 +74,7 @@ export function connectSession(session: Session): string | null {
     toast.warning("Telnet is not encrypted", { description: `Everything typed in "${session.name}", passwords included, crosses the network in clear text. Prefer SSH, or route it through an SSH bastion.` });
   }
   const ws = useWorkspace.getState();
-  const meta = { sessionId: session.id, environment: session.environment, color: session.color };
+  const meta = { sessionId: session.id, environment: session.environment, protocol: session.protocol, color: session.color };
   if (session.protocol === "local") {
     return ws.openTerminal({ kind: "local", sessionId: session.id }, session.name, meta);
   }
