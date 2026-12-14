@@ -11,39 +11,40 @@ import { cn, formatRelative } from "@/lib/utils";
 import { ProtocolIcon, SessionBadge } from "@/features/sessions/SessionIcon";
 import { connectSession, openLocalShell } from "@/features/sessions/connect";
 import { useConnectedSessionIds } from "./online";
+import { useT, type MessageKey, type TFunction } from "@/lib/i18n";
 
 function tint(hex: string, a: number) {
   return `color-mix(in srgb, ${hex} ${Math.round(a * 100)}%, transparent)`;
 }
 
-function greeting(d = new Date()) {
+function greetingKey(d = new Date()): MessageKey {
   const h = d.getHours();
-  if (h < 12) return "Good morning";
-  if (h < 18) return "Good afternoon";
-  return "Good evening";
+  if (h < 12) return "launcher.goodMorning";
+  if (h < 18) return "launcher.goodAfternoon";
+  return "launcher.goodEvening";
 }
 
 /** The four quick-launch protocol tiles from the mockup. */
-const QUICK: { protocol: Protocol; label: string; sub: string }[] = [
-  { protocol: "ssh", label: "New SSH", sub: "secure shell" },
-  { protocol: "local", label: "Local Shell", sub: "instant" },
-  { protocol: "sftp", label: "SFTP", sub: "file transfer" },
-  { protocol: "rdp", label: "RDP", sub: "remote desktop" },
+const QUICK: { protocol: Protocol; labelKey: MessageKey; subKey: MessageKey }[] = [
+  { protocol: "ssh", labelKey: "launcher.quickSsh", subKey: "launcher.quickSshSub" },
+  { protocol: "local", labelKey: "launcher.quickLocal", subKey: "launcher.quickLocalSub" },
+  { protocol: "sftp", labelKey: "launcher.quickSftp", subKey: "launcher.quickSftpSub" },
+  { protocol: "rdp", labelKey: "launcher.quickRdp", subKey: "launcher.quickRdpSub" },
 ];
 
-function SessionCard({ s, connected, primary }: { s: Session; connected: boolean; primary?: boolean }) {
+function SessionCard({ s, connected, primary, t }: { s: Session; connected: boolean; primary?: boolean; t: TFunction }) {
   const env = envMeta(s.environment);
   const hue = protocolHue(s.protocol);
   const status = connected
-    ? "Connected"
+    ? t("launcher.connected")
     : s.lastConnectedAt
-      ? `Last seen ${formatRelative(s.lastConnectedAt)}`
-      : "Not connected yet";
+      ? t("launcher.lastSeen", { when: formatRelative(s.lastConnectedAt) })
+      : t("launcher.notConnected");
   return (
     <button
       type="button"
       onClick={() => connectSession(s)}
-      title={`Connect to ${s.name}`}
+      title={t("launcher.connectTo", { name: s.name })}
       className={cn(
         "group flex flex-col overflow-hidden rounded-xl border border-border bg-panel text-left transition-colors hover:border-accent/60",
         primary && "ring-1 ring-accent/30",
@@ -67,7 +68,7 @@ function SessionCard({ s, connected, primary }: { s: Session; connected: boolean
             style={{ background: connected ? "var(--nx-success)" : "var(--nx-muted)" }}
           />
           {status}
-          <span className="ml-auto text-muted">{env.label}</span>
+          <span className="ml-auto text-muted">{t(`env.${s.environment}` as MessageKey)}</span>
         </span>
         <span className="mt-3 flex items-center justify-between border-t border-border pt-3">
           <span
@@ -77,7 +78,7 @@ function SessionCard({ s, connected, primary }: { s: Session; connected: boolean
             {protocolLabel(s.protocol).toUpperCase()}
           </span>
           <span className="flex items-center gap-1.5 text-[0.78rem] font-semibold text-accent">
-            <Play className="size-3 fill-accent" /> Connect
+            <Play className="size-3 fill-accent" /> {t("launcher.connect")}
           </span>
         </span>
       </span>
@@ -90,11 +91,15 @@ function Section({
   title,
   sessions,
   connected,
+  highlightFirst,
+  t,
 }: {
   stripe: string;
   title: string;
   sessions: Session[];
   connected: Set<string>;
+  highlightFirst?: boolean;
+  t: TFunction;
 }) {
   if (sessions.length === 0) return null;
   return (
@@ -113,7 +118,8 @@ function Section({
             key={s.id}
             s={s}
             connected={connected.has(s.id)}
-            primary={title.startsWith("Favorites") && i === 0}
+            primary={!!highlightFirst && i === 0}
+            t={t}
           />
         ))}
       </div>
@@ -122,6 +128,7 @@ function Section({
 }
 
 export function Launcher() {
+  const t = useT();
   const sessions = useSessions();
   const openEditor = useUi((s) => s.openEditor);
   const filter = useUi((s) => s.sessionFilter);
@@ -163,10 +170,13 @@ export function Launcher() {
         <div className="mx-auto max-w-[1400px] px-8 py-7">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
-              <h1 className="text-[1.5rem] font-bold tracking-tight text-fg">{greeting()}</h1>
+              <h1 className="text-[1.5rem] font-bold tracking-tight text-fg">{t(greetingKey())}</h1>
               <p className="mt-1 text-fg-2">
-                {all.length} session{all.length === 1 ? "" : "s"} across {envCount} environment
-                {envCount === 1 ? "" : "s"} · {connected.size} connected right now
+                {t("launcher.summary", {
+                  sessions: t("launcher.sessionsCount", { count: all.length }),
+                  envs: t("launcher.envsCount", { count: envCount }),
+                  connected: connected.size,
+                })}
               </p>
             </div>
             <div className="flex items-center gap-3">
@@ -175,8 +185,8 @@ export function Launcher() {
                 <input
                   value={filter}
                   onChange={(e) => setFilter(e.target.value)}
-                  placeholder="Jump to a host…"
-                  aria-label="Jump to a host"
+                  placeholder={t("launcher.jumpPlaceholder")}
+                  aria-label={t("launcher.jumpAria")}
                   spellCheck={false}
                   className="min-w-0 flex-1 bg-transparent text-[0.9rem] text-fg outline-none placeholder:text-muted"
                 />
@@ -185,7 +195,7 @@ export function Launcher() {
                 onClick={() => openEditor({ mode: "new" })}
                 className="flex items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-[0.9rem] font-semibold text-white hover:brightness-110"
               >
-                <Plus className="size-4" /> New Session
+                <Plus className="size-4" /> {t("launcher.newSession")}
               </button>
             </div>
           </div>
@@ -195,7 +205,7 @@ export function Launcher() {
               const hue = protocolHue(q.protocol);
               return (
                 <button
-                  key={q.label}
+                  key={q.protocol}
                   onClick={() => quick(q.protocol)}
                   className="flex items-center gap-2.5 rounded-xl border border-border bg-secondary px-3.5 py-2.5 text-left hover:border-accent/60"
                 >
@@ -206,8 +216,8 @@ export function Launcher() {
                     <ProtocolIcon protocol={q.protocol} className="size-4" />
                   </span>
                   <span>
-                    <span className="block text-[0.8rem] font-semibold text-fg">{q.label}</span>
-                    <span className="block text-[0.72rem] text-muted">{q.sub}</span>
+                    <span className="block text-[0.8rem] font-semibold text-fg">{t(q.labelKey)}</span>
+                    <span className="block text-[0.72rem] text-muted">{t(q.subKey)}</span>
                   </span>
                 </button>
               );
@@ -217,23 +227,26 @@ export function Launcher() {
           {all.length === 0 ? (
             <div className="mt-10 flex flex-col items-center gap-3 text-center">
               <SquareTerminal className="size-10 text-muted" />
-              <p className="text-fg-2">No sessions yet. Create one to see it here.</p>
+              <p className="text-fg-2">{t("launcher.noSessions")}</p>
             </div>
           ) : (
             <>
               <Section
                 stripe="var(--nx-warning)"
-                title="Favorites & Recent"
+                title={t("launcher.favoritesRecent")}
                 sessions={favAndRecent}
                 connected={connected}
+                highlightFirst
+                t={t}
               />
               {ENVIRONMENTS.map((e) => (
                 <Section
                   key={e.value}
                   stripe={e.color}
-                  title={e.label}
+                  title={t(`env.${e.value}` as MessageKey)}
                   sessions={visible.filter((s) => s.environment === e.value)}
                   connected={connected}
+                  t={t}
                 />
               ))}
             </>

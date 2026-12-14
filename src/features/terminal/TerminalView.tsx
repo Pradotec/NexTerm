@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { getPaneSession } from "./session";
 import { HostKeyDialog, SecretPrompt } from "./prompts";
 import { keysFor } from "@/lib/shortcuts";
+import { useT } from "@/lib/i18n";
 
 /**
  * Visual host for a pane session. The xterm instance and its connection live
@@ -28,6 +29,7 @@ export function TerminalView({
   visible: boolean;
   focused: boolean;
 }) {
+  const t = useT();
   const host = useRef<HTMLDivElement>(null);
   const session = getPaneSession(paneId, tabId, spec);
   const runtime = useTerminals((s) => s.panes[paneId]);
@@ -94,17 +96,17 @@ export function TerminalView({
   return (
     <ContextMenu
       entries={[
-        { label: "Copy", icon: <Copy />, shortcut: "Ctrl+Shift+C", onSelect: () => session.copySelection() },
-        { label: "Paste", icon: <ClipboardPaste />, shortcut: "Ctrl+Shift+V", onSelect: () => session.paste() },
-        { label: "Select all", icon: <TextSelect />, onSelect: () => session.term.selectAll() },
-        { label: "Find…", icon: <Search />, shortcut: "Ctrl+Shift+F", onSelect: () => setSearchOpen(true) },
-        { label: "Clear", icon: <Eraser />, onSelect: () => session.term.clear() },
+        { label: t("term.copy"), icon: <Copy />, shortcut: "Ctrl+Shift+C", onSelect: () => session.copySelection() },
+        { label: t("term.paste"), icon: <ClipboardPaste />, shortcut: "Ctrl+Shift+V", onSelect: () => session.paste() },
+        { label: t("term.selectAll"), icon: <TextSelect />, onSelect: () => session.term.selectAll() },
+        { label: t("term.find"), icon: <Search />, shortcut: "Ctrl+Shift+F", onSelect: () => setSearchOpen(true) },
+        { label: t("term.clear"), icon: <Eraser />, onSelect: () => session.term.clear() },
         { separator: true },
-        { label: "Split right", icon: <Columns2 />, shortcut: keysFor("splitRight"), onSelect: () => ws.splitPane(tabId, paneId, "horizontal") },
-        { label: "Split down", icon: <Rows2 />, shortcut: keysFor("splitDown"), onSelect: () => ws.splitPane(tabId, paneId, "vertical") },
-        { label: "Reconnect", icon: <RotateCw />, disabled: status === "connected" || status === "connecting", onSelect: () => session.connect() },
+        { label: t("term.splitRight"), icon: <Columns2 />, shortcut: keysFor("splitRight"), onSelect: () => ws.splitPane(tabId, paneId, "horizontal") },
+        { label: t("term.splitDown"), icon: <Rows2 />, shortcut: keysFor("splitDown"), onSelect: () => ws.splitPane(tabId, paneId, "vertical") },
+        { label: t("term.reconnect"), icon: <RotateCw />, disabled: status === "connected" || status === "connecting", onSelect: () => session.connect() },
         { separator: true },
-        { label: "Close pane", icon: <X />, danger: true, onSelect: () => ws.closePane(tabId, paneId) },
+        { label: t("term.closePane"), icon: <X />, danger: true, onSelect: () => ws.closePane(tabId, paneId) },
       ]}
     >
       <div className="relative h-full w-full bg-bg" onMouseDown={() => ws.focusPane(tabId, paneId)} data-testid="terminal-pane">
@@ -114,7 +116,7 @@ export function TerminalView({
           <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center pt-6">
             <div className="flex items-center gap-2 rounded-md border border-border bg-panel px-3 py-1.5 text-fg-2 shadow-lg">
               <Loader2 className="size-4 animate-spin text-accent" />
-              {runtime?.message ?? "Connecting…"}
+              {runtime?.message ?? t("term.connecting")}
             </div>
           </div>
         )}
@@ -124,8 +126,8 @@ export function TerminalView({
             <input
               autoFocus
               value={query}
-              aria-label="Find in terminal"
-              placeholder="Find"
+              aria-label={t("term.findInTerminal")}
+              placeholder={t("term.findPlaceholder")}
               onChange={(e) => {
                 setQuery(e.target.value);
                 if (e.target.value) session.search.findNext(e.target.value, { incremental: true });
@@ -136,13 +138,13 @@ export function TerminalView({
               }}
               className="h-6 w-48 rounded border border-border bg-secondary px-2 text-fg outline-none focus:border-accent"
             />
-            <Button size="icon-sm" variant="ghost" aria-label="Previous match" onClick={() => runSearch(-1)}>
+            <Button size="icon-sm" variant="ghost" aria-label={t("term.prevMatch")} onClick={() => runSearch(-1)}>
               <ArrowUp />
             </Button>
-            <Button size="icon-sm" variant="ghost" aria-label="Next match" onClick={() => runSearch(1)}>
+            <Button size="icon-sm" variant="ghost" aria-label={t("term.nextMatch")} onClick={() => runSearch(1)}>
               <ArrowDown />
             </Button>
-            <Button size="icon-sm" variant="ghost" aria-label="Close search" onClick={closeSearch}>
+            <Button size="icon-sm" variant="ghost" aria-label={t("term.closeSearch")} onClick={closeSearch}>
               <X />
             </Button>
           </div>
@@ -151,7 +153,7 @@ export function TerminalView({
         <SecretPrompt
           open={prompt?.type === "secret"}
           kind={prompt?.type === "secret" ? prompt.kind : "password"}
-          title={prompt?.type === "secret" && prompt.kind === "passphrase" ? "Key passphrase" : "Authentication"}
+          title={prompt?.type === "secret" && prompt.kind === "passphrase" ? t("term.keyPassphrase") : t("term.authentication")}
           message={prompt?.type === "secret" ? prompt.message : ""}
           onCancel={() => session.cancelPrompt()}
           onSubmit={(secret) => session.submitSecret(prompt?.type === "secret" ? prompt.kind : "password", secret)}

@@ -41,16 +41,17 @@ import type { SortKey } from "@/lib/sessions";
 import { keysFor } from "@/lib/shortcuts";
 import { LAYOUTS, type LayoutDef } from "@/lib/layouts";
 import { VerticalTabs } from "@/layouts/TabBar";
+import { useT, type MessageKey } from "@/lib/i18n";
 
-const NAV: { kind: SingletonKind; label: string; icon: React.ReactNode }[] = [
-  { kind: "dashboard", label: "Dashboard", icon: <LayoutDashboard /> },
-  { kind: "ssh-keys", label: "SSH Keys", icon: <KeyRound /> },
-  { kind: "tunnels", label: "Tunnels", icon: <Waypoints /> },
-  { kind: "multi-exec", label: "Multi-Execution", icon: <Rows3 /> },
-  { kind: "macros", label: "Macros", icon: <Workflow /> },
-  { kind: "network-tools", label: "Network Tools", icon: <Network /> },
-  { kind: "history", label: "History", icon: <History /> },
-  { kind: "vault", label: "Credential Vault", icon: <ShieldCheck /> },
+const NAV: { kind: SingletonKind; labelKey: MessageKey; icon: React.ReactNode }[] = [
+  { kind: "dashboard", labelKey: "view.dashboard", icon: <LayoutDashboard /> },
+  { kind: "ssh-keys", labelKey: "view.ssh-keys", icon: <KeyRound /> },
+  { kind: "tunnels", labelKey: "view.tunnels", icon: <Waypoints /> },
+  { kind: "multi-exec", labelKey: "view.multi-exec", icon: <Rows3 /> },
+  { kind: "macros", labelKey: "view.macros", icon: <Workflow /> },
+  { kind: "network-tools", labelKey: "view.network-tools", icon: <Network /> },
+  { kind: "history", labelKey: "view.history", icon: <History /> },
+  { kind: "vault", labelKey: "view.vault", icon: <ShieldCheck /> },
 ];
 
 function RailButton({
@@ -92,6 +93,7 @@ export function Sidebar({
   mode?: "docked" | "rail";
   side?: "left" | "right";
 }) {
+  const t = useT();
   const ui = useUi();
   const { openView, activeTabId, tabs } = useWorkspace();
   const activeKind = tabs.find((t) => t.id === activeTabId)?.kind;
@@ -130,7 +132,7 @@ export function Sidebar({
     if (!path) return;
     try {
       const n = await api.exportSessions(path);
-      toast.success(`Exported ${n} session(s)`, { description: "Passwords and keys are never included in exports." });
+      toast.success(t("sidebar.exportedSessions", { count: n }), { description: t("sidebar.exportNoSecrets") });
     } catch (e) {
       toast.error(errorMessage(e));
     }
@@ -143,7 +145,7 @@ export function Sidebar({
     if (!path) return;
     try {
       const n = await api.sshConfigExport(path);
-      toast.success(`Exported ${n} SSH session(s)`, { description: "Passwords and passphrases are never exported." });
+      toast.success(t("sidebar.exportedSshSessions", { count: n }), { description: t("sidebar.exportNoSshSecrets") });
     } catch (e) {
       toast.error(errorMessage(e));
     }
@@ -154,8 +156,8 @@ export function Sidebar({
     try {
       const r = await api.importSessions(path);
       invalidate();
-      toast.success(`Imported ${r.sessions} session(s) and ${r.folders} folder(s)`, {
-        description: r.skipped.length ? `Skipped: ${r.skipped.slice(0, 3).join("; ")}` : undefined,
+      toast.success(t("sidebar.importedSessions", { sessions: r.sessions, folders: r.folders }), {
+        description: r.skipped.length ? t("sidebar.importedSkipped", { items: r.skipped.slice(0, 3).join("; ") }) : undefined,
       });
     } catch (e) {
       toast.error(errorMessage(e));
@@ -164,38 +166,38 @@ export function Sidebar({
 
   const railOnly = layout.sidebarMode === "rail";
   const sections: { id: SidebarSection; label: string; icon: React.ReactNode }[] = [
-    { id: "all", label: "All", icon: <Server className="size-3.5" /> },
-    { id: "favorites", label: "Favorites", icon: <Star className="size-3.5" /> },
-    { id: "recent", label: "Recent", icon: <Clock className="size-3.5" /> },
+    { id: "all", label: t("sidebar.all"), icon: <Server className="size-3.5" /> },
+    { id: "favorites", label: t("sidebar.favorites"), icon: <Star className="size-3.5" /> },
+    { id: "recent", label: t("sidebar.recent"), icon: <Clock className="size-3.5" /> },
   ];
 
   if (mode === "rail") {
     return (
       <div className="relative flex shrink-0">
       <nav
-        aria-label="Sidebar"
+        aria-label={t("sidebar.name")}
         className={cn("relative z-40 flex w-12 shrink-0 flex-col items-center gap-1 border-border bg-sidebar py-2", right ? "border-l" : "border-r")}
       >
         <RailButton
-          label="Sessions"
+          label={t("sidebar.sessions")}
           icon={<Server />}
           active={railOnly && ui.sidebarPeek}
           onClick={() => (railOnly ? ui.setSidebarPeek(!ui.sidebarPeek) : ui.setSidebarCollapsed(false))}
         />
-        <RailButton label="New terminal" icon={<SquareTerminal />} shortcut={keysFor("newTerminal")} onClick={() => openLocalShell()} />
+        <RailButton label={t("sidebar.newTerminal")} icon={<SquareTerminal />} shortcut={keysFor("newTerminal")} onClick={() => openLocalShell()} />
         <div className="my-1 h-px w-6 bg-border" />
         {NAV.map((n) => (
-          <RailButton key={n.kind} label={n.label} icon={n.icon} active={activeKind === n.kind} onClick={() => openView(n.kind)} />
+          <RailButton key={n.kind} label={t(n.labelKey)} icon={n.icon} active={activeKind === n.kind} onClick={() => openView(n.kind)} />
         ))}
         <div className="flex-1" />
-        <RailButton label="Settings" icon={<SettingsIcon />} active={activeKind === "settings"} onClick={() => openView("settings")} />
+        <RailButton label={t("view.settings")} icon={<SettingsIcon />} active={activeKind === "settings"} onClick={() => openView("settings")} />
       </nav>
       {railOnly && ui.sidebarPeek && (
         <>
           <div className="fixed inset-0 z-30" onClick={() => ui.setSidebarPeek(false)} aria-hidden />
           <div
             role="dialog"
-            aria-label="Sessions panel"
+            aria-label={t("sidebar.sessionsPanel")}
             className={cn(
               "absolute top-0 bottom-0 z-40 flex flex-col border-border bg-sidebar shadow-2xl",
               right ? "right-12 border-l" : "left-12 border-r",
@@ -214,11 +216,11 @@ export function Sidebar({
 
 
   return (
-    <nav aria-label="Sidebar" className={cn("flex h-full w-full bg-sidebar", right && "flex-row-reverse")}>
+    <nav aria-label={t("sidebar.name")} className={cn("flex h-full w-full bg-sidebar", right && "flex-row-reverse")}>
       {layout.sideTabs && (
         <div
           role="tablist"
-          aria-label="Sidebar panes"
+          aria-label={t("sidebar.panes")}
           aria-orientation="vertical"
           className={cn("flex w-7 shrink-0 flex-col gap-1 border-border bg-bg py-2", right ? "border-l" : "border-r")}
         >
@@ -234,7 +236,7 @@ export function Sidebar({
                 pane === p && "bg-selected text-fg",
               )}
             >
-              {p === "sessions" ? "Sessions" : "Tools"}
+              {p === "sessions" ? t("sidebar.sessions") : t("sidebar.tools")}
             </button>
           ))}
         </div>
@@ -251,9 +253,9 @@ export function Sidebar({
       return (
         <div className="space-y-0.5 overflow-y-auto px-2 py-2">
           {NAV.map((n) => (
-            <NavItem key={n.kind} {...n} active={activeKind === n.kind} onClick={() => openView(n.kind)} />
+            <NavItem key={n.kind} kind={n.kind} label={t(n.labelKey)} icon={n.icon} active={activeKind === n.kind} onClick={() => openView(n.kind)} />
           ))}
-          <NavItem kind="settings" label="Settings" icon={<SettingsIcon />} active={activeKind === "settings"} onClick={() => openView("settings")} />
+          <NavItem kind="settings" label={t("view.settings")} icon={<SettingsIcon />} active={activeKind === "settings"} onClick={() => openView("settings")} />
         </div>
       );
     return (
@@ -261,7 +263,7 @@ export function Sidebar({
       {layout.tabs === "sidebar" && <VerticalTabs />}
       <div className="space-y-0.5 px-2 pt-2">
         {NAV.slice(0, 1).map((n) => (
-          <NavItem key={n.kind} {...n} active={activeKind === n.kind} onClick={() => openView(n.kind)} />
+          <NavItem key={n.kind} kind={n.kind} label={t(n.labelKey)} icon={n.icon} active={activeKind === n.kind} onClick={() => openView(n.kind)} />
         ))}
       </div>
 
@@ -273,14 +275,14 @@ export function Sidebar({
             value={ui.sessionFilter}
             onChange={(e) => ui.setSessionFilter(e.target.value)}
             onKeyDown={(e) => e.key === "Escape" && ui.setSessionFilter("")}
-            placeholder="Filter sessions (tag: env: proto:)"
-            aria-label="Filter sessions"
+            placeholder={t("sidebar.filterPlaceholder")}
+            aria-label={t("sidebar.filterSessions")}
             spellCheck={false}
             className="h-7 w-full rounded-md border border-border bg-secondary pr-6 pl-7 text-[0.85rem] text-fg placeholder:text-muted focus:border-accent focus:outline-none"
           />
           {ui.sessionFilter && (
             <button
-              aria-label="Clear filter"
+              aria-label={t("sidebar.clearFilter")}
               onClick={() => ui.setSessionFilter("")}
               className="absolute top-1/2 right-1.5 -translate-y-1/2 text-muted hover:text-fg"
             >
@@ -288,9 +290,9 @@ export function Sidebar({
             </button>
           )}
         </div>
-        <Tooltip content="New session" shortcut={keysFor("newSsh")}>
+        <Tooltip content={t("sidebar.newSession")} shortcut={keysFor("newSsh")}>
           <button
-            aria-label="New session"
+            aria-label={t("sidebar.newSession")}
             onClick={() => ui.openEditor({ mode: "new" })}
             className="flex size-7 items-center justify-center rounded-md bg-accent text-white hover:brightness-110"
           >
@@ -314,10 +316,10 @@ export function Sidebar({
           </button>
         ))}
         <div className="flex-1" />
-        <Tooltip content="New folder">
+        <Tooltip content={t("sidebar.newFolder")}>
           <button
-            aria-label="New folder"
-            onClick={() => createFolder.mutate({ name: "New folder", parentId: null })}
+            aria-label={t("sidebar.newFolder")}
+            onClick={() => createFolder.mutate({ name: t("sidebar.newFolderName"), parentId: null })}
             className="rounded p-1 text-fg-2 hover:bg-hover hover:text-fg"
           >
             <FolderPlus className="size-3.5" />
@@ -326,20 +328,20 @@ export function Sidebar({
         <DropdownMenu
           align="end"
           entries={[
-            { label: "Manual order", onSelect: () => setSort("manual"), icon: sort === "manual" ? <span>✓</span> : <span /> },
-            { label: "Name", onSelect: () => setSort("name"), icon: sort === "name" ? <span>✓</span> : <span /> },
-            { label: "Host", onSelect: () => setSort("host"), icon: sort === "host" ? <span>✓</span> : <span /> },
-            { label: "Last connected", onSelect: () => setSort("recent"), icon: sort === "recent" ? <span>✓</span> : <span /> },
+            { label: t("sidebar.sortManual"), onSelect: () => setSort("manual"), icon: sort === "manual" ? <span>✓</span> : <span /> },
+            { label: t("sidebar.sortName"), onSelect: () => setSort("name"), icon: sort === "name" ? <span>✓</span> : <span /> },
+            { label: t("sidebar.sortHost"), onSelect: () => setSort("host"), icon: sort === "host" ? <span>✓</span> : <span /> },
+            { label: t("sidebar.sortRecent"), onSelect: () => setSort("recent"), icon: sort === "recent" ? <span>✓</span> : <span /> },
             { separator: true },
-            { label: "Import sessions…", icon: <Download />, onSelect: importFile },
-            { label: "Export sessions…", icon: <Upload />, onSelect: exportAll },
+            { label: t("sidebar.importSessions"), icon: <Download />, onSelect: importFile },
+            { label: t("sidebar.exportSessions"), icon: <Upload />, onSelect: exportAll },
             { separator: true },
-            { label: "Import from ~/.ssh/config…", icon: <FileCode2 />, onSelect: () => setSshImportOpen(true) },
-            { label: "Import from MobaXterm…", icon: <FileCode2 />, onSelect: () => setMobaImportOpen(true) },
-            { label: "Export as SSH config…", icon: <FileCode2 />, onSelect: exportSshConfig },
+            { label: t("sidebar.importSshConfig"), icon: <FileCode2 />, onSelect: () => setSshImportOpen(true) },
+            { label: t("sidebar.importMoba"), icon: <FileCode2 />, onSelect: () => setMobaImportOpen(true) },
+            { label: t("sidebar.exportSshConfig"), icon: <FileCode2 />, onSelect: exportSshConfig },
           ]}
         >
-          <button aria-label="Sort and import/export" className="rounded p-1 text-fg-2 hover:bg-hover hover:text-fg">
+          <button aria-label={t("sidebar.sortImportExport")} className="rounded p-1 text-fg-2 hover:bg-hover hover:text-fg">
             <ArrowDownAZ className="size-3.5" />
           </button>
         </DropdownMenu>
@@ -347,7 +349,7 @@ export function Sidebar({
 
       <div className="mt-1 min-h-0 flex-1 overflow-y-auto px-1.5 pt-1">
         {sessions.isLoading || folders.isLoading ? (
-          <p className="px-3 py-4 text-muted">Loading…</p>
+          <p className="px-3 py-4 text-muted">{t("sidebar.loading")}</p>
         ) : sessions.isError ? (
           <p className="px-3 py-4 text-error">{errorMessage(sessions.error)}</p>
         ) : (
@@ -363,9 +365,9 @@ export function Sidebar({
 
       {ui.selectedSessionIds.length > 1 && (
         <div className="border-t border-border px-3 py-1.5 text-[0.8rem] text-fg-2">
-          {ui.selectedSessionIds.length} selected ·{" "}
+          {t("sidebar.selectedCount", { count: ui.selectedSessionIds.length })} ·{" "}
           <button className="text-accent hover:underline" onClick={() => ui.setSelection([])}>
-            clear
+            {t("sidebar.clearSelection")}
           </button>
         </div>
       )}
@@ -373,9 +375,9 @@ export function Sidebar({
       {!layout.sideTabs && docked && (
         <div className="space-y-0.5 border-t border-border px-2 py-2">
           {NAV.slice(1).map((n) => (
-            <NavItem key={n.kind} {...n} active={activeKind === n.kind} onClick={() => openView(n.kind)} />
+            <NavItem key={n.kind} kind={n.kind} label={t(n.labelKey)} icon={n.icon} active={activeKind === n.kind} onClick={() => openView(n.kind)} />
           ))}
-          <NavItem kind="settings" label="Settings" icon={<SettingsIcon />} active={activeKind === "settings"} onClick={() => openView("settings")} />
+          <NavItem kind="settings" label={t("view.settings")} icon={<SettingsIcon />} active={activeKind === "settings"} onClick={() => openView("settings")} />
         </div>
       )}
       </>

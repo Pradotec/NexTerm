@@ -12,20 +12,21 @@ import { cn, formatDateTime } from "@/lib/utils";
 import { writeClipboard } from "@/lib/clipboard";
 import { formatBytes } from "@/features/sftp/fs";
 import { useSettings } from "@/stores/settings";
+import { t as tt, useT, type MessageKey } from "@/lib/i18n";
 
 type HistoryTab = "connections" | "activity" | "commands" | "transfers";
 
-const TABS: { id: HistoryTab; label: string }[] = [
-  { id: "connections", label: "Connections" },
-  { id: "activity", label: "Activity" },
-  { id: "commands", label: "Commands" },
-  { id: "transfers", label: "Transfers" },
+const TABS: { id: HistoryTab; labelKey: MessageKey }[] = [
+  { id: "connections", labelKey: "history.tabConnections" },
+  { id: "activity", labelKey: "history.tabActivity" },
+  { id: "commands", labelKey: "history.tabCommands" },
+  { id: "transfers", labelKey: "history.tabTransfers" },
 ];
 
 const esc = (s: string | number | null | undefined) => `"${String(s ?? "").replace(/"/g, '""')}"`;
 async function copyCsv(header: string[], rows: (string | number | null | undefined)[][]) {
   await writeClipboard([header.join(","), ...rows.map((r) => r.map(esc).join(","))].join("\n"));
-  toast.success(`Copied ${rows.length} rows as CSV`);
+  toast.success(tt("history.copiedCsv", { count: rows.length }));
 }
 
 function Pill({ tone, children }: { tone: "ok" | "error" | "warn" | "info"; children: React.ReactNode }) {
@@ -89,6 +90,7 @@ function Table({ head, children }: { head: string[]; children: React.ReactNode }
 const td = "py-1.5 pr-4";
 
 export function HistoryView() {
+  const t = useT();
   const [tab, setTab] = useState<HistoryTab>("connections");
   const [event, setEvent] = useState("");
   const [category, setCategory] = useState("");
@@ -118,8 +120,8 @@ export function HistoryView() {
   };
 
   const clear = async () => {
-    const label = TABS.find((t) => t.id === tab)!.label.toLowerCase();
-    if (!(await confirmDialog({ title: `Clear ${label} history?`, message: "Entries are deleted permanently.", confirmLabel: "Clear", danger: true }))) return;
+    const label = t(TABS.find((x) => x.id === tab)!.labelKey).toLowerCase();
+    if (!(await confirmDialog({ title: t("history.clearConfirmTitle", { label }), message: t("history.clearConfirmMsg"), confirmLabel: t("history.clear"), danger: true }))) return;
     const n =
       tab === "connections"
         ? await api.clearConnectionHistory()
@@ -130,7 +132,7 @@ export function HistoryView() {
             : await api.clearTransferHistory();
     qc.invalidateQueries({ queryKey: ["history"] });
     qc.invalidateQueries({ queryKey: qk.stats });
-    toast.success(`Removed ${n} entries`);
+    toast.success(t("history.removed", { count: n }));
   };
 
   const count = tab === "connections" ? connRows.length : tab === "activity" ? actRows.length : tab === "commands" ? cmdRows.length : xferRows.length;
@@ -139,45 +141,45 @@ export function HistoryView() {
     <div className="flex h-full flex-col">
       <div className="flex items-end gap-3 border-b border-border px-6 pt-4">
         <div className="flex-1">
-          <h1 className="text-[1.25rem] font-semibold text-fg">History</h1>
-          <p className="text-fg-2">Connections, tunnels, macros, transfers and explicitly executed commands. Terminal keystrokes and secrets are never recorded.</p>
+          <h1 className="text-[1.25rem] font-semibold text-fg">{t("history.title")}</h1>
+          <p className="text-fg-2">{t("history.subtitle")}</p>
           <div className="mt-3 flex gap-1" role="tablist">
-            {TABS.map((t) => (
+            {TABS.map((item) => (
               <button
-                key={t.id}
+                key={item.id}
                 role="tab"
-                aria-selected={tab === t.id}
-                className={cn("-mb-px border-b-2 px-3 py-2 text-fg-2 hover:text-fg", tab === t.id ? "border-accent text-fg" : "border-transparent")}
-                onClick={() => setTab(t.id)}
+                aria-selected={tab === item.id}
+                className={cn("-mb-px border-b-2 px-3 py-2 text-fg-2 hover:text-fg", tab === item.id ? "border-accent text-fg" : "border-transparent")}
+                onClick={() => setTab(item.id)}
               >
-                {t.label}
+                {t(item.labelKey)}
               </button>
             ))}
           </div>
         </div>
         <div className="mb-3 flex gap-2">
           <Button variant="secondary" onClick={exportCsv} disabled={!count}>
-            <Download /> Copy as CSV
+            <Download /> {t("history.copyCsv")}
           </Button>
           <Button variant="secondary" onClick={clear}>
-            <Trash2 /> Clear
+            <Trash2 /> {t("history.clear")}
           </Button>
         </div>
       </div>
       <div className="flex gap-2 px-6 py-3">
-        <Input aria-label="Search history" placeholder="Search" value={range.search} onChange={(e) => range.setSearch(e.target.value)} className="max-w-sm" />
+        <Input aria-label={t("history.searchAria")} placeholder={t("history.searchPlaceholder")} value={range.search} onChange={(e) => range.setSearch(e.target.value)} className="max-w-sm" />
         {tab === "connections" && (
-          <Select aria-label="Event type" value={event} onChange={(e) => setEvent(e.target.value)} className="w-40">
-            <option value="">All events</option>
-            <option value="attempt">Attempts</option>
-            <option value="connected">Connected</option>
-            <option value="disconnected">Disconnected</option>
-            <option value="error">Errors</option>
+          <Select aria-label={t("history.eventType")} value={event} onChange={(e) => setEvent(e.target.value)} className="w-40">
+            <option value="">{t("history.allEvents")}</option>
+            <option value="attempt">{t("history.attempts")}</option>
+            <option value="connected">{t("history.connected")}</option>
+            <option value="disconnected">{t("history.disconnected")}</option>
+            <option value="error">{t("history.errors")}</option>
           </Select>
         )}
         {tab === "activity" && (
-          <Select aria-label="Category" value={category} onChange={(e) => setCategory(e.target.value)} className="w-40">
-            <option value="">All categories</option>
+          <Select aria-label={t("history.category")} value={category} onChange={(e) => setCategory(e.target.value)} className="w-40">
+            <option value="">{t("history.allCategories")}</option>
             {["tunnel", "macro", "multi_exec", "network", "monitoring", "transfer", "system"].map((c) => (
               <option key={c} value={c}>
                 {c.replace("_", "-")}
@@ -185,15 +187,15 @@ export function HistoryView() {
             ))}
           </Select>
         )}
-        <Input aria-label="From date" type="date" value={range.from} onChange={(e) => range.setFrom(e.target.value)} className="w-40" />
-        <Input aria-label="To date" type="date" value={range.to} onChange={(e) => range.setTo(e.target.value)} className="w-40" />
-        {tab === "commands" && !recordCommands && <span className="self-center text-[0.82rem] text-warning">Command history is disabled in Settings.</span>}
+        <Input aria-label={t("history.fromDate")} type="date" value={range.from} onChange={(e) => range.setFrom(e.target.value)} className="w-40" />
+        <Input aria-label={t("history.toDate")} type="date" value={range.to} onChange={(e) => range.setTo(e.target.value)} className="w-40" />
+        {tab === "commands" && !recordCommands && <span className="self-center text-[0.82rem] text-warning">{t("history.commandsDisabled")}</span>}
       </div>
       <div className="min-h-0 flex-1 overflow-auto px-6 pb-6">
         {count === 0 ? (
-          <EmptyState title="No history entries">{filtered ? "Nothing matches the filters." : "Entries appear here as you use NexTerm."}</EmptyState>
+          <EmptyState title={t("history.emptyTitle")}>{filtered ? t("history.emptyFiltered") : t("history.emptyDefault")}</EmptyState>
         ) : tab === "connections" ? (
-          <Table head={["Time", "Session", "Host", "Event", "Details"]}>
+          <Table head={[t("history.colTime"), t("history.colSession"), t("history.colHost"), t("history.colEvent"), t("history.colDetails")]}>
             {connRows.map((r) => (
               <tr key={r.id} className="border-t border-border/60 hover:bg-hover">
                 <td className={cn(td, "whitespace-nowrap text-fg-2 tabular-nums")}>{formatDateTime(r.createdAt)}</td>
@@ -207,7 +209,7 @@ export function HistoryView() {
             ))}
           </Table>
         ) : tab === "activity" ? (
-          <Table head={["Time", "Category", "Event", "Details", "Status"]}>
+          <Table head={[t("history.colTime"), t("history.colCategory"), t("history.colEvent"), t("history.colDetails"), t("history.colStatus")]}>
             {actRows.map((r) => (
               <tr key={r.id} className="border-t border-border/60 hover:bg-hover">
                 <td className={cn(td, "whitespace-nowrap text-fg-2 tabular-nums")}>{formatDateTime(r.createdAt)}</td>
@@ -221,7 +223,7 @@ export function HistoryView() {
             ))}
           </Table>
         ) : tab === "commands" ? (
-          <Table head={["Time", "Session", "Source", "Command", "Exit"]}>
+          <Table head={[t("history.colTime"), t("history.colSession"), t("history.colSource"), t("history.colCommand"), t("history.colExit")]}>
             {cmdRows.map((r) => (
               <tr key={r.id} className="border-t border-border/60 hover:bg-hover">
                 <td className={cn(td, "whitespace-nowrap text-fg-2 tabular-nums")}>{formatDateTime(r.createdAt)}</td>
@@ -233,7 +235,7 @@ export function HistoryView() {
             ))}
           </Table>
         ) : (
-          <Table head={["Time", "", "Source", "Destination", "Size", "Status"]}>
+          <Table head={[t("history.colTime"), "", t("history.colSource"), t("history.colDestination"), t("history.colSize"), t("history.colStatus")]}>
             {xferRows.map((r) => (
               <tr key={r.id} className="border-t border-border/60 hover:bg-hover">
                 <td className={cn(td, "whitespace-nowrap text-fg-2 tabular-nums")}>{formatDateTime(r.createdAt)}</td>

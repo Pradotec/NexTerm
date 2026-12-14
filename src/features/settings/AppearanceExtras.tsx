@@ -5,24 +5,26 @@ import { cn } from "@/lib/utils";
 import { SessionBadge } from "@/features/sessions/SessionIcon";
 import type { IconStyle } from "@/lib/sessionIcons";
 import type { Protocol } from "@/types";
+import { useT, type MessageKey } from "@/lib/i18n";
 
-const ICON_STYLES: { value: IconStyle; label: string; hint: string }[] = [
-  { value: "classic", label: "Classic", hint: "Bare glyph, no tile" },
-  { value: "vivid", label: "Vivid", hint: "Tinted fill + ring" },
-  { value: "gradient", label: "Gradient", hint: "Filled, white glyph" },
-  { value: "duotone", label: "Duotone", hint: "Deep tile, bright glyph" },
+const ICON_STYLES: { value: IconStyle; labelKey: MessageKey; hintKey: MessageKey }[] = [
+  { value: "classic", labelKey: "icons.classic", hintKey: "icons.classicHint" },
+  { value: "vivid", labelKey: "icons.vivid", hintKey: "icons.vividHint" },
+  { value: "gradient", labelKey: "icons.gradient", hintKey: "icons.gradientHint" },
+  { value: "duotone", labelKey: "icons.duotone", hintKey: "icons.duotoneHint" },
 ];
 
 const PREVIEW_PROTOCOLS: Protocol[] = ["ssh", "sftp", "rdp"];
 
 /** Settings → Appearance: the colourful session-icon treatment. */
 export function SessionIconPicker() {
+  const t = useT();
   const value = useSettings((s) => s.values["appearance.sessionIcons"]);
   const update = useSettings((s) => s.update);
   const save = (v: IconStyle) =>
     update({ "appearance.sessionIcons": v }).catch((e) => toast.error(String(e?.message ?? e)));
   return (
-    <div role="radiogroup" aria-label="Session icons" className="grid grid-cols-2 gap-3 py-3 sm:grid-cols-4">
+    <div role="radiogroup" aria-label={t("icons.group")} className="grid grid-cols-2 gap-3 py-3 sm:grid-cols-4">
       {ICON_STYLES.map((o) => {
         const selected = o.value === value;
         return (
@@ -31,7 +33,7 @@ export function SessionIconPicker() {
             type="button"
             role="radio"
             aria-checked={selected}
-            aria-label={`Session icons ${o.label}`}
+            aria-label={t("icons.name", { name: t(o.labelKey) })}
             onClick={() => save(o.value)}
             className={cn(
               "flex flex-col items-start gap-2 rounded-md border p-3 text-left transition-colors hover:border-accent/60",
@@ -44,10 +46,10 @@ export function SessionIconPicker() {
               ))}
             </div>
             <div className="flex w-full items-center gap-1.5">
-              <span className="font-medium text-fg">{o.label}</span>
+              <span className="font-medium text-fg">{t(o.labelKey)}</span>
               {selected && <Check className="ml-auto size-4 text-accent" />}
             </div>
-            <p className="text-[0.75rem] leading-snug text-muted">{o.hint}</p>
+            <p className="text-[0.75rem] leading-snug text-muted">{t(o.hintKey)}</p>
           </button>
         );
       })}
@@ -55,20 +57,21 @@ export function SessionIconPicker() {
   );
 }
 
-const HOME_SCREENS: { value: "dashboard" | "launcher" | "zones"; label: string; hint: string }[] = [
-  { value: "dashboard", label: "Dashboard", hint: "Widgets & activity overview" },
-  { value: "launcher", label: "Launcher", hint: "Colourful session cards by environment" },
-  { value: "zones", label: "Zones", hint: "One column per environment" },
+const HOME_SCREENS: { value: "dashboard" | "launcher" | "zones"; labelKey: MessageKey; hintKey: MessageKey }[] = [
+  { value: "dashboard", labelKey: "home.dashboard", hintKey: "home.dashboardHint" },
+  { value: "launcher", labelKey: "home.launcher", hintKey: "home.launcherHint" },
+  { value: "zones", labelKey: "home.zones", hintKey: "home.zonesHint" },
 ];
 
 /** Settings → Appearance: which home screen the Dashboard tab shows. */
 export function HomePicker() {
+  const t = useT();
   const value = useSettings((s) => s.values["appearance.home"]);
   const update = useSettings((s) => s.update);
   const save = (v: "dashboard" | "launcher" | "zones") =>
     update({ "appearance.home": v }).catch((e) => toast.error(String(e?.message ?? e)));
   return (
-    <div role="radiogroup" aria-label="Home screen" className="grid grid-cols-3 gap-3 py-3">
+    <div role="radiogroup" aria-label={t("home.group")} className="grid grid-cols-3 gap-3 py-3">
       {HOME_SCREENS.map((o) => {
         const selected = o.value === value;
         return (
@@ -77,7 +80,7 @@ export function HomePicker() {
             type="button"
             role="radio"
             aria-checked={selected}
-            aria-label={`Home screen ${o.label}`}
+            aria-label={t("home.name", { name: t(o.labelKey) })}
             onClick={() => save(o.value)}
             className={cn(
               "flex flex-col rounded-md border p-3 text-left transition-colors hover:border-accent/60",
@@ -85,10 +88,10 @@ export function HomePicker() {
             )}
           >
             <div className="flex items-center gap-1.5">
-              <span className="font-medium text-fg">{o.label}</span>
+              <span className="font-medium text-fg">{t(o.labelKey)}</span>
               {selected && <Check className="ml-auto size-4 text-accent" />}
             </div>
-            <p className="mt-0.5 text-[0.78rem] leading-snug text-fg-2">{o.hint}</p>
+            <p className="mt-0.5 text-[0.78rem] leading-snug text-fg-2">{t(o.hintKey)}</p>
           </button>
         );
       })}

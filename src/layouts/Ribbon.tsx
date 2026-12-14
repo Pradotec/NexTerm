@@ -22,6 +22,7 @@ import { useTerminals } from "@/stores/terminals";
 import { openLocalShell } from "@/features/sessions/connect";
 import { keysFor, type ShortcutId } from "@/lib/shortcuts";
 import { cn, shortcutLabel } from "@/lib/utils";
+import { useT } from "@/lib/i18n";
 
 function RibbonButton({
   label,
@@ -60,6 +61,7 @@ const Sep = () => <div className="mx-1 h-9 w-px bg-border" />;
 
 /** Classic layout: a MobaXterm-like ribbon of large labelled buttons. */
 export function Ribbon() {
+  const t = useT();
   const openEditor = useUi((s) => s.openEditor);
   const rightPanelOpen = useDock((s) => !s.docks.hidden.includes("details"));
   const filesOpen = useDock((s) => !s.docks.hidden.includes("files"));
@@ -73,31 +75,31 @@ export function Ribbon() {
   const isTerminal = active?.kind === "terminal" && !!active.activePaneId;
 
   return (
-    <div role="toolbar" aria-label="Ribbon" className="flex h-[58px] shrink-0 items-center gap-0.5 overflow-x-auto border-b border-border bg-sidebar px-2 [scrollbar-width:none]">
-      <RibbonButton label="Session" icon={<Server />} shortcut="newSsh" onClick={() => openEditor({ mode: "new" })} />
-      <RibbonButton label="Terminal" icon={<SquareTerminal />} shortcut="newTerminal" onClick={() => openLocalShell()} />
+    <div role="toolbar" aria-label={t("ribbon.name")} className="flex h-[58px] shrink-0 items-center gap-0.5 overflow-x-auto border-b border-border bg-sidebar px-2 [scrollbar-width:none]">
+      <RibbonButton label={t("ribbon.session")} icon={<Server />} shortcut="newSsh" onClick={() => openEditor({ mode: "new" })} />
+      <RibbonButton label={t("ribbon.terminal")} icon={<SquareTerminal />} shortcut="newTerminal" onClick={() => openLocalShell()} />
       <RibbonButton
-        label="Split"
+        label={t("ribbon.split")}
         icon={<Columns2 />}
         shortcut="splitRight"
         disabled={!isTerminal}
         onClick={() => active?.activePaneId && ws.splitPane(active.id, active.activePaneId, "horizontal")}
       />
-      <RibbonButton label="Files" icon={<FolderTree />} shortcut="sftpPanel" active={filesOpen} onClick={() => toggleDock("files")} />
-      <RibbonButton label="Sync input" icon={<Radio />} shortcut="syncInput" active={sync} onClick={toggleSync} />
+      <RibbonButton label={t("ribbon.files")} icon={<FolderTree />} shortcut="sftpPanel" active={filesOpen} onClick={() => toggleDock("files")} />
+      <RibbonButton label={t("ribbon.syncInput")} icon={<Radio />} shortcut="syncInput" active={sync} onClick={toggleSync} />
       <Sep />
-      <RibbonButton label="Multi-exec" icon={<Rows3 />} active={activeKind === "multi-exec"} onClick={view("multi-exec")} />
-      <RibbonButton label="Tunneling" icon={<Waypoints />} active={activeKind === "tunnels"} onClick={view("tunnels")} />
-      <RibbonButton label="Macros" icon={<Workflow />} active={activeKind === "macros"} onClick={view("macros")} />
-      <RibbonButton label="Network" icon={<Network />} active={activeKind === "network-tools"} onClick={view("network-tools")} />
-      <RibbonButton label="Keys" icon={<KeyRound />} active={activeKind === "ssh-keys"} onClick={view("ssh-keys")} />
-      <RibbonButton label="Vault" icon={<ShieldCheck />} active={activeKind === "vault"} onClick={view("vault")} />
+      <RibbonButton label={t("ribbon.multiExec")} icon={<Rows3 />} active={activeKind === "multi-exec"} onClick={view("multi-exec")} />
+      <RibbonButton label={t("ribbon.tunneling")} icon={<Waypoints />} active={activeKind === "tunnels"} onClick={view("tunnels")} />
+      <RibbonButton label={t("ribbon.macros")} icon={<Workflow />} active={activeKind === "macros"} onClick={view("macros")} />
+      <RibbonButton label={t("ribbon.network")} icon={<Network />} active={activeKind === "network-tools"} onClick={view("network-tools")} />
+      <RibbonButton label={t("ribbon.keys")} icon={<KeyRound />} active={activeKind === "ssh-keys"} onClick={view("ssh-keys")} />
+      <RibbonButton label={t("ribbon.vault")} icon={<ShieldCheck />} active={activeKind === "vault"} onClick={view("vault")} />
       <Sep />
-      <RibbonButton label="Dashboard" icon={<LayoutDashboard />} active={activeKind === "dashboard"} onClick={view("dashboard")} />
-      <RibbonButton label="History" icon={<History />} active={activeKind === "history"} onClick={view("history")} />
+      <RibbonButton label={t("ribbon.dashboard")} icon={<LayoutDashboard />} active={activeKind === "dashboard"} onClick={view("dashboard")} />
+      <RibbonButton label={t("ribbon.history")} icon={<History />} active={activeKind === "history"} onClick={view("history")} />
       <div className="flex-1" />
-      <RibbonButton label="Details" icon={<PanelRight />} shortcut="toggleRightPanel" active={rightPanelOpen} onClick={() => toggleDock("details")} />
-      <RibbonButton label="Settings" icon={<Settings />} shortcut="settings" active={activeKind === "settings"} onClick={view("settings")} />
+      <RibbonButton label={t("ribbon.details")} icon={<PanelRight />} shortcut="toggleRightPanel" active={rightPanelOpen} onClick={() => toggleDock("details")} />
+      <RibbonButton label={t("ribbon.settings")} icon={<Settings />} shortcut="settings" active={activeKind === "settings"} onClick={view("settings")} />
     </div>
   );
 }

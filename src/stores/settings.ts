@@ -19,6 +19,8 @@ export interface Settings {
   "appearance.sessionIcons": "classic" | "vivid" | "gradient" | "duotone";
   /** Which home screen the empty workspace / Dashboard tab shows. */
   "appearance.home": "dashboard" | "launcher" | "zones";
+  /** Interface language. "system" follows navigator.language (fr* → French, else English). */
+  "appearance.language": "system" | "en" | "fr";
   "appearance.density": "comfortable" | "compact";
   "appearance.uiFontSize": number;
   "terminal.fontFamily": string;
@@ -61,6 +63,7 @@ export const DEFAULT_SETTINGS: Settings = {
   "appearance.accent": "#5B9CF5",
   "appearance.sessionIcons": "classic",
   "appearance.home": "dashboard",
+  "appearance.language": "system",
   "appearance.density": "comfortable",
   "appearance.uiFontSize": 13,
   "terminal.fontFamily": '"Cascadia Code", "JetBrains Mono", Consolas, "DejaVu Sans Mono", monospace',

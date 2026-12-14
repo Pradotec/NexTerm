@@ -11,6 +11,7 @@ import { EmptyState, Kbd } from "@/components/ui/misc";
 import { Card, PageHeader } from "@/components/ui/page";
 import { confirmDialog } from "@/components/ui/prompt";
 import { cn, shortcutLabel } from "@/lib/utils";
+import { t, useT } from "@/lib/i18n";
 import { SHORTCUTS, keysFor, type ShortcutId } from "@/lib/shortcuts";
 import { ExecRunner } from "@/features/multi-exec/ExecRunner";
 import type { Macro, MacroInput, MacroStep, StepCondition } from "@/types";
@@ -26,26 +27,29 @@ const blank = (): MacroInput => ({ name: "", description: "", shortcut: null, pr
 
 /** Validates a macro the same way the backend does, for instant feedback. */
 export function validateMacro(m: MacroInput, others: Macro[], id: string | null): string | null {
-  if (!m.name.trim()) return "Name is required";
-  if (!m.steps.length) return "Add at least one step";
-  if (m.steps.length > 200) return "At most 200 steps";
+  if (!m.name.trim()) return t("macro.errName");
+  if (!m.steps.length) return t("macro.errNoSteps");
+  if (m.steps.length > 200) return t("macro.errMaxSteps");
   for (const [i, s] of m.steps.entries()) {
-    if (s.kind === "command" && !s.value.trim()) return `Step ${i + 1} is empty`;
+    if (s.kind === "command" && !s.value.trim()) return t("macro.errStepEmpty", { n: i + 1 });
     if (s.kind === "delay") {
       const n = Number(s.value);
-      if (!Number.isInteger(n) || n < 0 || n > 600_000) return `Step ${i + 1}: delay must be 0–600000 ms`;
+      if (!Number.isInteger(n) || n < 0 || n > 600_000) return t("macro.errDelay", { n: i + 1 });
     }
   }
   if (m.shortcut) {
-    if (!/^(Ctrl\+)?(Alt\+)?(Shift\+)?[A-Z0-9]$/.test(m.shortcut) || !/Ctrl|Alt/.test(m.shortcut)) return "Shortcut must use Ctrl or Alt plus a letter or digit";
-    if ((Object.keys(SHORTCUTS) as ShortcutId[]).some((id) => keysFor(id).toLowerCase() === m.shortcut!.toLowerCase())) return `${m.shortcut} is already used by NexTerm`;
+    if (!/^(Ctrl\+)?(Alt\+)?(Shift\+)?[A-Z0-9]$/.test(m.shortcut) || !/Ctrl|Alt/.test(m.shortcut))
+      return t("macro.errShortcut");
+    if ((Object.keys(SHORTCUTS) as ShortcutId[]).some((id) => keysFor(id).toLowerCase() === m.shortcut!.toLowerCase()))
+      return t("macro.errShortcutUsed", { sc: m.shortcut });
     const clash = others.find((o) => o.id !== id && o.shortcut === m.shortcut);
-    if (clash) return `${m.shortcut} is already assigned to "${clash.name}"`;
+    if (clash) return t("macro.errShortcutClash", { sc: m.shortcut, name: clash.name });
   }
   return null;
 }
 
 function ShortcutInput({ value, onChange }: { value: string | null; onChange: (v: string | null) => void }) {
+  const tr = useT();
   const [recording, setRecording] = useState(false);
   return (
     <div className="flex gap-2">
@@ -68,13 +72,20 @@ function ShortcutInput({ value, onChange }: { value: string | null; onChange: (v
           setRecording(false);
         }}
       >
-        {recording ? <span className="text-accent">Press keys… (Backspace clears)</span> : value ? <Kbd>{shortcutLabel(value)}</Kbd> : <span className="text-muted">None</span>}
+        {recording ? (
+          <span className="text-accent">{tr("macro.pressKeys")}</span>
+        ) : value ? (
+          <Kbd>{shortcutLabel(value)}</Kbd>
+        ) : (
+          <span className="text-muted">{tr("macro.none")}</span>
+        )}
       </button>
     </div>
   );
 }
 
 export function MacrosView() {
+  const tr = useT();
   const macros = useMacros();
   const qc = useQueryClient();
   const list = useMemo(() => macros.data ?? [], [macros.data]);
@@ -91,7 +102,16 @@ export function MacrosView() {
   }, [list, selectedId, dirty]);
 
   const select = async (m: Macro | null) => {
-    if (dirty && !(await confirmDialog({ title: "Discard changes?", message: "The current macro has unsaved changes.", confirmLabel: "Discard", danger: true }))) return;
+    if (
+      dirty &&
+      !(await confirmDialog({
+        title: tr("macro.discardTitle"),
+        message: tr("macro.discardBody"),
+        confirmLabel: tr("macro.discard"),
+        danger: true,
+      }))
+    )
+      return;
     setSelectedId(m?.id ?? "new");
     setForm(m ? { name: m.name, description: m.description, shortcut: m.shortcut, protocols: m.protocols, steps: m.steps } : blank());
     setDirty(false);
@@ -120,7 +140,7 @@ export function MacrosView() {
       await qc.invalidateQueries({ queryKey: qk.macros });
       setSelectedId(m.id);
       setDirty(false);
-      toast.success("Macro saved");
+      toast.success(tr("macro.savedToast"));
     } catch (e) {
       toast.error(toAppError(e).message);
     }
@@ -128,7 +148,15 @@ export function MacrosView() {
 
   const remove = async () => {
     if (!editingId) return;
-    if (!(await confirmDialog({ title: `Delete "${form.name}"?`, message: "This cannot be undone.", confirmLabel: "Delete", danger: true }))) return;
+    if (
+      !(await confirmDialog({
+        title: tr("macro.deleteTitle", { name: form.name }),
+        message: tr("macro.deleteBody"),
+        confirmLabel: tr("macro.delete"),
+        danger: true,
+      }))
+    )
+      return;
     await api.deleteMacro(editingId).catch((e) => toast.error(toAppError(e).message));
     await qc.invalidateQueries({ queryKey: qk.macros });
     setSelectedId(null);
@@ -137,7 +165,7 @@ export function MacrosView() {
 
   const duplicate = () => {
     setSelectedId("new");
-    setForm({ ...form, name: `${form.name} (copy)`, shortcut: null });
+    setForm({ ...form, name: tr("macro.copySuffix", { name: form.name }), shortcut: null });
     setDirty(true);
   };
 
@@ -147,24 +175,24 @@ export function MacrosView() {
     <div className="flex h-full flex-col">
       <PageHeader
         icon={<Workflow />}
-        title="Macros"
-        description="Reusable command sequences. Every run shows its commands first; nothing executes in the background."
+        title={tr("macro.title")}
+        description={tr("macro.subtitle")}
         actions={
           <Button onClick={() => select(null)}>
-            <Plus /> New macro
+            <Plus /> {tr("macro.new")}
           </Button>
         }
       />
       <div className="grid min-h-0 flex-1 grid-cols-[260px_1fr] gap-4 p-6">
         <Card className="min-h-0 overflow-y-auto py-1">
           {list.length === 0 && selectedId !== "new" ? (
-            <EmptyState icon={<Workflow />} title="No macros">
-              Group the commands you type every day.
+            <EmptyState icon={<Workflow />} title={tr("macro.emptyTitle")}>
+              {tr("macro.emptyBody")}
             </EmptyState>
           ) : (
             <ul>
               {selectedId === "new" && (
-                <li className="mx-1 rounded bg-selected px-3 py-2 text-fg">{form.name || "New macro"}</li>
+                <li className="mx-1 rounded bg-selected px-3 py-2 text-fg">{form.name || tr("macro.newMacro")}</li>
               )}
               {list.map((m) => (
                 <li key={m.id}>
@@ -176,7 +204,7 @@ export function MacrosView() {
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-fg">{m.name}</span>
                       <span className="block text-[0.75rem] text-muted">
-                        {m.steps.length} step{m.steps.length === 1 ? "" : "s"} · {m.protocols.join(", ")}
+                        {tr("macro.steps", { count: m.steps.length })} · {m.protocols.join(", ")}
                       </span>
                     </span>
                     {m.shortcut && <Kbd>{shortcutLabel(m.shortcut)}</Kbd>}
@@ -189,26 +217,35 @@ export function MacrosView() {
 
         {selectedId === null && list.length === 0 ? (
           <Card className="flex items-center justify-center">
-            <EmptyState icon={<Workflow />} title="Create your first macro" action={<Button onClick={() => select(null)}>New macro</Button>}>
-              For example: update packages, restart a service, then check its status.
+            <EmptyState
+              icon={<Workflow />}
+              title={tr("macro.firstTitle")}
+              action={<Button onClick={() => select(null)}>{tr("macro.newMacro")}</Button>}
+            >
+              {tr("macro.firstBody")}
             </EmptyState>
           </Card>
         ) : (
           <div className="grid min-h-0 grid-rows-[auto_1fr] gap-4">
             <Card className="space-y-3 p-4">
               <div className="grid grid-cols-[1fr_1fr_200px] gap-3">
-                <Field label="Name" htmlFor="m-name">
-                  <Input id="m-name" value={form.name} onChange={(e) => update({ name: e.target.value })} placeholder="Restart nginx" />
+                <Field label={tr("macro.name")} htmlFor="m-name">
+                  <Input
+                    id="m-name"
+                    value={form.name}
+                    onChange={(e) => update({ name: e.target.value })}
+                    placeholder={tr("macro.namePlaceholder")}
+                  />
                 </Field>
-                <Field label="Description" htmlFor="m-desc">
+                <Field label={tr("macro.description")} htmlFor="m-desc">
                   <Input id="m-desc" value={form.description ?? ""} onChange={(e) => update({ description: e.target.value })} />
                 </Field>
-                <Field label="Shortcut" htmlFor="m-sc">
+                <Field label={tr("macro.shortcut")} htmlFor="m-sc">
                   <ShortcutInput value={form.shortcut} onChange={(v) => update({ shortcut: v })} />
                 </Field>
               </div>
               <div className="flex items-center gap-3 text-fg-2">
-                <span className="text-[0.82rem]">Session types:</span>
+                <span className="text-[0.82rem]">{tr("macro.sessionTypes")}</span>
                 {PROTOCOLS.map((p) => (
                   <label key={p.value} className="flex items-center gap-1.5">
                     <input
@@ -217,7 +254,7 @@ export function MacrosView() {
                       checked={form.protocols.includes(p.value)}
                       onChange={(e) => update({ protocols: e.target.checked ? [...form.protocols, p.value] : form.protocols.filter((x) => x !== p.value) })}
                     />
-                    {p.label}
+                    {p.value === "local" ? tr("macro.protoLocal") : p.label}
                   </label>
                 ))}
               </div>
@@ -225,20 +262,20 @@ export function MacrosView() {
                 {form.steps.map((s, i) => (
                   <div key={i} className="flex items-center gap-2">
                     <span className="w-6 text-right font-mono text-[0.78rem] text-muted">{i + 1}</span>
-                    <Select className="w-[120px]" aria-label={`Step ${i + 1} type`} value={s.kind} onChange={(e) => setStep(i, { kind: e.target.value as MacroStep["kind"], value: e.target.value === "delay" ? "1000" : "", condition: "always" })}>
-                      <option value="command">Command</option>
-                      <option value="delay">Wait (ms)</option>
+                    <Select className="w-[120px]" aria-label={tr("macro.stepTypeAria", { n: i + 1 })} value={s.kind} onChange={(e) => setStep(i, { kind: e.target.value as MacroStep["kind"], value: e.target.value === "delay" ? "1000" : "", condition: "always" })}>
+                      <option value="command">{tr("macro.kindCommand")}</option>
+                      <option value="delay">{tr("macro.kindDelay")}</option>
                     </Select>
                     {s.kind === "command" ? (
                       <Select
                         className="w-[150px]"
-                        aria-label={`Step ${i + 1} condition`}
+                        aria-label={tr("macro.stepConditionAria", { n: i + 1 })}
                         value={s.condition ?? "always"}
                         onChange={(e) => setStep(i, { condition: e.target.value as StepCondition })}
                       >
-                        <option value="always">Always</option>
-                        <option value="if_succeeded">If previous OK</option>
-                        <option value="if_failed">If previous failed</option>
+                        <option value="always">{tr("macro.condAlways")}</option>
+                        <option value="if_succeeded">{tr("macro.condIfOk")}</option>
+                        <option value="if_failed">{tr("macro.condIfFailed")}</option>
                       </Select>
                     ) : (
                       <span className="w-[150px]" />
@@ -246,21 +283,21 @@ export function MacrosView() {
                     <div className="relative flex-1">
                       {s.kind === "delay" ? <Clock className="absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted" /> : <SquareTerminal className="absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted" />}
                       <Input
-                        aria-label={`Step ${i + 1}`}
+                        aria-label={tr("macro.stepAria", { n: i + 1 })}
                         className="pl-7 font-mono"
                         type={s.kind === "delay" ? "number" : "text"}
                         value={s.value}
                         onChange={(e) => setStep(i, { value: e.target.value })}
-                        placeholder={s.kind === "delay" ? "1000" : "sudo systemctl restart nginx"}
+                        placeholder={s.kind === "delay" ? "1000" : tr("macro.commandPlaceholder")}
                       />
                     </div>
-                    <Button size="icon" variant="ghost" aria-label="Move up" onClick={() => moveStep(i, -1)} disabled={i === 0}>
+                    <Button size="icon" variant="ghost" aria-label={tr("macro.moveUp")} onClick={() => moveStep(i, -1)} disabled={i === 0}>
                       <ArrowUp />
                     </Button>
-                    <Button size="icon" variant="ghost" aria-label="Move down" onClick={() => moveStep(i, 1)} disabled={i === form.steps.length - 1}>
+                    <Button size="icon" variant="ghost" aria-label={tr("macro.moveDown")} onClick={() => moveStep(i, 1)} disabled={i === form.steps.length - 1}>
                       <ArrowDown />
                     </Button>
-                    <Button size="icon" variant="ghost" aria-label={`Remove step ${i + 1}`} onClick={() => update({ steps: form.steps.filter((_, j) => j !== i) })}>
+                    <Button size="icon" variant="ghost" aria-label={tr("macro.removeStep", { n: i + 1 })} onClick={() => update({ steps: form.steps.filter((_, j) => j !== i) })}>
                       <Trash2 />
                     </Button>
                   </div>
@@ -268,31 +305,33 @@ export function MacrosView() {
               </div>
               <div className="flex items-center gap-2">
                 <Button size="sm" variant="ghost" onClick={() => update({ steps: [...form.steps, { kind: "command", value: "" }] })}>
-                  <Plus /> Command
+                  <Plus /> {tr("macro.addCommand")}
                 </Button>
                 <Button size="sm" variant="ghost" onClick={() => update({ steps: [...form.steps, { kind: "delay", value: "1000" }] })}>
-                  <Clock /> Wait
+                  <Clock /> {tr("macro.addWait")}
                 </Button>
-                <span className={cn("ml-auto text-[0.82rem]", error ? "text-warning" : "text-muted")}>{error ?? (dirty ? "Unsaved changes" : "Saved")}</span>
+                <span className={cn("ml-auto text-[0.82rem]", error ? "text-warning" : "text-muted")}>
+                  {error ?? (dirty ? tr("macro.unsaved") : tr("macro.saved"))}
+                </span>
                 {editingId && (
                   <>
                     <Button size="sm" variant="ghost" onClick={duplicate}>
-                      <Copy /> Duplicate
+                      <Copy /> {tr("macro.duplicate")}
                     </Button>
                     <Button size="sm" variant="ghost" onClick={remove}>
-                      <Trash2 /> Delete
+                      <Trash2 /> {tr("macro.delete")}
                     </Button>
                   </>
                 )}
                 <Button size="sm" onClick={save} disabled={!!error || !dirty}>
-                  <Save /> Save
+                  <Save /> {tr("macro.save")}
                 </Button>
               </div>
             </Card>
             <div className="relative min-h-[320px]">
               {!runnable && (
                 <div className="absolute inset-0 z-10 flex items-center justify-center rounded-lg bg-bg/70 text-fg-2 backdrop-blur-[1px]">
-                  <Keyboard className="mr-2 size-4" /> Save the macro to run it
+                  <Keyboard className="mr-2 size-4" /> {tr("macro.runHint")}
                 </div>
               )}
               <ExecRunner steps={form.steps} label={form.name} source="macro" onRan={(n, mode) => mode === "terminals" && api.logMacroRun(form.name, n).catch(() => {})} />

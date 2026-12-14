@@ -10,17 +10,19 @@ import { Dialog, DialogBody, DialogContent, DialogFooter } from "@/components/ui
 import { Field, Input, Select, Textarea } from "@/components/ui/input";
 import { EmptyState } from "@/components/ui/misc";
 import { formatRelative } from "@/lib/utils";
+import { useT, type MessageKey } from "@/lib/i18n";
 import type { Credential, CredentialInput, CredentialKind } from "@/types";
 
-const KINDS: { value: CredentialKind; label: string }[] = [
-  { value: "password", label: "Password" },
-  { value: "passphrase", label: "Key passphrase" },
-  { value: "token", label: "API token" },
-  { value: "rdp", label: "RDP credential" },
-  { value: "other", label: "Other secret" },
+const KINDS: { value: CredentialKind; labelKey: MessageKey }[] = [
+  { value: "password", labelKey: "vaultview.kindPassword" },
+  { value: "passphrase", labelKey: "vaultview.kindPassphrase" },
+  { value: "token", labelKey: "vaultview.kindToken" },
+  { value: "rdp", labelKey: "vaultview.kindRdp" },
+  { value: "other", labelKey: "vaultview.kindOther" },
 ];
 
 function CredentialDialog({ editing, open, onClose }: { editing: Credential | null; open: boolean; onClose: () => void }) {
+  const t = useT();
   const { create, update } = useCredentialMutations();
   const [form, setForm] = useState<CredentialInput>({ name: "", kind: "password" });
   const [secret, setSecret] = useState("");
@@ -35,18 +37,18 @@ function CredentialDialog({ editing, open, onClose }: { editing: Credential | nu
   }
 
   const submit = async () => {
-    if (!form.name.trim()) return toast.error("Name is required");
+    if (!form.name.trim()) return toast.error(t("vaultview.errName"));
     // The secret is only sent when typed; it is write-only and never read back.
     const input: CredentialInput = { ...form, secret: touchedSecret ? secret : editing ? undefined : secret || undefined };
     if (editing) await update.mutateAsync({ id: editing.id, input });
     else await create.mutateAsync(input);
-    toast.success(editing ? "Credential updated" : "Credential saved to the vault");
+    toast.success(editing ? t("vaultview.credUpdated") : t("vaultview.credSaved"));
     onClose();
   };
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent title={editing ? "Edit credential" : "New credential"} description="The secret is stored in the operating system vault only." className="w-[460px]">
+      <DialogContent title={editing ? t("vaultview.editCred") : t("vaultview.newCred")} description={t("vaultview.dialogDesc")} className="w-[460px]">
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -54,24 +56,24 @@ function CredentialDialog({ editing, open, onClose }: { editing: Credential | nu
           }}
         >
           <DialogBody className="space-y-3">
-            <Field label="Name" htmlFor="c-name">
-              <Input id="c-name" autoFocus value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Production root" />
+            <Field label={t("vaultview.name")} htmlFor="c-name">
+              <Input id="c-name" autoFocus value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder={t("vaultview.namePlaceholder")} />
             </Field>
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Type" htmlFor="c-kind">
+              <Field label={t("vaultview.type")} htmlFor="c-kind">
                 <Select id="c-kind" value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as CredentialKind })}>
                   {KINDS.map((k) => (
                     <option key={k.value} value={k.value}>
-                      {k.label}
+                      {t(k.labelKey)}
                     </option>
                   ))}
                 </Select>
               </Field>
-              <Field label="Username (optional)" htmlFor="c-user">
+              <Field label={t("vaultview.usernameOpt")} htmlFor="c-user">
                 <Input id="c-user" value={form.username ?? ""} onChange={(e) => setForm({ ...form, username: e.target.value })} />
               </Field>
             </div>
-            <Field label="Secret" htmlFor="c-secret" hint={editing ? (editing.hasSecret ? "Leave empty to keep the stored secret" : "No secret stored yet") : undefined}>
+            <Field label={t("vaultview.secret")} htmlFor="c-secret" hint={editing ? (editing.hasSecret ? t("vaultview.keepStored") : t("vaultview.noSecretYet")) : undefined}>
               <Input
                 id="c-secret"
                 type="password"
@@ -83,15 +85,15 @@ function CredentialDialog({ editing, open, onClose }: { editing: Credential | nu
                 }}
               />
             </Field>
-            <Field label="Description" htmlFor="c-desc">
+            <Field label={t("vaultview.description")} htmlFor="c-desc">
               <Textarea id="c-desc" rows={2} value={form.description ?? ""} onChange={(e) => setForm({ ...form, description: e.target.value })} />
             </Field>
           </DialogBody>
           <DialogFooter>
             <Button variant="ghost" onClick={onClose}>
-              Cancel
+              {t("common.cancel")}
             </Button>
-            <Button type="submit">{editing ? "Save" : "Save to vault"}</Button>
+            <Button type="submit">{editing ? t("common.save") : t("vaultview.saveToVault")}</Button>
           </DialogFooter>
         </form>
       </DialogContent>
@@ -100,6 +102,7 @@ function CredentialDialog({ editing, open, onClose }: { editing: Credential | nu
 }
 
 export function VaultView() {
+  const t = useT();
   const credentials = useCredentials();
   const vault = useVaultInfo();
   const knownHosts = useQuery({ queryKey: qk.knownHosts, queryFn: api.listKnownHosts });
@@ -112,23 +115,23 @@ export function VaultView() {
       <div className="mx-auto max-w-5xl space-y-6 p-6">
         <div className="flex items-start gap-3">
           <div className="flex-1">
-            <h1 className="text-[1.25rem] font-semibold text-fg">Credential vault</h1>
-            <p className="text-fg-2">Passwords, passphrases and tokens referenced by your sessions.</p>
+            <h1 className="text-[1.25rem] font-semibold text-fg">{t("vaultview.title")}</h1>
+            <p className="text-fg-2">{t("vaultview.subtitle")}</p>
           </div>
           <Button onClick={() => setDialog({ open: true, editing: null })}>
-            <Plus /> New credential
+            <Plus /> {t("vaultview.newCredBtn")}
           </Button>
         </div>
 
         <div className="flex items-center gap-3 rounded-lg border border-border bg-sidebar px-4 py-3">
           {vault.data?.persistent === false ? <ShieldAlert className="size-5 text-warning" /> : <ShieldCheck className="size-5 text-success" />}
           <div className="text-fg-2">
-            Backend: <span className="font-medium text-fg">{vault.data?.backend ?? "…"}</span>
-            {vault.data?.persistent === false && <span className="ml-2 text-warning">— no OS vault available: secrets are kept in memory only and lost on exit.</span>}
+            {t("vaultview.backend")} <span className="font-medium text-fg">{vault.data?.backend ?? "…"}</span>
+            {vault.data?.persistent === false && <span className="ml-2 text-warning">{t("vaultview.noOsVault")}</span>}
             {vault.data?.kind === "file" && (
               <span className="ml-2">
-                — encrypted with your master password (Argon2id + XChaCha20-Poly1305),{" "}
-                {vault.data.locked ? <span className="text-warning">locked</span> : <span className="text-success">unlocked</span>}
+                {t("vaultview.fileEncrypted")}
+                {vault.data.locked ? <span className="text-warning">{t("vaultview.lockedState")}</span> : <span className="text-success">{t("vaultview.unlockedState")}</span>}
               </span>
             )}
           </div>
@@ -136,7 +139,7 @@ export function VaultView() {
             <div className="ml-auto">
               {vault.data.locked ? (
                 <Button size="sm" onClick={openVaultUnlock}>
-                  <LockKeyhole /> {vault.data.initialized ? "Unlock" : "Create vault"}
+                  <LockKeyhole /> {vault.data.initialized ? t("vault.unlock") : t("vault.createVault")}
                 </Button>
               ) : (
                 <Button
@@ -147,7 +150,7 @@ export function VaultView() {
                     await qc.invalidateQueries({ queryKey: qk.vault });
                   }}
                 >
-                  <Lock /> Lock
+                  <Lock /> {t("vault.lock")}
                 </Button>
               )}
             </div>
@@ -155,10 +158,10 @@ export function VaultView() {
         </div>
 
         <section className="rounded-lg border border-border bg-sidebar">
-          <header className="border-b border-border px-4 py-2.5 font-semibold text-fg">Credentials</header>
+          <header className="border-b border-border px-4 py-2.5 font-semibold text-fg">{t("vaultview.credentials")}</header>
           {(credentials.data ?? []).length === 0 ? (
-            <EmptyState icon={<KeyRound />} title="No credentials">
-              Save a password once and reuse it across sessions. NexTerm's database only stores a reference to it.
+            <EmptyState icon={<KeyRound />} title={t("vaultview.noCreds")}>
+              {t("vaultview.noCredsDesc")}
             </EmptyState>
           ) : (
             <ul>
@@ -170,17 +173,17 @@ export function VaultView() {
                       {c.name} {c.username && <span className="text-fg-2">· {c.username}</span>}
                     </div>
                     <div className="text-[0.8rem] text-muted">
-                      {KINDS.find((k) => k.value === c.kind)?.label} · {c.hasSecret ? "secret stored" : "no secret stored"} · updated {formatRelative(c.updatedAt)}
+                      {t(KINDS.find((k) => k.value === c.kind)?.labelKey ?? "vaultview.kindOther")} · {c.hasSecret ? t("vaultview.secretStored") : t("vaultview.noSecretStored")} · {t("vaultview.updatedRel", { rel: formatRelative(c.updatedAt) })}
                     </div>
                   </div>
-                  <Button size="icon" variant="ghost" aria-label={`Edit ${c.name}`} onClick={() => setDialog({ open: true, editing: c })}>
+                  <Button size="icon" variant="ghost" aria-label={t("vaultview.editAria", { name: c.name })} onClick={() => setDialog({ open: true, editing: c })}>
                     <Pencil />
                   </Button>
                   <Button
                     size="icon"
                     variant="ghost"
-                    aria-label={`Delete ${c.name}`}
-                    onClick={() => window.confirm(`Delete credential "${c.name}"? Sessions using it will ask for a password.`) && remove.mutate(c.id)}
+                    aria-label={t("vaultview.deleteAria", { name: c.name })}
+                    onClick={() => window.confirm(t("vaultview.deleteConfirm", { name: c.name })) && remove.mutate(c.id)}
                   >
                     <Trash2 />
                   </Button>
@@ -191,9 +194,9 @@ export function VaultView() {
         </section>
 
         <section className="rounded-lg border border-border bg-sidebar">
-          <header className="border-b border-border px-4 py-2.5 font-semibold text-fg">Trusted host keys</header>
+          <header className="border-b border-border px-4 py-2.5 font-semibold text-fg">{t("vaultview.trustedHostKeys")}</header>
           {(knownHosts.data ?? []).length === 0 ? (
-            <EmptyState icon={<Fingerprint />} title="No trusted hosts">Host keys you explicitly trust when connecting appear here.</EmptyState>
+            <EmptyState icon={<Fingerprint />} title={t("vaultview.noTrustedHosts")}>{t("vaultview.noTrustedHostsDesc")}</EmptyState>
           ) : (
             <ul data-selectable>
               {(knownHosts.data ?? []).map((h) => (
@@ -208,9 +211,9 @@ export function VaultView() {
                   <Button
                     size="icon"
                     variant="ghost"
-                    aria-label={`Forget ${h.host}`}
+                    aria-label={t("vaultview.forgetAria", { host: h.host })}
                     onClick={async () => {
-                      if (!window.confirm(`Forget the host key of ${h.host}:${h.port}? You will be asked to verify it again.`)) return;
+                      if (!window.confirm(t("vaultview.forgetConfirm", { host: `${h.host}:${h.port}` }))) return;
                       await api.removeKnownHost(h.id);
                       qc.invalidateQueries({ queryKey: qk.knownHosts });
                     }}

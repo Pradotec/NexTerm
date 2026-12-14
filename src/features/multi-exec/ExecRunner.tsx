@@ -12,7 +12,8 @@ import { Card } from "@/components/ui/page";
 import { confirmDialog } from "@/components/ui/prompt";
 import { writeClipboard } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
-import { CONDITIONAL_TERMINAL_MESSAGE, hasConditions, previewLines, useTerminalTargets } from "./targets";
+import { useT } from "@/lib/i18n";
+import { hasConditions, previewLines, useTerminalTargets } from "./targets";
 import type { ExecEvent, ExecStatus, MacroStep } from "@/types";
 
 export type RunMode = "servers" | "terminals";
@@ -58,6 +59,7 @@ export function ExecRunner({
   source: "multi_exec" | "macro";
   onRan?: (targets: number, mode: RunMode) => void;
 }) {
+  const t = useT();
   const sessions = useSessions();
   const terminals = useTerminalTargets();
   const [mode, setMode] = useState<RunMode>("servers");
@@ -92,22 +94,26 @@ export function ExecRunner({
     const preview = previewLines(steps).join("\n");
     if (reason || production.length) {
       const ok = await confirmDialog({
-        title: reason ? "Potentially destructive command" : "Production targets",
+        title: reason ? t("exec.destructiveTitle") : t("exec.productionTitle"),
         message: [
           reason ? `⚠ ${reason}` : null,
-          production.length ? `Production: ${production.join(", ")}` : null,
-          `Targets: ${targetCount}`,
+          production.length ? t("exec.productionLabel", { names: production.join(", ") }) : null,
+          t("exec.targetsLabel", { count: targetCount }),
           "",
           preview,
         ]
           .filter((l) => l !== null)
           .join("\n"),
-        confirmLabel: "Run anyway",
+        confirmLabel: t("exec.runAnyway"),
         danger: true,
       });
       return ok ? { confirmed: true } : null;
     }
-    const ok = await confirmDialog({ title: `Run on ${targetCount} target${targetCount > 1 ? "s" : ""}?`, message: preview, confirmLabel: "Run" });
+    const ok = await confirmDialog({
+      title: t("exec.runConfirmTitle", { count: targetCount }),
+      message: preview,
+      confirmLabel: t("exec.run"),
+    });
     return ok ? { confirmed: false } : null;
   };
 
@@ -161,10 +167,10 @@ export function ExecRunner({
       }
       const sent = chosen.length - skipped.size;
       if (skipped.size) {
-        toast.warning(`Sent to ${sent} terminal${sent === 1 ? "" : "s"}; ${skipped.size} skipped (not connected)`, {
-          description: chosen.filter((t) => skipped.has(t.paneId)).map((t) => t.label).join(", "),
+        toast.warning(t("exec.sentTo", { count: sent }) + t("exec.skippedSuffix", { count: skipped.size }), {
+          description: chosen.filter((p) => skipped.has(p.paneId)).map((p) => p.label).join(", "),
         });
-      } else toast.success(`Sent to ${sent} terminal${sent === 1 ? "" : "s"}`);
+      } else toast.success(t("exec.sentTo", { count: sent }));
       onRan?.(sent, "terminals");
     } catch (e) {
       toast.error(toAppError(e).message);
@@ -185,22 +191,22 @@ export function ExecRunner({
       <Card className="flex min-h-0 flex-col">
         <div className="flex gap-1 border-b border-border p-2">
           <Button size="sm" variant={mode === "servers" ? "secondary" : "ghost"} className="flex-1" onClick={() => setMode("servers")}>
-            <Server /> Servers
+            <Server /> {t("exec.servers")}
           </Button>
           <Button size="sm" variant={mode === "terminals" ? "secondary" : "ghost"} className="flex-1" onClick={() => setMode("terminals")}>
-            <SquareTerminal /> Open terminals
+            <SquareTerminal /> {t("exec.openTerminals")}
           </Button>
         </div>
         {mode === "servers" ? (
           <>
             <div className="relative border-b border-border p-2">
               <Search className="absolute top-1/2 left-4 size-3.5 -translate-y-1/2 text-muted" />
-              <Input className="pl-7" placeholder="Filter servers" value={filter} onChange={(e) => setFilter(e.target.value)} />
+              <Input className="pl-7" placeholder={t("exec.filterServers")} value={filter} onChange={(e) => setFilter(e.target.value)} />
             </div>
             <div className="flex items-center justify-between px-3 py-1.5 text-[0.78rem] text-muted">
-              <span>{selected.size} selected</span>
+              <span>{t("exec.selected", { count: selected.size })}</span>
               <button className="hover:text-fg" onClick={() => setSelected(selected.size ? new Set() : new Set(sshSessions.map((s) => s.id)))}>
-                {selected.size ? "Clear" : "Select all"}
+                {selected.size ? t("exec.clear") : t("exec.selectAll")}
               </button>
             </div>
             <ul className="min-h-0 flex-1 overflow-y-auto pb-2">
@@ -216,65 +222,69 @@ export function ExecRunner({
                   </label>
                 </li>
               ))}
-              {sshSessions.length === 0 && <li className="px-3 py-4 text-center text-fg-2">No SSH sessions</li>}
+              {sshSessions.length === 0 && <li className="px-3 py-4 text-center text-fg-2">{t("exec.noSshSessions")}</li>}
             </ul>
           </>
         ) : (
           <ul className="min-h-0 flex-1 overflow-y-auto py-2">
-            {terminals.map((t) => (
-              <li key={t.paneId}>
-                <label className={cn("flex cursor-pointer items-center gap-2 px-3 py-1.5 hover:bg-hover", !t.connected && "opacity-60")}>
-                  <input type="checkbox" className="accent-[var(--color-accent)]" checked={selectedPanes.has(t.paneId)} onChange={() => setSelectedPanes(toggle(selectedPanes, t.paneId))} />
-                  <span className="min-w-0 flex-1 truncate text-fg">{t.label}</span>
-                  <span className={cn("text-[0.75rem]", t.connected ? "text-success" : "text-warning")}>{t.connected ? "connected" : "offline"}</span>
+            {terminals.map((term) => (
+              <li key={term.paneId}>
+                <label className={cn("flex cursor-pointer items-center gap-2 px-3 py-1.5 hover:bg-hover", !term.connected && "opacity-60")}>
+                  <input type="checkbox" className="accent-[var(--color-accent)]" checked={selectedPanes.has(term.paneId)} onChange={() => setSelectedPanes(toggle(selectedPanes, term.paneId))} />
+                  <span className="min-w-0 flex-1 truncate text-fg">{term.label}</span>
+                  <span className={cn("text-[0.75rem]", term.connected ? "text-success" : "text-warning")}>
+                    {term.connected ? t("exec.connected") : t("exec.offline")}
+                  </span>
                 </label>
               </li>
             ))}
-            {terminals.length === 0 && <li className="px-3 py-4 text-center text-fg-2">No terminal is open</li>}
+            {terminals.length === 0 && <li className="px-3 py-4 text-center text-fg-2">{t("exec.noTerminalOpen")}</li>}
           </ul>
         )}
         <div className="space-y-2 border-t border-border p-3">
           {mode === "servers" && (
             <>
               <label className="flex items-center justify-between text-fg-2">
-                Timeout per step (s)
+                {t("exec.timeoutPerStep")}
                 <Input type="number" min={1} max={3600} className="w-20" value={timeout} onChange={(e) => setTimeoutSecs(Math.max(1, Number(e.target.value) || 60))} />
               </label>
               <label className="flex items-center justify-between text-fg-2">
-                Stop a server on first failure
-                <Switch checked={stopOnError} onCheckedChange={setStopOnError} aria-label="Stop on error" />
+                {t("exec.stopOnFirstFail")}
+                <Switch checked={stopOnError} onCheckedChange={setStopOnError} aria-label={t("exec.stopOnErrorAria")} />
               </label>
             </>
           )}
           {mode === "terminals" && hasConditions(steps) && (
             <p role="alert" className="text-[0.82rem] text-warning">
-              {CONDITIONAL_TERMINAL_MESSAGE}
+              {t("exec.conditionalMessage")}
             </p>
           )}
           <Button
             className="w-full"
             disabled={running || !targetCount || !commands.length || (mode === "terminals" && hasConditions(steps))}
-            onClick={mode === "servers" ? runServers : runTerminals}>
-            {running ? <Loader2 className="animate-spin" /> : <Play />} Run on {targetCount} {mode === "servers" ? "server" : "terminal"}
-            {targetCount === 1 ? "" : "s"}
+            onClick={mode === "servers" ? runServers : runTerminals}
+          >
+            {running ? <Loader2 className="animate-spin" /> : <Play />}{" "}
+            {mode === "servers" ? t("exec.runOnServers", { count: targetCount }) : t("exec.runOnTerminals", { count: targetCount })}
           </Button>
         </div>
       </Card>
 
       <Card className="flex min-h-0 flex-col">
         <div className="flex items-center gap-3 border-b border-border px-4 py-2">
-          <span className="font-semibold text-fg">Results</span>
+          <span className="font-semibold text-fg">{t("exec.results")}</span>
           {results.length > 0 && (
             <span className="text-[0.82rem] text-fg-2">
-              <span className="text-success">{summary.ok} ok</span> · <span className="text-error">{summary.failed} failed</span> ·{" "}
-              <span className="text-warning">{summary.skipped} skipped</span>
+              <span className="text-success">{t("exec.okCount", { count: summary.ok })}</span> ·{" "}
+              <span className="text-error">{t("exec.failedCount", { count: summary.failed })}</span> ·{" "}
+              <span className="text-warning">{t("exec.skippedCount", { count: summary.skipped })}</span>
             </span>
           )}
           <div className="ml-auto flex gap-1">
-            <Button size="icon" variant={view === "split" ? "secondary" : "ghost"} aria-label="Per-server output" onClick={() => setView("split")}>
+            <Button size="icon" variant={view === "split" ? "secondary" : "ghost"} aria-label={t("exec.perServerOutput")} onClick={() => setView("split")}>
               <Columns2 />
             </Button>
-            <Button size="icon" variant={view === "combined" ? "secondary" : "ghost"} aria-label="Combined output" onClick={() => setView("combined")}>
+            <Button size="icon" variant={view === "combined" ? "secondary" : "ghost"} aria-label={t("exec.combinedOutput")} onClick={() => setView("combined")}>
               <Rows3 />
             </Button>
           </div>
@@ -283,10 +293,8 @@ export function ExecRunner({
           {results.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-fg-2">
               <AlertTriangle className="size-6 text-muted" />
-              <div>Select servers, review the commands, then Run.</div>
-              <div className="max-w-md text-[0.82rem] text-muted">
-                Each server gets its own SSH channel. Servers that need a password typed at connect time or have an unknown host key are reported as skipped, never run silently.
-              </div>
+              <div>{t("exec.emptyLine1")}</div>
+              <div className="max-w-md text-[0.82rem] text-muted">{t("exec.emptyLine2")}</div>
             </div>
           ) : view === "combined" ? (
             <pre className="font-mono text-[0.8rem] whitespace-pre-wrap text-fg-2" data-testid="combined-output">
@@ -314,7 +322,7 @@ export function ExecRunner({
                   )}
                   <pre
                     className="max-h-64 flex-1 cursor-text overflow-auto px-3 py-2 font-mono text-[0.78rem] whitespace-pre-wrap text-fg-2"
-                    onDoubleClick={() => writeClipboard(r.output).then(() => toast.success("Output copied"))}
+                    onDoubleClick={() => writeClipboard(r.output).then(() => toast.success(t("exec.outputCopied")))}
                   >
                     {r.output || " "}
                   </pre>

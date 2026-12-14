@@ -7,9 +7,11 @@ import { useUi } from "@/stores/ui";
 import { Kbd, Tooltip } from "@/components/ui/misc";
 import { cn, isMac, shortcutLabel } from "@/lib/utils";
 import { keysFor } from "@/lib/shortcuts";
+import { useT } from "@/lib/i18n";
 
 /** Custom title bar: drag region, global search entry and native window controls. */
 export function TitleBar() {
+  const t = useT();
   const [maximized, setMaximized] = useState(false);
   const { toggleSidebar, sidebarCollapsed, setPaletteOpen } = useUi();
   const rightPanelOpen = useDock((s) => !s.docks.hidden.includes("details"));
@@ -33,10 +35,10 @@ export function TitleBar() {
       <span data-tauri-drag-region className="mr-2 ml-1 text-[0.92rem] font-semibold tracking-tight text-fg">
         NexTerm
       </span>
-      <Tooltip content={sidebarCollapsed ? "Show sidebar" : "Hide sidebar"} shortcut={keysFor("toggleSidebar")}>
+      <Tooltip content={sidebarCollapsed ? t("titlebar.showSidebar") : t("titlebar.hideSidebar")} shortcut={keysFor("toggleSidebar")}>
         <button
           onClick={toggleSidebar}
-          aria-label="Toggle sidebar"
+          aria-label={t("titlebar.toggleSidebar")}
           className={cn("rounded p-1 text-fg-2 hover:bg-hover hover:text-fg", !sidebarCollapsed && "text-fg")}
         >
           <PanelLeft className="size-4" />
@@ -49,15 +51,15 @@ export function TitleBar() {
           className="flex h-6 w-[min(440px,50vw)] items-center gap-2 rounded-md border border-border bg-secondary px-2 text-[0.85rem] text-muted hover:border-fg-2/40 hover:text-fg-2"
         >
           <Search className="size-3.5" />
-          <span className="flex-1 text-left">Search sessions, commands…</span>
+          <span className="flex-1 text-left">{t("titlebar.search")}</span>
           <Kbd>{shortcutLabel("Ctrl+K")}</Kbd>
         </button>
       </div>
 
-      <Tooltip content={rightPanelOpen ? "Hide details panel" : "Show details panel"} shortcut={keysFor("toggleRightPanel")}>
+      <Tooltip content={rightPanelOpen ? t("titlebar.hideDetails") : t("titlebar.showDetails")} shortcut={keysFor("toggleRightPanel")}>
         <button
           onClick={toggleRightPanel}
-          aria-label="Toggle details panel"
+          aria-label={t("titlebar.toggleDetails")}
           className={cn("mr-1 rounded p-1 text-fg-2 hover:bg-hover hover:text-fg", rightPanelOpen && "text-fg")}
         >
           <PanelRight className="size-4" />
@@ -67,21 +69,21 @@ export function TitleBar() {
       {!isMac && (
         <div className="flex h-full">
           <button
-            aria-label="Minimize"
+            aria-label={t("titlebar.minimize")}
             onClick={() => windowControls.minimize()}
             className="flex w-11 items-center justify-center text-fg-2 hover:bg-hover hover:text-fg"
           >
             <Minus className="size-4" />
           </button>
           <button
-            aria-label={maximized ? "Restore" : "Maximize"}
+            aria-label={maximized ? t("titlebar.restore") : t("titlebar.maximize")}
             onClick={() => windowControls.toggleMaximize()}
             className="flex w-11 items-center justify-center text-fg-2 hover:bg-hover hover:text-fg"
           >
             {maximized ? <Copy className="size-3.5 -scale-x-100" /> : <Square className="size-3.5" />}
           </button>
           <button
-            aria-label="Close"
+            aria-label={t("titlebar.close")}
             onClick={() => windowControls.close()}
             className="flex w-11 items-center justify-center text-fg-2 hover:bg-[#c42b1c] hover:text-white"
           >

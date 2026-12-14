@@ -9,11 +9,13 @@ import { api } from "@/lib/ipc";
 import { errorMessage } from "@/lib/errors";
 import { folderPath } from "@/lib/sessions";
 import { cn } from "@/lib/utils";
+import { useT } from "@/lib/i18n";
 import type { MobaPreview } from "@/types";
 
 /** Imports sessions, folders and (with the master password) passwords from a
  *  MobaXterm `.mobaconf` export. Nothing in the file is executed. */
 export function MobaXtermImportDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
+  const t = useT();
   const [path, setPath] = useState("");
   const [preview, setPreview] = useState<MobaPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -52,7 +54,7 @@ export function MobaXtermImportDialog({ open, onOpenChange }: { open: boolean; o
 
   const browse = async () => {
     const { pickFile } = await import("@/lib/dialogs");
-    const p = await pickFile("Choose a MobaXterm .mobaconf file");
+    const p = await pickFile(t("moba.pickTitle"));
     if (p) load(p);
   };
 
@@ -63,21 +65,23 @@ export function MobaXtermImportDialog({ open, onOpenChange }: { open: boolean; o
     try {
       const r = await api.mobaxtermImport(path, [...selected], folderId || null, master || null);
       invalidate();
-      const bits = [`${r.sessions} session(s)`];
-      if (r.passwords) bits.push(`${r.passwords} password(s)`);
-      if (r.folders) bits.push(`${r.folders} folder(s)`);
+      const bits = [t("moba.countSessions", { count: r.sessions })];
+      if (r.passwords) bits.push(t("moba.countPasswords", { count: r.passwords }));
+      if (r.folders) bits.push(t("moba.countFolders", { count: r.folders }));
       const notes: string[] = [...r.skipped];
       if (r.passwordsFailed) {
         notes.unshift(
           master
-            ? `${r.passwordsFailed} password(s) could not be decrypted — check the master password.`
-            : `${r.passwordsFailed} session(s) have a saved password — enter the master password to import it.`,
+            ? t("moba.pwFailedCheck", { count: r.passwordsFailed })
+            : t("moba.pwFailedEnter", { count: r.passwordsFailed }),
         );
       }
-      toast.success(`Imported ${bits.join(", ")}`, { description: notes.slice(0, 5).join("\n") || undefined });
+      toast.success(t("moba.imported", { items: bits.join(", ") }), {
+        description: notes.slice(0, 5).join("\n") || undefined,
+      });
       onOpenChange(false);
     } catch (e) {
-      toast.error("Import failed", { description: errorMessage(e) });
+      toast.error(t("moba.failed"), { description: errorMessage(e) });
     } finally {
       setImporting(false);
     }
@@ -96,13 +100,13 @@ export function MobaXtermImportDialog({ open, onOpenChange }: { open: boolean; o
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        title="Import from MobaXterm"
-        description="Sessions, folders and saved passwords from a .mobaconf export. Nothing in the file is run."
+        title={t("moba.title")}
+        description={t("moba.description")}
         className="w-[760px]"
       >
         <DialogBody className="space-y-3">
           <div className="flex items-end gap-2">
-            <Field label="MobaXterm configuration file (.mobaconf)" htmlFor="moba-path" className="flex-1">
+            <Field label={t("moba.configFile")} htmlFor="moba-path" className="flex-1">
               <Input
                 id="moba-path"
                 value={path}
@@ -113,21 +117,21 @@ export function MobaXtermImportDialog({ open, onOpenChange }: { open: boolean; o
               />
             </Field>
             <Button variant="secondary" onClick={() => path && load(path)} disabled={loading || !path}>
-              Load
+              {t("moba.load")}
             </Button>
-            <Button variant="secondary" onClick={browse} aria-label="Browse for a .mobaconf file">
+            <Button variant="secondary" onClick={browse} aria-label={t("moba.browse")}>
               <FolderOpen />
             </Button>
           </div>
 
           {loading ? (
             <div className="flex items-center gap-2 py-6 text-fg-2">
-              <Loader2 className="size-4 animate-spin text-accent" /> Reading…
+              <Loader2 className="size-4 animate-spin text-accent" /> {t("common.reading")}
             </div>
           ) : error ? (
             <div className="rounded-md border border-error/40 bg-error/10 p-3 text-[0.88rem] text-error">{error}</div>
           ) : preview && preview.hosts.length === 0 ? (
-            <div className="py-6 text-center text-[0.88rem] text-muted">No sessions found in this file.</div>
+            <div className="py-6 text-center text-[0.88rem] text-muted">{t("moba.noSessions")}</div>
           ) : preview ? (
             <div className="max-h-[42vh] overflow-auto rounded-md border border-border">
               <table className="w-full text-[0.85rem]">
@@ -136,16 +140,16 @@ export function MobaXtermImportDialog({ open, onOpenChange }: { open: boolean; o
                     <th className="w-8 px-2 py-1.5">
                       <input
                         type="checkbox"
-                        aria-label="Select all importable sessions"
+                        aria-label={t("moba.selectAll")}
                         checked={selectable.length > 0 && selectable.every((h) => selected.has(h.key))}
                         onChange={(e) => setSelected(new Set(e.target.checked ? selectable.map((h) => h.key) : []))}
                       />
                     </th>
-                    <th className="px-2 py-1.5 font-medium">Session</th>
-                    <th className="px-2 py-1.5 font-medium">Folder</th>
-                    <th className="px-2 py-1.5 font-medium">Type</th>
-                    <th className="px-2 py-1.5 font-medium">Address</th>
-                    <th className="px-2 py-1.5 font-medium">User</th>
+                    <th className="px-2 py-1.5 font-medium">{t("moba.colSession")}</th>
+                    <th className="px-2 py-1.5 font-medium">{t("moba.colFolder")}</th>
+                    <th className="px-2 py-1.5 font-medium">{t("moba.colType")}</th>
+                    <th className="px-2 py-1.5 font-medium">{t("moba.colAddress")}</th>
+                    <th className="px-2 py-1.5 font-medium">{t("moba.colUser")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -156,7 +160,7 @@ export function MobaXtermImportDialog({ open, onOpenChange }: { open: boolean; o
                         <td className="px-2 py-1.5">
                           <input
                             type="checkbox"
-                            aria-label={`Import ${h.name}`}
+                            aria-label={t("moba.importAria", { name: h.name })}
                             disabled={disabled}
                             checked={selected.has(h.key)}
                             onChange={() => toggle(h.key)}
@@ -166,10 +170,10 @@ export function MobaXtermImportDialog({ open, onOpenChange }: { open: boolean; o
                           <div className="flex items-center gap-1.5 font-medium text-fg">
                             {h.name}
                             {h.hasPassword && (
-                              <KeyRound className="size-3 text-success" aria-label="Has a saved password" />
+                              <KeyRound className="size-3 text-success" aria-label={t("moba.hasPassword")} />
                             )}
                           </div>
-                          {h.existing && <div className="text-[0.76rem] text-muted">Already in NexTerm</div>}
+                          {h.existing && <div className="text-[0.76rem] text-muted">{t("moba.alreadyPresent")}</div>}
                           {h.unsupported.length > 0 && (
                             <div className="mt-0.5 flex items-start gap-1 text-[0.76rem] text-warning">
                               <AlertTriangle className="mt-0.5 size-3 shrink-0" />
@@ -192,15 +196,14 @@ export function MobaXtermImportDialog({ open, onOpenChange }: { open: boolean; o
             </div>
           ) : (
             <div className="rounded-md border border-dashed border-border p-4 text-center text-[0.85rem] text-muted">
-              Choose your <span className="font-mono">MobaXterm_configuration.mobaconf</span> file (MobaXterm → Settings
-              → Export) to see what can be imported.
+              {t("moba.empty")}
             </div>
           )}
 
           <div className="grid grid-cols-2 gap-3">
-            <Field label="Put the new sessions in" htmlFor="moba-folder">
+            <Field label={t("moba.putIn")} htmlFor="moba-folder">
               <Select id="moba-folder" value={folderId} onChange={(e) => setFolderId(e.target.value)}>
-                <option value="">(root)</option>
+                <option value="">{t("common.root")}</option>
                 {folders.map((f) => (
                   <option key={f.id} value={f.id}>
                     {folderPath(folders, f.id)}
@@ -208,30 +211,25 @@ export function MobaXtermImportDialog({ open, onOpenChange }: { open: boolean; o
                 ))}
               </Select>
             </Field>
-            <Field label="Master password (to decrypt saved passwords)" htmlFor="moba-master">
+            <Field label={t("moba.master")} htmlFor="moba-master">
               <Input
                 id="moba-master"
                 type="password"
                 autoComplete="off"
                 value={master}
-                placeholder={anyPassword ? "Required for the saved passwords" : "Only if your file has one"}
+                placeholder={anyPassword ? t("moba.masterRequired") : t("moba.masterOptional")}
                 onChange={(e) => setMaster(e.target.value)}
               />
             </Field>
           </div>
-          <p className="text-[0.8rem] text-muted">
-            Passwords are decrypted on your machine and stored in the OS credential vault — never written to the
-            database in clear, never logged. Saved passwords without a master password can only be read on the original
-            Windows machine. Private-key files are not embedded in a .mobaconf; attach them in the SSH key manager after
-            import.
-          </p>
+          <p className="text-[0.8rem] text-muted">{t("moba.note")}</p>
         </DialogBody>
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            Cancel
+            {t("common.cancel")}
           </Button>
           <Button onClick={doImport} disabled={!preview || selected.size === 0 || importing}>
-            <Upload /> Import {selected.size} session{selected.size === 1 ? "" : "s"}
+            <Upload /> {t("moba.importSessions", { count: selected.size })}
           </Button>
         </DialogFooter>
       </DialogContent>

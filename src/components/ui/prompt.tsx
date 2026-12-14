@@ -3,6 +3,7 @@ import { create } from "zustand";
 import { Dialog, DialogBody, DialogContent, DialogFooter } from "./dialog";
 import { Button } from "./button";
 import { Input, Label } from "./input";
+import { useT } from "@/lib/i18n";
 
 type Request =
   | {
@@ -52,6 +53,7 @@ export function confirmDialog(opts: {
 }
 
 export function PromptHost() {
+  const t = useT();
   const req = usePrompt((s) => s.req);
   const [value, setValue] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -80,10 +82,10 @@ export function PromptHost() {
           </DialogBody>
           <DialogFooter>
             <Button variant="ghost" onClick={() => close(false)}>
-              Cancel
+              {t("prompt.cancel")}
             </Button>
             <Button variant={req.danger ? "danger" : "default"} autoFocus onClick={() => close(true)}>
-              {req.confirmLabel ?? "Confirm"}
+              {req.confirmLabel ?? t("prompt.confirm")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -97,7 +99,7 @@ export function PromptHost() {
           onSubmit={(e) => {
             e.preventDefault();
             const v = value.trim();
-            const err = !v ? `${req.label} is required` : (req.validate?.(v) ?? null);
+            const err = !v ? t("prompt.required", { label: req.label }) : (req.validate?.(v) ?? null);
             if (err) {
               setError(err);
               return;
@@ -128,9 +130,9 @@ export function PromptHost() {
           </DialogBody>
           <DialogFooter>
             <Button variant="ghost" onClick={() => close(null)}>
-              Cancel
+              {t("prompt.cancel")}
             </Button>
-            <Button type="submit">{req.confirmLabel ?? "OK"}</Button>
+            <Button type="submit">{req.confirmLabel ?? t("prompt.ok")}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

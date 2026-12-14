@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { LAYOUTS, layoutById, type LayoutDef } from "@/lib/layouts";
 import { useSettings } from "@/stores/settings";
 import { cn } from "@/lib/utils";
+import { useT, type MessageKey } from "@/lib/i18n";
 
 /** A wireframe of where each region sits in the layout, drawn with theme tokens. */
 function Wireframe({ l }: { l: LayoutDef }) {
@@ -95,11 +96,12 @@ function Wireframe({ l }: { l: LayoutDef }) {
 
 /** Settings → Appearance: where the sidebar, tabs and tools sit. */
 export function LayoutPicker() {
+  const t = useT();
   const value = useSettings((s) => s.values["appearance.layout"]);
   const update = useSettings((s) => s.update);
   const current = layoutById(value);
   return (
-    <div role="radiogroup" aria-label="Layout" className="grid grid-cols-3 gap-3 py-3">
+    <div role="radiogroup" aria-label={t("layout.group")} className="grid grid-cols-3 gap-3 py-3">
       {LAYOUTS.map((l) => {
         const selected = l.id === current.id;
         return (
@@ -108,7 +110,7 @@ export function LayoutPicker() {
             type="button"
             role="radio"
             aria-checked={selected}
-            aria-label={`Layout ${l.name}`}
+            aria-label={t("layout.name", { name: l.name })}
             onClick={() => {
               useDock.getState().reset(l);
               update({ "appearance.layout": l.id }).catch((e) => toast.error(String(e?.message ?? e)));
@@ -123,7 +125,7 @@ export function LayoutPicker() {
               <span className="font-medium text-fg">{l.name}</span>
               {selected && <Check className="ml-auto size-4 text-accent" />}
             </div>
-            <p className="mt-0.5 text-[0.78rem] leading-snug text-fg-2">{l.description}</p>
+            <p className="mt-0.5 text-[0.78rem] leading-snug text-fg-2">{t(`layout.desc.${l.id}` as MessageKey)}</p>
           </button>
         );
       })}

@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { DESIGNS, designById, type Design } from "@/lib/themes";
 import { useSettings } from "@/stores/settings";
 import { cn } from "@/lib/utils";
+import { useT, type MessageKey } from "@/lib/i18n";
 
 /** A miniature of the app drawn with the design's own colours. */
 function Preview({ d, accent }: { d: Design; accent: string }) {
@@ -47,6 +48,7 @@ function Preview({ d, accent }: { d: Design; accent: string }) {
 
 /** Settings → Appearance: pick one of the designs, then an accent for it. */
 export function DesignPicker() {
+  const t = useT();
   const values = useSettings((s) => s.values);
   const update = useSettings((s) => s.update);
   const current = designById(values["appearance.theme"] === "system" ? "nexterm" : values["appearance.theme"]);
@@ -55,7 +57,7 @@ export function DesignPicker() {
 
   return (
     <div className="space-y-4 py-3">
-      <div role="radiogroup" aria-label="Design" className="grid grid-cols-3 gap-3">
+      <div role="radiogroup" aria-label={t("design.group")} className="grid grid-cols-3 gap-3">
         {DESIGNS.map((d) => {
           const selected = d.id === current.id;
           return (
@@ -64,7 +66,7 @@ export function DesignPicker() {
               type="button"
               role="radio"
               aria-checked={selected}
-              aria-label={`Design ${d.name}`}
+              aria-label={t("design.name", { name: d.name })}
               onClick={() => save({ "appearance.theme": d.id, "appearance.accent": d.accents[0] })}
               className={cn(
                 "group flex flex-col rounded-md border p-2 text-left transition-colors hover:border-accent/60",
@@ -74,10 +76,10 @@ export function DesignPicker() {
               <Preview d={d} accent={selected ? accent : d.accents[0]} />
               <div className="mt-2 flex items-center gap-1.5">
                 <span className="font-medium text-fg">{d.name}</span>
-                <span className="text-[0.75rem] text-muted">{d.mode === "light" ? "light" : "dark"}</span>
+                <span className="text-[0.75rem] text-muted">{d.mode === "light" ? t("design.light") : t("design.dark")}</span>
                 {selected && <Check className="ml-auto size-4 text-accent" />}
               </div>
-              <p className="mt-0.5 text-[0.78rem] leading-snug text-fg-2">{d.description}</p>
+              <p className="mt-0.5 text-[0.78rem] leading-snug text-fg-2">{t(`design.desc.${d.id}` as MessageKey)}</p>
               <div className="mt-2 flex gap-1">
                 {d.accents.map((c) => (
                   <span key={c} className="size-3 rounded-full" style={{ background: c }} />
@@ -90,22 +92,22 @@ export function DesignPicker() {
 
       <div className="flex items-center gap-6 border-t border-border/60 pt-3">
         <div className="flex-1">
-          <div className="text-fg">Accent color</div>
-          <div className="text-[0.82rem] text-muted">Suggested for {current.name}, or any color you like.</div>
+          <div className="text-fg">{t("design.accentColor")}</div>
+          <div className="text-[0.82rem] text-muted">{t("design.accentHint", { name: current.name })}</div>
         </div>
         <div className="flex items-center gap-1.5">
           {current.accents.map((c) => (
             <button
               key={c}
               type="button"
-              aria-label={`Accent ${c}`}
+              aria-label={t("design.accent", { color: c })}
               onClick={() => save({ "appearance.accent": c })}
               className={cn("size-6 rounded-full", accent.toLowerCase() === c.toLowerCase() && "ring-2 ring-fg ring-offset-2 ring-offset-bg")}
               style={{ background: c }}
             />
           ))}
           <input
-            aria-label="Custom accent"
+            aria-label={t("design.customAccent")}
             type="color"
             value={accent}
             onChange={(e) => save({ "appearance.accent": e.target.value })}

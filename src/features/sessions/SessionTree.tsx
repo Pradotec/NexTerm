@@ -45,6 +45,7 @@ import { environmentColor } from "@/lib/sessionIcons";
 import { ProtocolIcon, SessionBadge, IconBadge } from "./SessionIcon";
 import { connectSession, sessionExtraActions } from "./connect";
 import { BulkEditDialog } from "./BulkEdit";
+import { useT } from "@/lib/i18n";
 
 const DRAG_MIME = "application/x-nexterm";
 /** Above this many visible rows the tree only renders what is on screen. */
@@ -105,6 +106,7 @@ export function SessionTree({
   sort: SortKey;
   recentIds: string[];
 }) {
+  const t = useT();
   const { sessionFilter, selectedSessionIds, setSelection, toggleSelection, openEditor } = useUi();
   const iconStyle = useSettings((s) => s.values["appearance.sessionIcons"]);
   const colorful = iconStyle !== "classic";
@@ -162,22 +164,22 @@ export function SessionTree({
   });
 
   const folderMenu = (f: Folder): MenuEntry[] => [
-    { label: "New session here", icon: <Plus />, onSelect: () => openEditor({ mode: "new", folderId: f.id }) },
+    { label: t("tree.newSessionHere"), icon: <Plus />, onSelect: () => openEditor({ mode: "new", folderId: f.id }) },
     {
-      label: "New sub-folder",
+      label: t("tree.newSubFolder"),
       icon: <FolderPlus />,
-      onSelect: () => createFolder.mutate({ name: "New folder", parentId: f.id }),
+      onSelect: () => createFolder.mutate({ name: t("sidebar.newFolderName"), parentId: f.id }),
     },
     { separator: true },
-    { label: "Rename", icon: <Pencil />, shortcut: "F2", onSelect: () => setRenaming(f.id) },
-    { label: "Move to root", icon: <FolderInput />, disabled: !f.parentId, onSelect: () => moveFolder.mutate({ id: f.id, parentId: null }) },
+    { label: t("tree.rename"), icon: <Pencil />, shortcut: "F2", onSelect: () => setRenaming(f.id) },
+    { label: t("tree.moveToRoot"), icon: <FolderInput />, disabled: !f.parentId, onSelect: () => moveFolder.mutate({ id: f.id, parentId: null }) },
     { separator: true },
     {
-      label: "Delete folder",
+      label: t("tree.deleteFolder"),
       icon: <Trash2 />,
       danger: true,
       onSelect: () => {
-        if (window.confirm(`Delete folder "${f.name}"?\nSessions inside are kept and moved to the parent folder.`))
+        if (window.confirm(t("tree.confirmDeleteFolder", { name: f.name })))
           deleteFolder.mutate(f.id);
       },
     },
@@ -187,28 +189,28 @@ export function SessionTree({
     const ids = selectedSessionIds.includes(s.id) && selectedSessionIds.length > 1 ? selectedSessionIds : [s.id];
     const many = ids.length > 1;
     return [
-      { label: many ? `Connect ${ids.length} sessions` : "Connect", icon: <Play />, onSelect: () => ids.forEach((id) => {
+      { label: many ? t("tree.connectMany", { count: ids.length }) : t("tree.connect"), icon: <Play />, onSelect: () => ids.forEach((id) => {
         const x = sessions.find((y) => y.id === id);
         if (x) connectSession(x);
       }) },
       ...(many ? [] : sessionExtraActions(s)),
       { separator: true },
       {
-        label: many ? `Edit ${ids.length} sessions…` : "Edit…",
+        label: many ? t("tree.editMany", { count: ids.length }) : t("tree.edit"),
         icon: <Pencil />,
         onSelect: () => (many ? setBulkIds(ids) : openEditor({ mode: "edit", id: s.id })),
       },
-      { label: "Duplicate", icon: <Copy />, disabled: many, onSelect: () => duplicate.mutate(s.id) },
+      { label: t("tree.duplicate"), icon: <Copy />, disabled: many, onSelect: () => duplicate.mutate(s.id) },
       {
-        label: s.favorite ? "Remove from favorites" : "Add to favorites",
+        label: s.favorite ? t("tree.removeFavorite") : t("tree.addFavorite"),
         icon: s.favorite ? <StarOff /> : <Star />,
         onSelect: () => ids.forEach((id) => toggleFav.mutate({ id, favorite: !s.favorite })),
       },
       {
-        label: "Move to",
+        label: t("tree.moveTo"),
         icon: <FolderInput />,
         items: [
-          { label: "(root)", onSelect: () => moveSessions.mutate({ ids, folderId: null }) },
+          { label: t("common.root"), onSelect: () => moveSessions.mutate({ ids, folderId: null }) },
           ...folders.map((f) => ({
             label: folderPath(folders, f.id),
             onSelect: () => moveSessions.mutate({ ids, folderId: f.id }),
@@ -216,19 +218,19 @@ export function SessionTree({
         ],
       },
       {
-        label: "Copy address",
+        label: t("tree.copyAddress"),
         icon: <Copy />,
         disabled: many || s.protocol === "local",
-        onSelect: () => navigator.clipboard?.writeText(sessionAddress(s)).then(() => toast.success("Copied")),
+        onSelect: () => navigator.clipboard?.writeText(sessionAddress(s)).then(() => toast.success(t("common.copied"))),
       },
       { separator: true },
       {
-        label: many ? `Delete ${ids.length} sessions` : "Delete",
+        label: many ? t("tree.deleteMany", { count: ids.length }) : t("tree.delete"),
         icon: <Trash2 />,
         danger: true,
         shortcut: "Del",
         onSelect: async () => {
-          if (!window.confirm(many ? `Delete ${ids.length} sessions?` : `Delete session "${s.name}"?`)) return;
+          if (!window.confirm(many ? t("tree.confirmDeleteMany", { count: ids.length }) : t("tree.confirmDeleteOne", { name: s.name }))) return;
           deleteSessions.mutate(ids);
           setSelection([]);
         },
@@ -283,9 +285,9 @@ export function SessionTree({
           onKeyDown={(e) => {
             if (e.key === "Enter") connectSession(s);
             if (e.key === "F2" || (e.key === "e" && (e.ctrlKey || e.metaKey))) openEditor({ mode: "edit", id: s.id });
-            if (e.key === "Delete" && window.confirm(`Delete session "${s.name}"?`)) deleteSessions.mutate([s.id]);
+            if (e.key === "Delete" && window.confirm(t("tree.confirmDeleteOne", { name: s.name }))) deleteSessions.mutate([s.id]);
           }}
-          title={`${s.name}\n${sessionAddress(s)}${s.tags.length ? `\nTags: ${s.tags.join(", ")}` : ""}`}
+          title={`${s.name}\n${sessionAddress(s)}${s.tags.length ? `\n${t("tree.tagsTitle", { tags: s.tags.join(", ") })}` : ""}`}
           className={cn(
             "group flex h-[26px] cursor-default items-center gap-1.5 rounded pr-1.5 text-fg-2 hover:bg-hover hover:text-fg",
             selected && "bg-selected text-fg",
@@ -424,7 +426,7 @@ export function SessionTree({
 
   if (virtual) {
     return (
-      <div role="tree" aria-label="Sessions" className="pb-6" ref={listRef} {...(flat ? {} : dropProps("root", null))}>
+      <div role="tree" aria-label={t("sidebar.sessions")} className="pb-6" ref={listRef} {...(flat ? {} : dropProps("root", null))}>
         <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
           {virtualizer.getVirtualItems().map((v) => {
             const row = rows[v.index];
@@ -448,7 +450,7 @@ export function SessionTree({
     if (list.length === 0) {
       return (
         <p className="px-3 py-6 text-center text-[0.85rem] text-muted">
-          {mode === "recent" ? "No recent connections yet." : "No favorite sessions. Star a session to pin it here."}
+          {mode === "recent" ? t("tree.noRecent") : t("tree.noFavorites")}
         </p>
       );
     }
@@ -462,10 +464,10 @@ export function SessionTree({
 
   const empty = tree.roots.length === 0 && tree.rootSessions.length === 0;
   return (
-    <div role="tree" aria-label="Sessions" className="min-h-full pb-6" {...dropProps("root", null)}>
+    <div role="tree" aria-label={t("sidebar.sessions")} className="min-h-full pb-6" {...dropProps("root", null)}>
       {empty ? (
         <p className="px-3 py-6 text-center text-[0.85rem] text-muted">
-          {sessionFilter ? "No sessions match your search." : "No sessions yet."}
+          {sessionFilter ? t("tree.noMatch") : t("tree.noSessions")}
         </p>
       ) : null}
       {tree.roots.map((n) => renderFolder(n, 0))}

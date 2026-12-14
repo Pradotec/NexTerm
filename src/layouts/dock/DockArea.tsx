@@ -2,7 +2,7 @@ import { Fragment, useEffect, useState } from "react";
 import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
 import { EyeOff, GripVertical, MoreHorizontal, PanelBottom, PanelLeft, PanelRight } from "lucide-react";
 import {
-  PANEL_TITLES,
+  PANEL_TITLE_KEYS,
   findPanel,
   useDock,
   type DockGroup,
@@ -10,6 +10,7 @@ import {
   type DropTarget,
   type PanelId,
 } from "@/stores/dock";
+import { useT, type TFunction } from "@/lib/i18n";
 import { useUi } from "@/stores/ui";
 import type { LayoutDef } from "@/lib/layouts";
 import { cn } from "@/lib/utils";
@@ -80,17 +81,17 @@ function DropZone({ target, label, className }: { target: string; label: string;
   );
 }
 
-function panelMenu(p: PanelId, side: DockSide, counts: Record<DockSide, number>) {
+function panelMenu(p: PanelId, side: DockSide, counts: Record<DockSide, number>, t: TFunction) {
   const { move, hide } = useDock.getState();
   const to = (s: DockSide) =>
     move(p, { side: s, index: s === "left" ? counts.left : s === "right" ? 0 : counts.bottom });
   return [
-    { label: "Move to the left", icon: <PanelLeft />, onSelect: () => to("left"), disabled: side === "left" },
-    { label: "Move to the right", icon: <PanelRight />, onSelect: () => to("right"), disabled: side === "right" },
-    { label: "Move to the bottom", icon: <PanelBottom />, onSelect: () => to("bottom"), disabled: side === "bottom" },
+    { label: t("dock.moveLeft"), icon: <PanelLeft />, onSelect: () => to("left"), disabled: side === "left" },
+    { label: t("dock.moveRight"), icon: <PanelRight />, onSelect: () => to("right"), disabled: side === "right" },
+    { label: t("dock.moveBottom"), icon: <PanelBottom />, onSelect: () => to("bottom"), disabled: side === "bottom" },
     { separator: true as const },
     {
-      label: p === "sessions" ? "Collapse to icons" : "Hide",
+      label: p === "sessions" ? t("dock.collapseIcons") : t("dock.hide"),
       icon: <EyeOff />,
       onSelect: () => (p === "sessions" ? useUi.getState().setSidebarCollapsed(true) : hide(p)),
     },
@@ -108,23 +109,24 @@ function GroupView({
   layout: LayoutDef;
   counts: Record<DockSide, number>;
 }) {
+  const t = useT();
   const dragging = useDock((s) => s.dragging);
   const activate = useDock((s) => s.activate);
   const sole = g.panels.length === 1;
   const canMerge = dragging && !(sole && g.panels[0] === dragging) && !g.panels.includes(dragging);
   return (
     <section
-      aria-label={`${PANEL_TITLES[g.active]} panel`}
+      aria-label={t("dock.panel", { title: t(PANEL_TITLE_KEYS[g.active]) })}
       className="relative flex h-full min-w-0 flex-col bg-sidebar"
     >
       <header className="flex h-7 shrink-0 items-center gap-0.5 border-b border-border bg-sidebar pr-1 pl-0.5">
-        <div role="tablist" aria-label={`${side} dock`} className="flex min-w-0 flex-1 items-center gap-0.5">
+        <div role="tablist" aria-label={t("dock.sideDock", { side })} className="flex min-w-0 flex-1 items-center gap-0.5">
           {g.panels.map((p) => (
             <button
               key={p}
               role="tab"
               aria-selected={p === g.active}
-              title="Drag to move this panel"
+              title={t("dock.dragToMove")}
               onPointerDown={(e) => startPanelDrag(p, e)}
               onClick={() => activate(g.id, p)}
               className={cn(
@@ -134,14 +136,14 @@ function GroupView({
               )}
             >
               <GripVertical className="size-3 text-muted" />
-              {PANEL_TITLES[p]}
+              {t(PANEL_TITLE_KEYS[p])}
             </button>
           ))}
         </div>
-        <DropdownMenu align="end" entries={panelMenu(g.active, side, counts)}>
+        <DropdownMenu align="end" entries={panelMenu(g.active, side, counts, t)}>
           <button
             data-no-drag
-            aria-label={`${PANEL_TITLES[g.active]} panel options`}
+            aria-label={t("dock.panelOptions", { title: t(PANEL_TITLE_KEYS[g.active]) })}
             className="rounded p-0.5 text-muted hover:bg-hover hover:text-fg"
           >
             <MoreHorizontal className="size-3.5" />
@@ -158,7 +160,7 @@ function GroupView({
       {canMerge && (
         <DropZone
           target={`group:${g.id}`}
-          label={`Group with ${g.panels.map((p) => PANEL_TITLES[p]).join(", ")}`}
+          label={t("dock.groupWith", { panels: g.panels.map((p) => t(PANEL_TITLE_KEYS[p])).join(", ") })}
           className="top-1/4 right-20 bottom-1/4 left-20"
         />
       )}
@@ -171,6 +173,7 @@ const handleV = "h-px bg-border transition-colors hover:bg-accent data-[resize-h
 
 /** Docks around the main area: panels side by side, grouped as tabs, or at the bottom. */
 export function DockArea({ layout, children }: { layout: LayoutDef; children: React.ReactNode }) {
+  const t = useT();
   const docks = useDock((s) => s.docks);
   const dragging = useDock((s) => s.dragging);
   const collapsed = useUi((s) => s.sidebarCollapsed);
@@ -283,17 +286,17 @@ export function DockArea({ layout, children }: { layout: LayoutDef; children: Re
           <div className="pointer-events-none fixed inset-0 z-[45] bg-bg/55" aria-hidden />
           <DropZone
             target="side:left:0"
-            label="Dock left"
+            label={t("dock.dockLeft")}
             className="top-2 bottom-20 left-2 w-16 [&>span]:[writing-mode:vertical-rl]"
           />
           <DropZone
             target={`side:right:${counts.right}`}
-            label="Dock right"
+            label={t("dock.dockRight")}
             className="top-2 right-2 bottom-20 w-16 [&>span]:[writing-mode:vertical-rl]"
           />
           <DropZone
             target={`side:bottom:${counts.bottom}`}
-            label="Dock bottom"
+            label={t("dock.dockBottom")}
             className="right-2 bottom-2 left-2 h-16"
           />
           {ghost && (
@@ -301,7 +304,7 @@ export function DockArea({ layout, children }: { layout: LayoutDef; children: Re
               className="pointer-events-none fixed z-[60] rounded-md border border-accent bg-panel px-2 py-1 text-[0.8rem] font-medium text-fg shadow-lg"
               style={{ left: ghost.x + 12, top: ghost.y + 12 }}
             >
-              {PANEL_TITLES[dragging]}
+              {t(PANEL_TITLE_KEYS[dragging])}
             </div>
           )}
         </>

@@ -31,6 +31,7 @@ import { Card, PageHeader } from "@/components/ui/page";
 import { confirmDialog } from "@/components/ui/prompt";
 import { cn } from "@/lib/utils";
 import { formatBytes } from "@/features/sftp/fs";
+import { useT, type MessageKey } from "@/lib/i18n";
 import type {
   CertInfo,
   DnsResult,
@@ -58,43 +59,23 @@ type ToolId =
 
 const TOOLS: {
   id: ToolId;
-  label: string;
+  labelKey: MessageKey;
   icon: React.ReactNode;
-  group: string;
+  groupKey: MessageKey;
 }[] = [
-  { id: "ping", label: "Ping", icon: <Activity />, group: "Reachability" },
-  {
-    id: "traceroute",
-    label: "Traceroute",
-    icon: <Route />,
-    group: "Reachability",
-  },
-  {
-    id: "ports",
-    label: "TCP port check",
-    icon: <Radar />,
-    group: "Reachability",
-  },
-  {
-    id: "udp",
-    label: "UDP probe",
-    icon: <ArrowDownUp />,
-    group: "Reachability",
-  },
-  { id: "dns", label: "DNS lookup", icon: <Search />, group: "Names" },
-  { id: "reverse", label: "Reverse DNS", icon: <Workflow />, group: "Names" },
-  { id: "whois", label: "WHOIS", icon: <Globe />, group: "Names" },
-  { id: "http", label: "HTTP request", icon: <Server />, group: "Web" },
-  { id: "tls", label: "TLS certificate", icon: <Lock />, group: "Web" },
-  { id: "bandwidth", label: "Bandwidth test", icon: <Gauge />, group: "Web" },
-  { id: "local", label: "This computer", icon: <Wifi />, group: "Local" },
-  { id: "routes", label: "Route table", icon: <Waypoints />, group: "Local" },
-  {
-    id: "connections",
-    label: "TCP connections",
-    icon: <Network />,
-    group: "Local",
-  },
+  { id: "ping", labelKey: "net.toolPing", icon: <Activity />, groupKey: "net.groupReachability" },
+  { id: "traceroute", labelKey: "net.toolTraceroute", icon: <Route />, groupKey: "net.groupReachability" },
+  { id: "ports", labelKey: "net.toolPorts", icon: <Radar />, groupKey: "net.groupReachability" },
+  { id: "udp", labelKey: "net.toolUdp", icon: <ArrowDownUp />, groupKey: "net.groupReachability" },
+  { id: "dns", labelKey: "net.toolDns", icon: <Search />, groupKey: "net.groupNames" },
+  { id: "reverse", labelKey: "net.toolReverse", icon: <Workflow />, groupKey: "net.groupNames" },
+  { id: "whois", labelKey: "net.toolWhois", icon: <Globe />, groupKey: "net.groupNames" },
+  { id: "http", labelKey: "net.toolHttp", icon: <Server />, groupKey: "net.groupWeb" },
+  { id: "tls", labelKey: "net.toolTls", icon: <Lock />, groupKey: "net.groupWeb" },
+  { id: "bandwidth", labelKey: "net.toolBandwidth", icon: <Gauge />, groupKey: "net.groupWeb" },
+  { id: "local", labelKey: "net.toolLocal", icon: <Wifi />, groupKey: "net.groupLocal" },
+  { id: "routes", labelKey: "net.toolRoutes", icon: <Waypoints />, groupKey: "net.groupLocal" },
+  { id: "connections", labelKey: "net.toolConnections", icon: <Network />, groupKey: "net.groupLocal" },
 ];
 
 /** Recent targets per tool, kept on this computer only. */
@@ -120,7 +101,7 @@ function TargetInput({
   value,
   onChange,
   placeholder,
-  label = "Target",
+  label,
 }: {
   tool: string;
   value: string;
@@ -128,9 +109,10 @@ function TargetInput({
   placeholder: string;
   label?: string;
 }) {
+  const t = useT();
   const [recent] = useRecent(tool);
   return (
-    <Field label={label} htmlFor={`net-${tool}`}>
+    <Field label={label ?? t("net.target")} htmlFor={`net-${tool}`}>
       <Input
         id={`net-${tool}`}
         list={`net-${tool}-recent`}
@@ -150,14 +132,15 @@ function TargetInput({
 }
 
 function CopyButton({ text }: { text: string }) {
+  const t = useT();
   return (
     <Button
       size="sm"
       variant="ghost"
       disabled={!text}
-      onClick={() => writeClipboard(text).then(() => toast.success("Copied"))}
+      onClick={() => writeClipboard(text).then(() => toast.success(t("common.copied")))}
     >
-      <Copy /> Copy
+      <Copy /> {t("net.copy")}
     </Button>
   );
 }
@@ -165,12 +148,13 @@ function CopyButton({ text }: { text: string }) {
 function Output({
   text,
   busy,
-  empty = "Results appear here.",
+  empty,
 }: {
   text: string;
   busy?: boolean;
   empty?: string;
 }) {
+  const t = useT();
   const ref = useRef<HTMLPreElement>(null);
   useEffect(() => {
     if (ref.current) ref.current.scrollTop = ref.current.scrollHeight;
@@ -179,7 +163,7 @@ function Output({
     <Card className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center border-b border-border px-3 py-1.5 text-[0.82rem] text-fg-2">
         {busy && <Loader2 className="mr-2 size-3.5 animate-spin" />}
-        Output
+        {t("net.output")}
         <span className="ml-auto">
           <CopyButton text={text} />
         </span>
@@ -189,7 +173,7 @@ function Output({
         data-testid="net-output"
         className="min-h-0 flex-1 overflow-auto p-3 font-mono text-[0.8rem] whitespace-pre-wrap text-fg"
       >
-        {text || <span className="text-muted">{empty}</span>}
+        {text || <span className="text-muted">{empty ?? t("net.resultsHere")}</span>}
       </pre>
     </Card>
   );
@@ -201,6 +185,7 @@ function ProcessTool({
 }: {
   tool: "ping" | "traceroute" | "routes" | "connections";
 }) {
+  const t = useT();
   const needsHost = tool === "ping" || tool === "traceroute";
   const [host, setHost] = useState("");
   const [count, setCount] = useState(4);
@@ -209,7 +194,7 @@ function ProcessTool({
   const [, addRecent] = useRecent(tool);
   const start = async () => {
     if (needsHost && !host.trim())
-      return toast.error("Enter a host name or IP address");
+      return toast.error(t("net.enterHost"));
     setOut("");
     try {
       let id: string | null = null;
@@ -225,9 +210,9 @@ function ProcessTool({
               (o) =>
                 o +
                 (e.cancelled
-                  ? "\n— cancelled —\n"
+                  ? t("net.cancelled")
                   : e.code && e.code !== 0
-                    ? `\n— exited with code ${e.code} —\n`
+                    ? t("net.exitedCode", { code: e.code })
                     : ""),
             );
           } else setOut((o) => `${o}\n${e.message}\n`);
@@ -254,12 +239,12 @@ function ProcessTool({
               tool={tool}
               value={host}
               onChange={setHost}
-              placeholder="example.com or 10.0.0.1"
+              placeholder={t("net.hostPlaceholder")}
             />
           </div>
         )}
         {tool === "ping" && (
-          <Field label="Count" htmlFor="ping-count">
+          <Field label={t("net.count")} htmlFor="ping-count">
             <Input
               id="ping-count"
               type="number"
@@ -277,11 +262,11 @@ function ProcessTool({
             variant="secondary"
             onClick={() => api.netCancel(run)}
           >
-            <Square /> Stop
+            <Square /> {t("net.stop")}
           </Button>
         ) : (
           <Button type="submit">
-            <Play /> {needsHost ? "Run" : "Show"}
+            <Play /> {needsHost ? t("net.run") : t("net.show")}
           </Button>
         )}
       </form>
@@ -291,12 +276,13 @@ function ProcessTool({
 }
 
 function DnsRecords({ r }: { r: DnsResult }) {
+  const t = useT();
   return (
     <Card className="overflow-hidden">
       <div className="flex items-center gap-2 border-b border-border px-3 py-1.5 text-[0.82rem] text-fg-2">
         <span className="font-mono text-fg">{r.query}</span> ·{" "}
-        {r.records.length} record{r.records.length === 1 ? "" : "s"} ·{" "}
-        {r.elapsedMs} ms · server {r.server}
+        {t("net.records", { count: r.records.length })} ·{" "}
+        {t("net.dnsMeta", { elapsed: r.elapsedMs, server: r.server })}
         <span className="ml-auto">
           <CopyButton
             text={r.records
@@ -320,7 +306,7 @@ function DnsRecords({ r }: { r: DnsResult }) {
           ))}
           {r.records.length === 0 && (
             <tr>
-              <td className="px-3 py-3 text-fg-2">No records.</td>
+              <td className="px-3 py-3 text-fg-2">{t("net.noRecords")}</td>
             </tr>
           )}
         </tbody>
@@ -330,6 +316,7 @@ function DnsRecords({ r }: { r: DnsResult }) {
 }
 
 function DnsTool({ reverse }: { reverse?: boolean }) {
+  const t = useT();
   const [name, setName] = useState("");
   const [type, setType] = useState("A");
   const [server, setServer] = useState("");
@@ -368,11 +355,11 @@ function DnsTool({ reverse }: { reverse?: boolean }) {
             value={name}
             onChange={setName}
             placeholder={reverse ? "8.8.8.8" : "example.com"}
-            label={reverse ? "IP address" : "Name"}
+            label={reverse ? t("net.ipAddress") : t("net.name")}
           />
         </div>
         {!reverse && (
-          <Field label="Type" htmlFor="dns-type">
+          <Field label={t("net.type")} htmlFor="dns-type">
             <Select
               id="dns-type"
               className="w-24"
@@ -389,23 +376,23 @@ function DnsTool({ reverse }: { reverse?: boolean }) {
                 "SOA",
                 "SRV",
                 "CAA",
-              ].map((t) => (
-                <option key={t}>{t}</option>
+              ].map((rt) => (
+                <option key={rt}>{rt}</option>
               ))}
             </Select>
           </Field>
         )}
-        <Field label="DNS server (optional)" htmlFor="dns-server">
+        <Field label={t("net.dnsServer")} htmlFor="dns-server">
           <Input
             id="dns-server"
             className="w-40"
             value={server}
             onChange={(e) => setServer(e.target.value)}
-            placeholder="system"
+            placeholder={t("net.systemPlaceholder")}
           />
         </Field>
         <Button type="submit" disabled={busy}>
-          {busy ? <Loader2 className="animate-spin" /> : <Play />} Lookup
+          {busy ? <Loader2 className="animate-spin" /> : <Play />} {t("net.lookup")}
         </Button>
       </form>
       {error && <p className="text-error">{error}</p>}
@@ -417,6 +404,7 @@ function DnsTool({ reverse }: { reverse?: boolean }) {
 }
 
 function PortsTool() {
+  const t = useT();
   const [host, setHost] = useState("");
   const [ports, setPorts] = useState("22,80,443");
   const [timeout, setTimeoutMs] = useState(3000);
@@ -425,7 +413,7 @@ function PortsTool() {
   const [run, setRun] = useState<string | null>(null);
   const [, addRecent] = useRecent("ports");
   const start = async () => {
-    if (!host.trim()) return toast.error("Enter the host to check");
+    if (!host.trim()) return toast.error(t("net.enterHostCheck"));
     const count = ports
       .split(/[, ]+/)
       .filter(Boolean)
@@ -436,10 +424,9 @@ function PortsTool() {
     if (
       count > 20 &&
       !(await confirmDialog({
-        title: `Check ${count} ports on ${host}?`,
-        message:
-          "Only check hosts you are allowed to test. Many connection attempts can trigger intrusion detection.",
-        confirmLabel: "Check ports",
+        title: t("net.checkPortsTitle", { count, host }),
+        message: t("net.checkPortsMsg"),
+        confirmLabel: t("net.checkPorts"),
       }))
     )
       return;
@@ -452,7 +439,13 @@ function PortsTool() {
         else {
           setRun(null);
           setSummary(
-            `${e.open} open · ${e.closed} closed · ${e.filtered} filtered (no answer) · ${(e.elapsedMs / 1000).toFixed(1)} s${e.cancelled ? " · cancelled" : ""}`,
+            t("net.portSummary", {
+              open: e.open,
+              closed: e.closed,
+              filtered: e.filtered,
+              secs: (e.elapsedMs / 1000).toFixed(1),
+              cancelled: e.cancelled ? t("net.summaryCancelled") : "",
+            }),
           );
         }
       });
@@ -477,10 +470,10 @@ function PortsTool() {
             value={host}
             onChange={setHost}
             placeholder="db.example.internal"
-            label="Host"
+            label={t("net.host")}
           />
         </div>
-        <Field label="Ports (e.g. 22,80,8000-8010)" htmlFor="ports">
+        <Field label={t("net.portsLabel")} htmlFor="ports">
           <Input
             id="ports"
             className="w-56 font-mono"
@@ -488,7 +481,7 @@ function PortsTool() {
             onChange={(e) => setPorts(e.target.value)}
           />
         </Field>
-        <Field label="Timeout (ms)" htmlFor="ports-timeout">
+        <Field label={t("net.timeoutMs")} htmlFor="ports-timeout">
           <Input
             id="ports-timeout"
             type="number"
@@ -503,18 +496,15 @@ function PortsTool() {
             variant="secondary"
             onClick={() => api.netCancel(run)}
           >
-            <Square /> Stop
+            <Square /> {t("net.stop")}
           </Button>
         ) : (
           <Button type="submit">
-            <Play /> Check
+            <Play /> {t("net.check")}
           </Button>
         )}
       </form>
-      <p className="text-[0.82rem] text-muted">
-        Only the host and ports you enter are contacted (TCP connect, max 1024
-        ports).
-      </p>
+      <p className="text-[0.82rem] text-muted">{t("net.portsHelp")}</p>
       {summary && <p className="text-fg-2">{summary}</p>}
       {rows.length > 0 && (
         <Card className="max-w-2xl overflow-hidden">
@@ -559,6 +549,7 @@ function PortsTool() {
 }
 
 function UdpTool() {
+  const t = useT();
   const [host, setHost] = useState("");
   const [port, setPort] = useState(53);
   const [payload, setPayload] = useState("");
@@ -588,10 +579,10 @@ function UdpTool() {
             value={host}
             onChange={setHost}
             placeholder="10.0.0.53"
-            label="Host"
+            label={t("net.host")}
           />
         </div>
-        <Field label="Port" htmlFor="udp-port">
+        <Field label={t("net.port")} htmlFor="udp-port">
           <Input
             id="udp-port"
             type="number"
@@ -600,17 +591,17 @@ function UdpTool() {
             onChange={(e) => setPort(Number(e.target.value))}
           />
         </Field>
-        <Field label="Payload (text)" htmlFor="udp-payload">
+        <Field label={t("net.payload")} htmlFor="udp-payload">
           <Input
             id="udp-payload"
             className="w-56"
             value={payload}
             onChange={(e) => setPayload(e.target.value)}
-            placeholder="optional"
+            placeholder={t("net.optional")}
           />
         </Field>
         <Button type="submit" disabled={busy || !host.trim()}>
-          {busy ? <Loader2 className="animate-spin" /> : <Play />} Send
+          {busy ? <Loader2 className="animate-spin" /> : <Play />} {t("net.send")}
         </Button>
       </form>
       {error && <p className="text-error">{error}</p>}
@@ -619,7 +610,7 @@ function UdpTool() {
           <div className="text-fg">{r.note}</div>
           <div className="text-fg-2">
             {r.address} · {r.elapsedMs} ms
-            {r.replyBytes ? ` · ${r.replyBytes} bytes` : ""}
+            {r.replyBytes ? t("net.replyBytes", { bytes: r.replyBytes }) : ""}
           </div>
           {r.reply && (
             <pre className="rounded bg-bg p-2 font-mono text-[0.8rem] whitespace-pre-wrap text-fg">
@@ -633,6 +624,7 @@ function UdpTool() {
 }
 
 function WhoisTool() {
+  const t = useT();
   const [q, setQ] = useState("");
   const [out, setOut] = useState("");
   const [busy, setBusy] = useState(false);
@@ -661,12 +653,12 @@ function WhoisTool() {
             tool="whois"
             value={q}
             onChange={setQ}
-            placeholder="example.com or 192.0.2.1"
-            label="Domain or IP"
+            placeholder={t("net.whoisPlaceholder")}
+            label={t("net.domainOrIp")}
           />
         </div>
         <Button type="submit" disabled={busy}>
-          {busy ? <Loader2 className="animate-spin" /> : <Play />} Query
+          {busy ? <Loader2 className="animate-spin" /> : <Play />} {t("net.query")}
         </Button>
       </form>
       <Output text={out} busy={busy} />
@@ -675,6 +667,7 @@ function WhoisTool() {
 }
 
 function LocalTool() {
+  const t = useT();
   const [info, setInfo] = useState<LocalNetwork | null>(null);
   const [pub, setPub] = useState<string | null>(null);
   useEffect(() => {
@@ -685,10 +678,9 @@ function LocalTool() {
   }, []);
   const lookup = async () => {
     const ok = await confirmDialog({
-      title: "Look up your public IP?",
-      message:
-        "NexTerm will contact an external service (api.ipify.org, or ifconfig.me as a fallback), which sees your public IP address.",
-      confirmLabel: "Look it up",
+      title: t("net.lookupPublicTitle"),
+      message: t("net.lookupPublicMsg"),
+      confirmLabel: t("net.lookItUp"),
     });
     if (!ok) return;
     try {
@@ -699,10 +691,10 @@ function LocalTool() {
   };
   const text = info
     ? [
-        `Hostname: ${info.hostname}`,
-        `DNS servers: ${info.dnsServers.join(", ") || "—"}`,
+        t("net.hostnameLine", { hostname: info.hostname }),
+        t("net.dnsServersLine", { servers: info.dnsServers.join(", ") || "—" }),
         ...info.interfaces.map((i) => `${i.name}: ${i.addresses.join(", ")}`),
-        pub ? `Public IP: ${pub}` : "",
+        pub ? t("net.publicIpLine", { ip: pub }) : "",
       ]
         .filter(Boolean)
         .join("\n")
@@ -711,7 +703,7 @@ function LocalTool() {
     <div className="space-y-3">
       <div className="flex items-center gap-2">
         <Button variant="secondary" onClick={lookup}>
-          <Globe /> {pub ? "Refresh public IP" : "Look up public IP…"}
+          <Globe /> {pub ? t("net.refreshPublicIp") : t("net.lookupPublicIp")}
         </Button>
         {pub && <span className="font-mono text-fg">{pub}</span>}
         <span className="ml-auto">
@@ -722,11 +714,11 @@ function LocalTool() {
         <div className="grid gap-3 md:grid-cols-2">
           <Card className="p-3">
             <div className="mb-1 text-[0.78rem] text-muted uppercase">
-              Hostname
+              {t("net.hostname")}
             </div>
             <div className="font-mono text-fg">{info.hostname || "—"}</div>
             <div className="mt-3 mb-1 text-[0.78rem] text-muted uppercase">
-              DNS servers
+              {t("net.dnsServers")}
             </div>
             {info.dnsServers.length ? (
               info.dnsServers.map((d) => (
@@ -742,7 +734,7 @@ function LocalTool() {
             <Card key={i.name} className="p-3">
               <div className="mb-1 flex items-center gap-2">
                 <span className="font-medium text-fg">{i.name}</span>
-                {i.loopback && <Badge>loopback</Badge>}
+                {i.loopback && <Badge>{t("net.loopback")}</Badge>}
               </div>
               {i.addresses.map((a) => (
                 <div key={a} className="font-mono text-[0.85rem] text-fg-2">
@@ -758,6 +750,7 @@ function LocalTool() {
 }
 
 function HttpTool() {
+  const t = useT();
   const [method, setMethod] = useState("GET");
   const [url, setUrl] = useState("https://");
   const [headers, setHeaders] = useState("");
@@ -781,8 +774,7 @@ function HttpTool() {
             string,
           ];
         });
-      if (hs.some(([k]) => !k))
-        throw { message: "Headers must look like 'Name: value'" };
+      if (hs.some(([k]) => !k)) throw { message: t("net.headersFormat") };
       setR(
         await api.netHttp({
           method,
@@ -807,7 +799,7 @@ function HttpTool() {
           send();
         }}
       >
-        <Field label="Method" htmlFor="http-method">
+        <Field label={t("net.method")} htmlFor="http-method">
           <Select
             id="http-method"
             className="w-28"
@@ -826,26 +818,26 @@ function HttpTool() {
             tool="http"
             value={url}
             onChange={setUrl}
-            placeholder="https://api.example.com/health"
-            label="URL"
+            placeholder={t("net.httpUrlPlaceholder")}
+            label={t("net.url")}
           />
         </div>
         <Button type="submit" disabled={busy}>
-          {busy ? <Loader2 className="animate-spin" /> : <Play />} Send
+          {busy ? <Loader2 className="animate-spin" /> : <Play />} {t("net.send")}
         </Button>
       </form>
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Headers (one per line)" htmlFor="http-headers">
+        <Field label={t("net.headers")} htmlFor="http-headers">
           <Textarea
             id="http-headers"
             rows={3}
             className="font-mono"
             value={headers}
             onChange={(e) => setHeaders(e.target.value)}
-            placeholder="Accept: application/json"
+            placeholder={t("net.headersPlaceholder")}
           />
         </Field>
-        <Field label="Body" htmlFor="http-body">
+        <Field label={t("net.body")} htmlFor="http-body">
           <Textarea
             id="http-body"
             rows={3}
@@ -856,9 +848,7 @@ function HttpTool() {
           />
         </Field>
       </div>
-      <p className="text-[0.82rem] text-muted">
-        Certificates are always verified. Responses over 1 MB are truncated.
-      </p>
+      <p className="text-[0.82rem] text-muted">{t("net.httpHelp")}</p>
       {error && <p className="text-error">{error}</p>}
       {r && (
         <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-3">
@@ -890,7 +880,7 @@ function HttpTool() {
               </div>
             ))}
           </Card>
-          <Output text={r.body + (r.truncated ? "\n\n— truncated —" : "")} />
+          <Output text={r.body + (r.truncated ? t("net.truncated") : "")} />
         </div>
       )}
     </div>
@@ -898,6 +888,7 @@ function HttpTool() {
 }
 
 function CertCard({ c, index }: { c: CertInfo; index: number }) {
+  const t = useT();
   const expiring = c.daysLeft < 0 ? "error" : c.daysLeft < 21 ? "warn" : "ok";
   return (
     <Card className="p-3 text-[0.85rem]">
@@ -906,9 +897,9 @@ function CertCard({ c, index }: { c: CertInfo; index: number }) {
         <span className="truncate font-medium text-fg">{c.subject}</span>
       </div>
       <dl className="grid grid-cols-[120px_1fr] gap-x-3 gap-y-1">
-        <dt className="text-muted">Issuer</dt>
+        <dt className="text-muted">{t("net.issuer")}</dt>
         <dd className="break-all text-fg-2">{c.issuer}</dd>
-        <dt className="text-muted">Valid</dt>
+        <dt className="text-muted">{t("net.valid")}</dt>
         <dd
           className={cn(
             expiring === "error"
@@ -920,23 +911,23 @@ function CertCard({ c, index }: { c: CertInfo; index: number }) {
         >
           {c.notBefore} → {c.notAfter} (
           {c.daysLeft < 0
-            ? `expired ${-c.daysLeft} days ago`
-            : `${c.daysLeft} days left`}
+            ? t("net.expiredAgo", { days: -c.daysLeft })
+            : t("net.daysLeft", { days: c.daysLeft })}
           )
         </dd>
         {c.san.length > 0 && (
           <>
-            <dt className="text-muted">Names</dt>
+            <dt className="text-muted">{t("net.names")}</dt>
             <dd className="font-mono break-all text-fg-2">
               {c.san.join(", ")}
             </dd>
           </>
         )}
-        <dt className="text-muted">Key / signature</dt>
+        <dt className="text-muted">{t("net.keySignature")}</dt>
         <dd className="text-fg-2">
           {c.publicKey} · {c.signatureAlgorithm}
         </dd>
-        <dt className="text-muted">SHA-256</dt>
+        <dt className="text-muted">{t("net.sha256")}</dt>
         <dd className="font-mono text-[0.75rem] break-all text-fg-2">
           {c.sha256}
         </dd>
@@ -946,6 +937,7 @@ function CertCard({ c, index }: { c: CertInfo; index: number }) {
 }
 
 function TlsTool() {
+  const t = useT();
   const [host, setHost] = useState("");
   const [port, setPort] = useState(443);
   const [sni, setSni] = useState("");
@@ -978,10 +970,10 @@ function TlsTool() {
             value={host}
             onChange={setHost}
             placeholder="example.com"
-            label="Host"
+            label={t("net.host")}
           />
         </div>
-        <Field label="Port" htmlFor="tls-port">
+        <Field label={t("net.port")} htmlFor="tls-port">
           <Input
             id="tls-port"
             type="number"
@@ -990,17 +982,17 @@ function TlsTool() {
             onChange={(e) => setPort(Number(e.target.value) || 443)}
           />
         </Field>
-        <Field label="SNI (optional)" htmlFor="tls-sni">
+        <Field label={t("net.sniOptional")} htmlFor="tls-sni">
           <Input
             id="tls-sni"
             className="w-48"
             value={sni}
             onChange={(e) => setSni(e.target.value)}
-            placeholder="same as host"
+            placeholder={t("net.sniPlaceholder")}
           />
         </Field>
         <Button type="submit" disabled={busy}>
-          {busy ? <Loader2 className="animate-spin" /> : <Play />} Inspect
+          {busy ? <Loader2 className="animate-spin" /> : <Play />} {t("net.inspect")}
         </Button>
       </form>
       {error && <p className="text-error">{error}</p>}
@@ -1025,12 +1017,12 @@ function TlsTool() {
                     : "font-medium text-error"
                 }
               >
-                {r.trusted ? "Trusted by this computer" : "NOT trusted"}
+                {r.trusted ? t("net.trusted") : t("net.notTrusted")}
               </div>
               <div className="text-[0.85rem] text-fg-2">
                 {r.trustError ? `${r.trustError} · ` : ""}
                 {r.protocol} · {r.cipherSuite}
-                {r.alpn ? ` · ALPN ${r.alpn}` : ""} · {r.address} ·{" "}
+                {r.alpn ? t("net.alpn", { alpn: r.alpn }) : ""} · {r.address} ·{" "}
                 {r.elapsedMs} ms
               </div>
             </div>
@@ -1055,9 +1047,10 @@ function BandwidthTool() {
     done?: boolean;
     error?: string | null;
   } | null>(null);
+  const t = useT();
   const [, addRecent] = useRecent("bandwidth");
   const start = async () => {
-    if (!url.trim()) return toast.error("Enter the URL of a file to download");
+    if (!url.trim()) return toast.error(t("net.enterDownloadUrl"));
     setState(null);
     try {
       const id = await api.netBandwidth(url.trim(), maxMb, (e) => {
@@ -1094,11 +1087,11 @@ function BandwidthTool() {
             tool="bandwidth"
             value={url}
             onChange={setUrl}
-            placeholder="https://mirror.example.org/100MB.bin"
-            label="Download URL (you choose the server)"
+            placeholder={t("net.bandwidthPlaceholder")}
+            label={t("net.downloadUrl")}
           />
         </div>
-        <Field label="Stop after (MB)" htmlFor="bw-max">
+        <Field label={t("net.stopAfterMb")} htmlFor="bw-max">
           <Input
             id="bw-max"
             type="number"
@@ -1115,23 +1108,20 @@ function BandwidthTool() {
             variant="secondary"
             onClick={() => api.netCancel(run)}
           >
-            <Square /> Stop
+            <Square /> {t("net.stop")}
           </Button>
         ) : (
           <Button type="submit">
-            <Play /> Start
+            <Play /> {t("net.start")}
           </Button>
         )}
       </form>
-      <p className="text-[0.82rem] text-muted">
-        The data is downloaded and discarded. Only the URL you enter is
-        contacted.
-      </p>
+      <p className="text-[0.82rem] text-muted">{t("net.bandwidthHelp")}</p>
       {state && (
         <Card className="flex max-w-xl items-center gap-6 p-4">
           <div>
             <div className="text-[0.75rem] text-muted uppercase">
-              Throughput
+              {t("net.throughput")}
             </div>
             <div className="text-[1.8rem] font-semibold text-fg tabular-nums">
               {state.mbps.toFixed(1)}{" "}
@@ -1139,8 +1129,8 @@ function BandwidthTool() {
             </div>
           </div>
           <div className="text-fg-2">
-            {formatBytes(state.bytes)} in {(state.elapsedMs / 1000).toFixed(1)}{" "}
-            s{state.done ? (state.error ? "" : " · finished") : "…"}
+            {t("net.bytesIn", { bytes: formatBytes(state.bytes), secs: (state.elapsedMs / 1000).toFixed(1) })}
+            {state.done ? (state.error ? "" : t("net.finished")) : "…"}
             {state.error && <div className="text-error">{state.error}</div>}
           </div>
         </Card>
@@ -1150,37 +1140,34 @@ function BandwidthTool() {
 }
 
 export function NetworkToolsView() {
+  const t = useT();
   const [tool, setTool] = useState<ToolId>("ping");
-  const groups = Array.from(new Set(TOOLS.map((t) => t.group)));
-  const current = TOOLS.find((t) => t.id === tool)!;
+  const groups = Array.from(new Set(TOOLS.map((x) => x.groupKey)));
+  const current = TOOLS.find((x) => x.id === tool)!;
   return (
     <div className="flex h-full flex-col">
-      <PageHeader
-        icon={<Network />}
-        title="Network tools"
-        description="Diagnostics on targets you enter. Nothing is scanned automatically."
-      />
+      <PageHeader icon={<Network />} title={t("net.title")} description={t("net.subtitle")} />
       <div className="grid min-h-0 flex-1 grid-cols-[220px_1fr]">
         <nav
           className="overflow-y-auto border-r border-border py-2"
-          aria-label="Network tools"
+          aria-label={t("net.nav")}
         >
           {groups.map((g) => (
             <div key={g} className="mb-2">
               <div className="px-4 py-1 text-[0.72rem] font-semibold tracking-wide text-muted uppercase">
-                {g}
+                {t(g)}
               </div>
-              {TOOLS.filter((t) => t.group === g).map((t) => (
+              {TOOLS.filter((x) => x.groupKey === g).map((x) => (
                 <button
-                  key={t.id}
+                  key={x.id}
                   className={cn(
                     "flex w-full items-center gap-2 px-4 py-1.5 text-left text-fg-2 hover:bg-hover hover:text-fg [&_svg]:size-4",
-                    tool === t.id && "bg-selected text-fg",
+                    tool === x.id && "bg-selected text-fg",
                   )}
-                  onClick={() => setTool(t.id)}
+                  onClick={() => setTool(x.id)}
                 >
-                  {t.icon}
-                  {t.label}
+                  {x.icon}
+                  {t(x.labelKey)}
                 </button>
               ))}
             </div>
@@ -1188,7 +1175,7 @@ export function NetworkToolsView() {
         </nav>
         <div className="flex min-h-0 flex-col overflow-y-auto p-5">
           <h2 className="mb-3 flex items-center gap-2 text-[1.05rem] font-semibold text-fg [&_svg]:size-4">
-            {current.icon} {current.label}
+            {current.icon} {t(current.labelKey)}
           </h2>
           <div className="min-h-0 flex-1" key={tool}>
             {tool === "ping" ||

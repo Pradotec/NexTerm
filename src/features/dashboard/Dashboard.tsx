@@ -38,6 +38,7 @@ import { ProtocolIcon } from "@/features/sessions/SessionIcon";
 import { connectSession, openLocalShell } from "@/features/sessions/connect";
 import { StatusDot } from "@/components/ui/page";
 import type { Environment, Protocol, Session } from "@/types";
+import { useT, type MessageKey } from "@/lib/i18n";
 
 function Card({
   title,
@@ -99,13 +100,14 @@ function Stat({
 }
 
 function SessionRow({ s, meta }: { s: Session; meta?: string }) {
+  const t = useT();
   const env = envMeta(s.environment);
   return (
     <button
       onDoubleClick={() => connectSession(s)}
       onClick={(e) => e.detail === 1 && undefined}
       className="group flex w-full items-center gap-3 px-4 py-2 text-left hover:bg-hover"
-      title="Double-click to connect"
+      title={t("dashboard.doubleClickConnect")}
     >
       <ProtocolIcon
         protocol={s.protocol}
@@ -122,7 +124,7 @@ function SessionRow({ s, meta }: { s: Session; meta?: string }) {
       <span
         role="button"
         tabIndex={0}
-        aria-label={`Connect to ${s.name}`}
+        aria-label={t("dashboard.connectTo", { name: s.name })}
         onClick={(e) => {
           e.stopPropagation();
           connectSession(s);
@@ -168,16 +170,16 @@ function Bars({
 }
 
 const WIDGETS = [
-  ["favorites", "Favorites"],
-  ["recent", "Recently used"],
-  ["activity", "Recent activity"],
-  ["monitoring", "Server monitoring"],
-  ["tunnels", "Active tunnels"],
-  ["transfers", "Transfers"],
-  ["failures", "Connection failures"],
-  ["environments", "Servers by environment"],
-  ["protocols", "Servers by protocol"],
-] as const;
+  ["favorites", "dashboard.widget.favorites"],
+  ["recent", "dashboard.widget.recent"],
+  ["activity", "dashboard.widget.activity"],
+  ["monitoring", "dashboard.widget.monitoring"],
+  ["tunnels", "dashboard.widget.tunnels"],
+  ["transfers", "dashboard.widget.transfers"],
+  ["failures", "dashboard.widget.failures"],
+  ["environments", "dashboard.widget.environments"],
+  ["protocols", "dashboard.widget.protocols"],
+] as const satisfies readonly (readonly [string, MessageKey])[];
 type WidgetId = (typeof WIDGETS)[number][0];
 
 function CustomizeMenu({
@@ -187,11 +189,12 @@ function CustomizeMenu({
   hidden: string[];
   onChange: (h: string[]) => void;
 }) {
+  const t = useT();
   return (
     <DM.Root>
       <DM.Trigger asChild>
-        <Button variant="ghost" aria-label="Customize dashboard">
-          <LayoutGrid /> Customize
+        <Button variant="ghost" aria-label={t("dashboard.customizeDashboard")}>
+          <LayoutGrid /> {t("dashboard.customize")}
         </Button>
       </DM.Trigger>
       <DM.Portal>
@@ -200,9 +203,9 @@ function CustomizeMenu({
           className="z-50 min-w-[220px] rounded-md border border-border bg-panel p-1 text-[0.92rem] text-fg shadow-xl"
         >
           <DM.Label className="px-2 py-1 text-[0.78rem] text-muted">
-            Widgets
+            {t("dashboard.widgets")}
           </DM.Label>
-          {WIDGETS.map(([id, label]) => (
+          {WIDGETS.map(([id, labelKey]) => (
             <DM.CheckboxItem
               key={id}
               checked={!hidden.includes(id)}
@@ -215,7 +218,7 @@ function CustomizeMenu({
               <DM.ItemIndicator className="absolute left-2">
                 <Check className="size-3.5 text-accent" />
               </DM.ItemIndicator>
-              {label}
+              {t(labelKey)}
             </DM.CheckboxItem>
           ))}
         </DM.Content>
@@ -225,32 +228,33 @@ function CustomizeMenu({
 }
 
 function TunnelsWidget() {
+  const t = useT();
   const tunnels = useTunnels();
   const statuses = useTunnelStatus((s) => s.statuses);
   const subscribe = useTunnelStatus((s) => s.subscribe);
   const openView = useWorkspace((s) => s.openView);
   useEffect(() => void subscribe(), [subscribe]);
   const rows = (tunnels.data ?? []).filter(
-    (t) => statuses[t.id] && statuses[t.id].state !== "stopped",
+    (tn) => statuses[tn.id] && statuses[tn.id].state !== "stopped",
   );
   return (
     <Card
-      title="Active tunnels"
+      title={t("dashboard.widget.tunnels")}
       icon={<Waypoints />}
       action={
-        <LinkButton onClick={() => openView("tunnels")}>Manage</LinkButton>
+        <LinkButton onClick={() => openView("tunnels")}>{t("dashboard.manage")}</LinkButton>
       }
     >
       {rows.length === 0 ? (
-        <EmptyState title="No tunnel running">
-          Start a tunnel from the Tunnels page.
+        <EmptyState title={t("dashboard.noTunnel")}>
+          {t("dashboard.noTunnelHint")}
         </EmptyState>
       ) : (
         <ul className="py-1">
-          {rows.map((t) => {
-            const st = statuses[t.id];
+          {rows.map((tn) => {
+            const st = statuses[tn.id];
             return (
-              <li key={t.id} className="flex items-center gap-3 px-4 py-1.5">
+              <li key={tn.id} className="flex items-center gap-3 px-4 py-1.5">
                 <StatusDot
                   state={
                     st.state === "running"
@@ -261,11 +265,11 @@ function TunnelsWidget() {
                   }
                 />
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-fg">{t.name}</div>
+                  <div className="truncate text-fg">{tn.name}</div>
                   <div className="truncate font-mono text-[0.8rem] text-muted">
-                    {t.kind === "dynamic"
-                      ? `SOCKS ${t.bindAddress}:${st.boundPort ?? t.bindPort}`
-                      : `${t.bindAddress}:${st.boundPort ?? t.bindPort} → ${t.targetHost}:${t.targetPort}`}
+                    {tn.kind === "dynamic"
+                      ? `SOCKS ${tn.bindAddress}:${st.boundPort ?? tn.bindPort}`
+                      : `${tn.bindAddress}:${st.boundPort ?? tn.bindPort} → ${tn.targetHost}:${tn.targetPort}`}
                   </div>
                   {st.error && (
                     <div className="truncate text-[0.8rem] text-error">
@@ -275,7 +279,7 @@ function TunnelsWidget() {
                 </div>
                 {st.state === "running" && (
                   <span className="text-[0.8rem] text-fg-2 tabular-nums">
-                    {st.activeConnections} conn.
+                    {t("dashboard.connCount", { count: st.activeConnections })}
                   </span>
                 )}
               </li>
@@ -288,6 +292,7 @@ function TunnelsWidget() {
 }
 
 function TransfersWidget() {
+  const t = useT();
   const items = useTransfers((s) => s.items);
   const order = useTransfers((s) => s.order);
   const subscribe = useTransfers((s) => s.subscribe);
@@ -298,45 +303,45 @@ function TransfersWidget() {
     .reverse()
     .slice(0, 6);
   return (
-    <Card title="Transfers" icon={<ArrowDownUp />}>
+    <Card title={t("dashboard.widget.transfers")} icon={<ArrowDownUp />}>
       {list.length === 0 ? (
-        <EmptyState title="No transfers">
-          Uploads and downloads from the SFTP explorer show here.
+        <EmptyState title={t("dashboard.noTransfers")}>
+          {t("dashboard.noTransfersHint")}
         </EmptyState>
       ) : (
         <ul className="py-1">
-          {list.map((t) => {
-            const pct = t.totalBytes
-              ? Math.min(100, (t.transferredBytes / t.totalBytes) * 100)
-              : t.status === "completed"
+          {list.map((item) => {
+            const pct = item.totalBytes
+              ? Math.min(100, (item.transferredBytes / item.totalBytes) * 100)
+              : item.status === "completed"
                 ? 100
                 : 0;
             return (
-              <li key={t.id} className="px-4 py-1.5">
+              <li key={item.id} className="px-4 py-1.5">
                 <div className="flex items-center gap-2">
                   <span className="min-w-0 flex-1 truncate text-fg">
-                    {t.name}
+                    {item.name}
                   </span>
                   <span
                     className={cn(
                       "text-[0.78rem]",
-                      t.status === "failed"
+                      item.status === "failed"
                         ? "text-error"
-                        : t.status === "completed"
+                        : item.status === "completed"
                           ? "text-success"
                           : "text-fg-2",
                     )}
                   >
-                    {t.status === "running"
-                      ? `${formatBytes(t.speed)}/s`
-                      : t.status}
+                    {item.status === "running"
+                      ? `${formatBytes(item.speed)}/s`
+                      : item.status}
                   </span>
                 </div>
                 <div className="mt-1 h-1.5 overflow-hidden rounded bg-secondary">
                   <div
                     className={cn(
                       "h-full rounded",
-                      t.status === "failed" ? "bg-error" : "bg-accent",
+                      item.status === "failed" ? "bg-error" : "bg-accent",
                     )}
                     style={{ width: `${pct}%` }}
                   />
@@ -351,28 +356,28 @@ function TransfersWidget() {
 }
 
 function MonitoringWidget({ sessions }: { sessions: Session[] }) {
+  const t = useT();
   const monitors = useMonitors((s) => s.monitors);
   const list = Object.values(monitors).filter(
     (m) => m.status !== "stopped" || m.samples.length,
   );
   const byId = new Map(sessions.map((s) => [s.id, s]));
   return (
-    <Card title="Server monitoring" icon={<Cpu />} className="lg:col-span-2">
+    <Card title={t("dashboard.widget.monitoring")} icon={<Cpu />} className="lg:col-span-2">
       {list.length === 0 ? (
-        <EmptyState title="Monitoring is off">
-          Monitoring is disabled by default. Right-click an SSH session and
-          choose "Monitor server" to start it.
+        <EmptyState title={t("dashboard.monitoringOff")}>
+          {t("dashboard.monitoringOffHint")}
         </EmptyState>
       ) : (
         <table className="w-full text-left text-[0.85rem]">
           <thead className="text-[0.78rem] text-muted">
             <tr>
-              <th className="px-4 py-1.5 font-normal">Server</th>
-              <th className="font-normal">CPU</th>
-              <th className="font-normal">Memory</th>
-              <th className="font-normal">Load</th>
-              <th className="font-normal">Fullest disk</th>
-              <th className="pr-4 font-normal">Uptime</th>
+              <th className="px-4 py-1.5 font-normal">{t("dashboard.colServer")}</th>
+              <th className="font-normal">{t("dashboard.colCpu")}</th>
+              <th className="font-normal">{t("dashboard.colMemory")}</th>
+              <th className="font-normal">{t("dashboard.colLoad")}</th>
+              <th className="font-normal">{t("dashboard.colDisk")}</th>
+              <th className="pr-4 font-normal">{t("dashboard.colUptime")}</th>
             </tr>
           </thead>
           <tbody>
@@ -420,7 +425,7 @@ function MonitoringWidget({ sessions }: { sessions: Session[] }) {
                         }
                       />
                       <span className="text-fg">
-                        {s?.name ?? "Unknown session"}
+                        {s?.name ?? t("dashboard.unknownSession")}
                       </span>
                     </span>
                   </td>
@@ -455,16 +460,17 @@ function MonitoringWidget({ sessions }: { sessions: Session[] }) {
 }
 
 function FailuresWidget() {
+  const t = useT();
   const failures = useQuery({
     queryKey: qk.history({ dash: "errors" }),
     queryFn: () => api.listConnectionHistory({ limit: 6, event: "error" }),
     refetchInterval: 30_000,
   });
   return (
-    <Card title="Connection failures" icon={<AlertTriangle />}>
+    <Card title={t("dashboard.widget.failures")} icon={<AlertTriangle />}>
       {(failures.data ?? []).length === 0 ? (
-        <EmptyState title="No failures recorded">
-          Failed connection attempts are listed here with their error.
+        <EmptyState title={t("dashboard.noFailures")}>
+          {t("dashboard.noFailuresHint")}
         </EmptyState>
       ) : (
         <ul className="py-1">
@@ -510,6 +516,7 @@ function LinkButton({
 }
 
 export function Dashboard() {
+  const t = useT();
   const sessions = useSessions();
   const stats = useQuery({
     queryKey: qk.stats,
@@ -543,26 +550,24 @@ export function Dashboard() {
         <img src={logo} alt="" className="size-16" />
         <div className="text-center">
           <h1 className="text-[1.6rem] font-semibold text-fg">
-            Welcome to NexTerm
+            {t("dashboard.welcome")}
           </h1>
-          <p className="mt-1 text-fg-2">One workspace. Every server.</p>
+          <p className="mt-1 text-fg-2">{t("dashboard.tagline")}</p>
         </div>
         <div className="flex gap-3">
           <Button size="lg" onClick={() => openEditor({ mode: "new" })}>
-            <Plus /> Add your first server
+            <Plus /> {t("dashboard.addFirstServer")}
           </Button>
           <Button
             size="lg"
             variant="secondary"
             onClick={() => openLocalShell()}
           >
-            <SquareTerminal /> Open a local terminal
+            <SquareTerminal /> {t("dashboard.openLocalTerminal")}
           </Button>
         </div>
         <p className="max-w-md text-center text-[0.85rem] text-muted">
-          Sessions, folders and settings are stored locally on this computer.
-          Passwords and passphrases are kept in your operating system's
-          credential vault — never in NexTerm's database.
+          {t("dashboard.welcomeHint")}
         </p>
       </div>
     );
@@ -573,9 +578,9 @@ export function Dashboard() {
       <div className="mx-auto max-w-[1400px] space-y-4 p-6">
         <div className="flex items-center gap-3">
           <div className="flex-1">
-            <h1 className="text-[1.35rem] font-semibold text-fg">Dashboard</h1>
+            <h1 className="text-[1.35rem] font-semibold text-fg">{t("dashboard.title")}</h1>
             <p className="text-fg-2">
-              Overview of your infrastructure and activity.
+              {t("dashboard.subtitle")}
             </p>
           </div>
           <CustomizeMenu
@@ -585,40 +590,40 @@ export function Dashboard() {
             }
           />
           <Button variant="secondary" onClick={() => openLocalShell()}>
-            <SquareTerminal /> Local terminal
+            <SquareTerminal /> {t("dashboard.localTerminal")}
           </Button>
           <Button onClick={() => openEditor({ mode: "new" })}>
-            <Plus /> New session
+            <Plus /> {t("dashboard.newSession")}
           </Button>
         </div>
 
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
           <Stat
-            label="Configured servers"
+            label={t("dashboard.statServers")}
             value={stats.data?.totalSessions ?? "—"}
             icon={<Server />}
             tone="var(--nx-accent)"
           />
           <Stat
-            label="Open connections"
+            label={t("dashboard.statConnections")}
             value={connectedNow}
             icon={<Plug />}
             tone="var(--nx-success)"
           />
           <Stat
-            label="Favorites"
+            label={t("dashboard.statFavorites")}
             value={stats.data?.favoriteSessions ?? "—"}
             icon={<Star />}
             tone="var(--nx-warning)"
           />
           <Stat
-            label="Connections (24 h)"
+            label={t("dashboard.statConnections24h")}
             value={stats.data?.connections24h ?? "—"}
             icon={<Activity />}
             tone="var(--nx-accent)"
           />
           <Stat
-            label="Failures (24 h)"
+            label={t("dashboard.statFailures24h")}
             value={stats.data?.failures24h ?? "—"}
             icon={<AlertTriangle />}
             tone={
@@ -633,10 +638,10 @@ export function Dashboard() {
           )}
           {show("tunnels") && <TunnelsWidget />}
           {show("favorites") && (
-            <Card title="Favorites" icon={<Star />} className="lg:col-span-1">
+            <Card title={t("dashboard.widget.favorites")} icon={<Star />} className="lg:col-span-1">
               {favorites.length === 0 ? (
-                <EmptyState title="No favorites yet">
-                  Star a session from its context menu to pin it here.
+                <EmptyState title={t("dashboard.noFavorites")}>
+                  {t("dashboard.noFavoritesHint")}
                 </EmptyState>
               ) : (
                 <div className="py-1">
@@ -648,10 +653,10 @@ export function Dashboard() {
             </Card>
           )}
           {show("recent") && (
-            <Card title="Recently used" icon={<Clock />}>
+            <Card title={t("dashboard.widget.recent")} icon={<Clock />}>
               {(recent.data ?? []).length === 0 ? (
-                <EmptyState title="Nothing yet">
-                  Sessions you open appear here.
+                <EmptyState title={t("dashboard.nothingYet")}>
+                  {t("dashboard.nothingYetHint")}
                 </EmptyState>
               ) : (
                 <div className="py-1">
@@ -668,17 +673,17 @@ export function Dashboard() {
           )}
           {show("activity") && (
             <Card
-              title="Recent activity"
+              title={t("dashboard.widget.activity")}
               icon={<Activity />}
               action={
                 <LinkButton onClick={() => openView("history")}>
-                  View all
+                  {t("dashboard.viewAll")}
                 </LinkButton>
               }
             >
               {(activity.data ?? []).length === 0 ? (
-                <EmptyState title="No activity recorded">
-                  Connection attempts, successes and failures are logged here.
+                <EmptyState title={t("dashboard.noActivity")}>
+                  {t("dashboard.noActivityHint")}
                 </EmptyState>
               ) : (
                 <ul className="py-1">
@@ -722,20 +727,20 @@ export function Dashboard() {
 
         <div className="grid gap-4 lg:grid-cols-2">
           {show("environments") && (
-            <Card title="Servers by environment">
+            <Card title={t("dashboard.widget.environments")}>
               <Bars
                 rows={stats.data?.byEnvironment ?? []}
                 colorOf={(k) => envMeta(k as Environment).color}
-                labelOf={(k) => envMeta(k as Environment).label}
+                labelOf={(k) => t(`env.${k}` as MessageKey)}
               />
             </Card>
           )}
           {show("protocols") && (
-            <Card title="Servers by protocol">
+            <Card title={t("dashboard.widget.protocols")}>
               <Bars
                 rows={stats.data?.byProtocol ?? []}
                 colorOf={() => "var(--nx-accent)"}
-                labelOf={(k) => protocolLabel(k as Protocol)}
+                labelOf={(k) => (k === "local" ? t("protocol.local") : protocolLabel(k as Protocol))}
               />
             </Card>
           )}

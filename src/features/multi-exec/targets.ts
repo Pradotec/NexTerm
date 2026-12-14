@@ -54,9 +54,6 @@ export function hasConditions(steps: { kind: string; condition?: string }[]): bo
   return steps.some((s) => s.kind === "command" && s.condition && s.condition !== "always");
 }
 
-export const CONDITIONAL_TERMINAL_MESSAGE =
-  "This macro has conditional steps, which need exit codes: run it on servers instead of typing it into terminals.";
-
 /** Splits a text box into command steps: one non-empty line per step. */
 export function linesToSteps(text: string) {
   return text

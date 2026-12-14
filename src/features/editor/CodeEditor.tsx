@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { useSettings } from "@/stores/settings";
 import { useWorkspace, type EditorTarget, type Tab } from "@/stores/workspace";
 import { languageFor } from "@/features/sftp/fs";
+import { t as tmsg, useT } from "@/lib/i18n";
 import { monaco, setupMonaco } from "./monaco";
 import { prefersDarkScheme, resolveDesign } from "@/lib/themes";
 
@@ -23,6 +24,7 @@ const LANGUAGES = [
 type Version = { size: number; modified: number | null };
 
 export default function CodeEditor({ tab, file, visible }: { tab: Tab; file: EditorTarget; visible: boolean }) {
+  const tr = useT();
   const host = useRef<HTMLDivElement>(null);
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const savedValue = useRef("");
@@ -116,21 +118,23 @@ export default function CodeEditor({ tab, file, visible }: { tab: Tab; file: Edi
         savedValue.current = content;
         version.current = { size: entry.size, modified: entry.modified };
         setDirty(false);
-        toast.success(`Saved ${file.name}`, { description: file.sftpId ? "Uploaded to the server." : undefined });
+        toast.success(tmsg("editor.saved", { name: file.name }), {
+          description: file.sftpId ? tmsg("editor.uploaded") : undefined,
+        });
       } catch (e) {
         const err = toAppError(e);
         if (err.kind === "conflict") {
           const overwrite = await confirmDialog({
-            title: "File changed on the server",
-            message: `${err.message}.\n\nOverwrite the remote version with your changes, or cancel and use "Reload" to see the current version (your edits would be lost).`,
-            confirmLabel: "Overwrite",
+            title: tmsg("editor.fileChanged"),
+            message: tmsg("editor.overwriteMsg", { message: err.message }),
+            confirmLabel: tmsg("editor.overwrite"),
             danger: true,
           });
           setSaving(false);
           if (overwrite) await save(true);
           return;
         }
-        toast.error(`Could not save ${file.name}`, { description: err.message });
+        toast.error(tmsg("editor.couldNotSave", { name: file.name }), { description: err.message });
       } finally {
         setSaving(false);
       }
@@ -144,7 +148,7 @@ export default function CodeEditor({ tab, file, visible }: { tab: Tab; file: Edi
     if (!ed) return;
     const d = ed.addAction({
       id: "nexterm.save",
-      label: "Save",
+      label: tmsg("editor.save"),
       keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS],
       run: () => void save(),
     });
@@ -154,9 +158,9 @@ export default function CodeEditor({ tab, file, visible }: { tab: Tab; file: Edi
   const reload = async () => {
     if (dirty) {
       const ok = await confirmDialog({
-        title: "Discard changes?",
-        message: "Reloading replaces the editor content with the current file. Unsaved changes are lost.",
-        confirmLabel: "Reload",
+        title: tmsg("editor.discardTitle"),
+        message: tmsg("editor.discardMsg"),
+        confirmLabel: tmsg("editor.reload"),
         danger: true,
       });
       if (!ok) return;
@@ -171,10 +175,10 @@ export default function CodeEditor({ tab, file, visible }: { tab: Tab; file: Edi
         <span className="truncate font-mono text-[0.8rem] text-fg-2" title={file.path}>
           {file.path}
         </span>
-        {dirty && <span className="rounded bg-warning/15 px-1.5 text-[0.72rem] text-warning">modified</span>}
+        {dirty && <span className="rounded bg-warning/15 px-1.5 text-[0.72rem] text-warning">{tr("editor.modified")}</span>}
         <div className="ml-auto flex items-center gap-1">
           <Select
-            aria-label="Language"
+            aria-label={tr("editor.language")}
             className="h-6 w-32 py-0 text-[0.78rem]"
             value={language}
             onChange={(e) => setLanguage(e.target.value)}
@@ -185,18 +189,18 @@ export default function CodeEditor({ tab, file, visible }: { tab: Tab; file: Edi
               </option>
             ))}
           </Select>
-          <Tooltip content="Word wrap">
-            <Button variant="ghost" size="icon-sm" aria-pressed={wrap} aria-label="Word wrap" className={cn(wrap && "text-accent")} onClick={() => setWrap((w) => !w)}>
+          <Tooltip content={tr("editor.wordWrap")}>
+            <Button variant="ghost" size="icon-sm" aria-pressed={wrap} aria-label={tr("editor.wordWrap")} className={cn(wrap && "text-accent")} onClick={() => setWrap((w) => !w)}>
               <WrapText />
             </Button>
           </Tooltip>
-          <Tooltip content="Reload from source">
-            <Button variant="ghost" size="icon-sm" aria-label="Reload" onClick={reload}>
+          <Tooltip content={tr("editor.reloadFromSource")}>
+            <Button variant="ghost" size="icon-sm" aria-label={tr("editor.reload")} onClick={reload}>
               <RotateCcw />
             </Button>
           </Tooltip>
           <Button size="sm" disabled={!dirty || saving || status !== "ready"} onClick={() => save()}>
-            {saving ? <Loader2 className="animate-spin" /> : <Save />} Save
+            {saving ? <Loader2 className="animate-spin" /> : <Save />} {tr("editor.save")}
           </Button>
         </div>
       </div>
@@ -206,14 +210,14 @@ export default function CodeEditor({ tab, file, visible }: { tab: Tab; file: Edi
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-main text-fg-2">
             {status === "loading" ? (
               <>
-                <Loader2 className="size-5 animate-spin text-accent" /> Opening {file.name}…
+                <Loader2 className="size-5 animate-spin text-accent" /> {tr("editor.opening", { name: file.name })}
               </>
             ) : (
               <>
                 <AlertTriangle className="size-6 text-warning" />
                 <div className="max-w-[480px] text-center">{error}</div>
                 <Button variant="secondary" onClick={load}>
-                  Try again
+                  {tr("editor.tryAgain")}
                 </Button>
               </>
             )}
@@ -223,11 +227,9 @@ export default function CodeEditor({ tab, file, visible }: { tab: Tab; file: Edi
       <div className="flex h-6 shrink-0 items-center gap-4 border-t border-border bg-sidebar px-3 text-[0.75rem] text-muted">
         <FileCode2 className="size-3" />
         <span>{language}</span>
-        <span>
-          Ln {cursor.line}, Col {cursor.col}
-        </span>
+        <span>{tr("editor.lnCol", { line: cursor.line, col: cursor.col })}</span>
         <span>UTF-8</span>
-        <span className="ml-auto">{file.sftpId ? "Saving uploads the file to the server" : "Local file"}</span>
+        <span className="ml-auto">{file.sftpId ? tr("editor.savingUploads") : tr("editor.localFile")}</span>
       </div>
     </div>
   );

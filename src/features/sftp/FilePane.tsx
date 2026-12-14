@@ -35,6 +35,7 @@ import { Tooltip } from "@/components/ui/misc";
 import { confirmDialog, promptText } from "@/components/ui/prompt";
 import { writeClipboard as copyText } from "@/lib/clipboard";
 import { errorMessage } from "@/lib/errors";
+import { useT, type MessageKey } from "@/lib/i18n";
 import type { FileEntry } from "@/types";
 import { collectDropped, hasOsFiles, type DroppedItem } from "./osDrop";
 import { formatBytes, isDirLike, modeString, sortEntries, type FsAdapter, type SortKey } from "./fs";
@@ -102,6 +103,7 @@ export function FilePane({
   refreshSignal?: number;
   className?: string;
 }) {
+  const t = useT();
   const [path, setPath] = useState(initialPath);
   const [entries, setEntries] = useState<FileEntry[]>([]);
   const [parent, setParent] = useState<string | null>(null);
@@ -227,49 +229,49 @@ export function FilePane({
     }
   };
 
-  const run = async (what: string, fn: () => Promise<unknown>) => {
+  const run = async (failKey: MessageKey, fn: () => Promise<unknown>) => {
     try {
       await fn();
       await refresh();
     } catch (e) {
-      toast.error(`${what} failed`, { description: errorMessage(e) });
+      toast.error(t(failKey), { description: errorMessage(e) });
     }
   };
 
   const newFolder = async () => {
-    const name = await promptText({ title: "New folder", label: "Folder name", confirmLabel: "Create" });
-    if (name) run("Create folder", () => fs.mkdir(path, name));
+    const name = await promptText({ title: t("files.newFolder"), label: t("files.folderName"), confirmLabel: t("files.create") });
+    if (name) run("files.opCreateFolder", () => fs.mkdir(path, name));
   };
   const newFile = async () => {
-    const name = await promptText({ title: "New file", label: "File name", confirmLabel: "Create" });
-    if (name) run("Create file", () => fs.createFile(path, name));
+    const name = await promptText({ title: t("files.newFile"), label: t("files.fileName"), confirmLabel: t("files.create") });
+    if (name) run("files.opCreateFile", () => fs.createFile(path, name));
   };
   const rename = async (entry: FileEntry) => {
     const name = await promptText({
-      title: `Rename "${entry.name}"`,
-      label: "New name",
+      title: t("files.renameTitle", { name: entry.name }),
+      label: t("files.newName"),
       initial: entry.name,
       selectStem: !isDirLike(entry),
-      confirmLabel: "Rename",
+      confirmLabel: t("files.rename"),
     });
-    if (name && name !== entry.name) run("Rename", () => fs.rename(entry.path, name));
+    if (name && name !== entry.name) run("files.opRename", () => fs.rename(entry.path, name));
   };
   const remove = async (list: FileEntry[]) => {
     if (list.length === 0) return;
     const dirs = list.filter(isDirLike).length;
     const ok = await confirmDialog({
-      title: list.length === 1 ? `Delete "${list[0].name}"?` : `Delete ${list.length} items?`,
+      title: list.length === 1 ? t("files.deleteOne", { name: list[0].name }) : t("files.deleteMany", { count: list.length }),
       message:
-        (dirs ? "Folders are deleted with everything they contain. " : "") +
-        (fs.kind === "remote" ? "This cannot be undone on the server." : "Items are deleted permanently, not moved to the trash."),
-      confirmLabel: "Delete",
+        (dirs ? t("files.deleteFoldersNote") : "") +
+        (fs.kind === "remote" ? t("files.deleteRemoteNote") : t("files.deleteLocalNote")),
+      confirmLabel: t("files.delete"),
       danger: true,
     });
-    if (ok) run("Delete", () => fs.remove(list.map((e) => e.path)));
+    if (ok) run("files.opDelete", () => fs.remove(list.map((e) => e.path)));
   };
   const clip = (mode: "copy" | "cut", list: FileEntry[]) => {
     Object.assign(fileClipboard, { mode, side: fs.kind, sftpId: fs.sftpId, paths: list.map((e) => e.path) });
-    toast.message(`${list.length} item${list.length > 1 ? "s" : ""} ${mode === "cut" ? "cut" : "copied"}`);
+    toast.message(t(mode === "cut" ? "files.clipCut" : "files.clipCopied", { count: list.length }));
   };
   const canPaste = fileClipboard.paths.length > 0 && fileClipboard.side === fs.kind && fileClipboard.sftpId === fs.sftpId;
   const paste = (destDir: string) => {
@@ -277,14 +279,14 @@ export function FilePane({
     const paths = [...fileClipboard.paths];
     if (fileClipboard.mode === "cut") {
       fileClipboard.paths = [];
-      run("Move", async () => {
+      run("files.opMove", async () => {
         for (const p of paths) {
           const name = p.split(/[\\/]/).filter(Boolean).pop() ?? "";
           await fs.rename(p, name, destDir);
         }
       });
     } else {
-      run("Copy", () => fs.copy(paths, destDir));
+      run("files.opCopy", () => fs.copy(paths, destDir));
     }
   };
 
@@ -345,7 +347,7 @@ export function FilePane({
       // Same filesystem: move into the folder (never onto itself).
       const paths = payload.paths.filter((p) => p !== destDir);
       if (paths.length === 0 || destDir === path) return;
-      run("Move", async () => {
+      run("files.opMove", async () => {
         for (const p of paths) {
           const name = p.split(/[\\/]/).filter(Boolean).pop() ?? "";
           await fs.rename(p, name, destDir);
@@ -365,30 +367,30 @@ export function FilePane({
   const first = selectedEntries[0];
   const menu: MenuEntry[] = first
     ? [
-        { label: isDirLike(first) ? "Open" : "Edit", icon: isDirLike(first) ? <Folder /> : <SquarePen />, shortcut: "Enter", onSelect: () => open(first), disabled: selectedEntries.length > 1 },
+        { label: isDirLike(first) ? t("files.open") : t("files.edit"), icon: isDirLike(first) ? <Folder /> : <SquarePen />, shortcut: "Enter", onSelect: () => open(first), disabled: selectedEntries.length > 1 },
         ...(onTransfer && transferLabel
-          ? [{ label: `${transferLabel} (${selectedEntries.length})`, icon: fs.kind === "local" ? <ArrowUpFromLine /> : <ArrowDownToLine />, onSelect: () => onTransfer(selectedEntries) }]
+          ? [{ label: t("files.transferN", { label: transferLabel, count: selectedEntries.length }), icon: fs.kind === "local" ? <ArrowUpFromLine /> : <ArrowDownToLine />, onSelect: () => onTransfer(selectedEntries) }]
           : []),
         { separator: true },
-        { label: "Rename", icon: <Pencil />, shortcut: "F2", onSelect: () => rename(first), disabled: selectedEntries.length > 1 },
-        { label: "Copy", icon: <Copy />, shortcut: "Ctrl+C", onSelect: () => clip("copy", selectedEntries) },
-        { label: "Cut", icon: <Scissors />, shortcut: "Ctrl+X", onSelect: () => clip("cut", selectedEntries) },
-        { label: "Paste into folder", icon: <ClipboardPaste />, disabled: !canPaste || !isDirLike(first), onSelect: () => paste(first.path) },
-        { label: "Copy path", icon: <Copy />, onSelect: () => copyText(selectedEntries.map((x) => x.path).join("\n")) },
+        { label: t("files.rename"), icon: <Pencil />, shortcut: "F2", onSelect: () => rename(first), disabled: selectedEntries.length > 1 },
+        { label: t("files.copy"), icon: <Copy />, shortcut: "Ctrl+C", onSelect: () => clip("copy", selectedEntries) },
+        { label: t("files.cut"), icon: <Scissors />, shortcut: "Ctrl+X", onSelect: () => clip("cut", selectedEntries) },
+        { label: t("files.pasteInto"), icon: <ClipboardPaste />, disabled: !canPaste || !isDirLike(first), onSelect: () => paste(first.path) },
+        { label: t("files.copyPath"), icon: <Copy />, onSelect: () => copyText(selectedEntries.map((x) => x.path).join("\n")) },
         { separator: true },
-        ...(onPermissions ? [{ label: "Permissions…", icon: <ShieldCheck />, onSelect: () => onPermissions(first), disabled: selectedEntries.length > 1 }] : []),
-        ...(onProperties ? [{ label: "Properties", icon: <Info />, onSelect: () => onProperties(first), disabled: selectedEntries.length > 1 }] : []),
+        ...(onPermissions ? [{ label: t("files.permissions"), icon: <ShieldCheck />, onSelect: () => onPermissions(first), disabled: selectedEntries.length > 1 }] : []),
+        ...(onProperties ? [{ label: t("files.properties"), icon: <Info />, onSelect: () => onProperties(first), disabled: selectedEntries.length > 1 }] : []),
         { separator: true },
-        { label: "Delete", icon: <Trash2 />, shortcut: "Delete", danger: true, onSelect: () => remove(selectedEntries) },
+        { label: t("files.delete"), icon: <Trash2 />, shortcut: "Delete", danger: true, onSelect: () => remove(selectedEntries) },
       ]
     : [
-        { label: "New folder", icon: <FolderPlus />, onSelect: newFolder },
-        { label: "New file", icon: <FilePlus />, onSelect: newFile },
-        { label: "Paste", icon: <ClipboardPaste />, shortcut: "Ctrl+V", disabled: !canPaste, onSelect: () => paste(path) },
+        { label: t("files.newFolder"), icon: <FolderPlus />, onSelect: newFolder },
+        { label: t("files.newFile"), icon: <FilePlus />, onSelect: newFile },
+        { label: t("files.paste"), icon: <ClipboardPaste />, shortcut: "Ctrl+V", disabled: !canPaste, onSelect: () => paste(path) },
         { separator: true },
-        { label: "Refresh", icon: <RefreshCw />, shortcut: "F5", onSelect: refresh },
-        { label: showHidden ? "Hide hidden files" : "Show hidden files", icon: showHidden ? <EyeOff /> : <Eye />, onSelect: () => setShowHidden((v) => !v) },
-        { label: "Copy current path", icon: <Copy />, onSelect: () => copyText(path) },
+        { label: t("files.refresh"), icon: <RefreshCw />, shortcut: "F5", onSelect: refresh },
+        { label: showHidden ? t("files.hideHidden") : t("files.showHidden"), icon: showHidden ? <EyeOff /> : <Eye />, onSelect: () => setShowHidden((v) => !v) },
+        { label: t("files.copyCurrentPath"), icon: <Copy />, onSelect: () => copyText(path) },
       ];
 
   const header = (key: SortKey, text: string, cls: string) => (
@@ -414,49 +416,49 @@ export function FilePane({
             {label}
           </span>
         )}
-        <Tooltip content="Back">
-          <Button variant="ghost" size="icon-sm" disabled={!back.length} onClick={goBack} aria-label="Back">
+        <Tooltip content={t("files.back")}>
+          <Button variant="ghost" size="icon-sm" disabled={!back.length} onClick={goBack} aria-label={t("files.back")}>
             <ArrowLeft />
           </Button>
         </Tooltip>
-        <Tooltip content="Forward">
-          <Button variant="ghost" size="icon-sm" disabled={!forward.length} onClick={goForward} aria-label="Forward">
+        <Tooltip content={t("files.forward")}>
+          <Button variant="ghost" size="icon-sm" disabled={!forward.length} onClick={goForward} aria-label={t("files.forward")}>
             <ArrowRight />
           </Button>
         </Tooltip>
-        <Tooltip content="Parent folder (Backspace)">
-          <Button variant="ghost" size="icon-sm" disabled={!parent} onClick={() => parent && navigate(parent)} aria-label="Parent folder">
+        <Tooltip content={t("files.parentTip")}>
+          <Button variant="ghost" size="icon-sm" disabled={!parent} onClick={() => parent && navigate(parent)} aria-label={t("files.parent")}>
             <ArrowUp />
           </Button>
         </Tooltip>
-        <Tooltip content="Home">
-          <Button variant="ghost" size="icon-sm" onClick={() => navigate(initialPath)} aria-label="Home">
+        <Tooltip content={t("files.home")}>
+          <Button variant="ghost" size="icon-sm" onClick={() => navigate(initialPath)} aria-label={t("files.home")}>
             <Home />
           </Button>
         </Tooltip>
-        <Tooltip content="Refresh (F5)">
-          <Button variant="ghost" size="icon-sm" onClick={refresh} aria-label="Refresh">
+        <Tooltip content={t("files.refreshTip")}>
+          <Button variant="ghost" size="icon-sm" onClick={refresh} aria-label={t("files.refresh")}>
             <RefreshCw className={cn(loading && "animate-spin")} />
           </Button>
         </Tooltip>
         <div className="mx-1 h-4 w-px bg-border" />
-        <Tooltip content="New folder">
-          <Button variant="ghost" size="icon-sm" onClick={newFolder} aria-label="New folder">
+        <Tooltip content={t("files.newFolder")}>
+          <Button variant="ghost" size="icon-sm" onClick={newFolder} aria-label={t("files.newFolder")}>
             <FolderPlus />
           </Button>
         </Tooltip>
-        <Tooltip content="New file">
-          <Button variant="ghost" size="icon-sm" onClick={newFile} aria-label="New file">
+        <Tooltip content={t("files.newFile")}>
+          <Button variant="ghost" size="icon-sm" onClick={newFile} aria-label={t("files.newFile")}>
             <FilePlus />
           </Button>
         </Tooltip>
-        <Tooltip content={showHidden ? "Hide hidden files" : "Show hidden files"}>
-          <Button variant="ghost" size="icon-sm" onClick={() => setShowHidden((v) => !v)} aria-label="Toggle hidden files" aria-pressed={showHidden}>
+        <Tooltip content={showHidden ? t("files.hideHidden") : t("files.showHidden")}>
+          <Button variant="ghost" size="icon-sm" onClick={() => setShowHidden((v) => !v)} aria-label={t("files.toggleHidden")} aria-pressed={showHidden}>
             {showHidden ? <Eye /> : <EyeOff />}
           </Button>
         </Tooltip>
         {onTransfer && transferLabel && (
-          <Tooltip content={`${transferLabel} selection`}>
+          <Tooltip content={t("files.transferSelection", { label: transferLabel })}>
             <Button
               variant="ghost"
               size="sm"
@@ -474,8 +476,8 @@ export function FilePane({
           <input
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
-            placeholder="Filter"
-            aria-label={`Filter ${label}`}
+            placeholder={t("files.filter")}
+            aria-label={t("files.filterAria", { label })}
             className="w-24 bg-transparent text-[0.82rem] outline-none placeholder:text-muted"
           />
         </div>
@@ -485,12 +487,12 @@ export function FilePane({
       <div className="flex h-7 shrink-0 items-center gap-1 border-b border-border px-2 text-[0.82rem]">
         {places && places.length > 0 && (
           <select
-            aria-label="Places"
+            aria-label={t("files.places")}
             className="mr-1 h-5 rounded border border-border bg-panel px-1 text-[0.78rem] text-fg-2"
             value=""
             onChange={(e) => e.target.value && navigate(e.target.value)}
           >
-            <option value="">Places</option>
+            <option value="">{t("files.places")}</option>
             {places.map((p) => (
               <option key={p.path} value={p.path}>
                 {p.name}
@@ -520,7 +522,7 @@ export function FilePane({
           <div
             className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden"
             onDoubleClick={() => setEditingPath(true)}
-            title="Double-click to type a path"
+            title={t("files.typePathTip")}
           >
             {fs.crumbs(path).map(([name, p], i, arr) => (
               <span key={p} className="flex min-w-0 items-center gap-0.5">
@@ -541,10 +543,10 @@ export function FilePane({
 
       {/* Header */}
       <div className={cn("grid h-6 shrink-0 items-center gap-2 border-b border-border px-2 text-[0.76rem] text-muted", cols)}>
-        {header("name", "Name", "")}
-        {header("size", "Size", "justify-end")}
-        {!compact && header("modified", "Modified", "")}
-        {!compact && header("permissions", "Permissions", "")}
+        {header("name", t("files.colName"), "")}
+        {header("size", t("files.colSize"), "justify-end")}
+        {!compact && header("modified", t("files.colModified"), "")}
+        {!compact && header("permissions", t("files.colPermissions"), "")}
       </div>
 
       {/* Rows */}
@@ -574,7 +576,7 @@ export function FilePane({
             </div>
           ) : visible.length === 0 && !loading ? (
             <div className="p-6 text-center text-[0.85rem] text-muted">
-              {filter ? "No file matches the filter." : "This folder is empty."}
+              {filter ? t("files.noMatch") : t("files.empty")}
             </div>
           ) : (
             <div style={{ height: rowVirtualizer.getTotalSize(), position: "relative" }}>
@@ -640,13 +642,15 @@ export function FilePane({
       {/* Footer */}
       <div className="flex h-6 shrink-0 items-center gap-3 border-t border-border bg-sidebar px-2 text-[0.75rem] text-muted">
         <span>
-          {visible.length} item{visible.length === 1 ? "" : "s"}
-          {entries.length !== visible.length && ` (${entries.length - visible.length} hidden)`}
+          {t("files.items", { count: visible.length })}
+          {entries.length !== visible.length && t("files.hiddenCount", { count: entries.length - visible.length })}
         </span>
         {selectedEntries.length > 0 && (
           <span>
-            {selectedEntries.length} selected ·{" "}
-            {formatBytes(selectedEntries.filter((e) => !isDirLike(e)).reduce((a, e) => a + e.size, 0))}
+            {t("files.selectedInfo", {
+              count: selectedEntries.length,
+              size: formatBytes(selectedEntries.filter((e) => !isDirLike(e)).reduce((a, e) => a + e.size, 0)),
+            })}
           </span>
         )}
       </div>

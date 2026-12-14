@@ -23,7 +23,7 @@ import {
   Workflow,
   X,
 } from "lucide-react";
-import { useWorkspace, leaves, type Tab } from "@/stores/workspace";
+import { useWorkspace, leaves, SINGLETON_TITLES, type Tab } from "@/stores/workspace";
 import { aggregateStatus, useTerminals } from "@/stores/terminals";
 import { useUi } from "@/stores/ui";
 import { useShells } from "@/hooks/useData";
@@ -36,6 +36,7 @@ import { SessionBadge } from "@/features/sessions/SessionIcon";
 import { openLocalShell } from "@/features/sessions/connect";
 import type { Environment, Protocol } from "@/types";
 import { keysFor } from "@/lib/shortcuts";
+import { useT, type MessageKey } from "@/lib/i18n";
 
 const VIEW_ICONS: Record<string, React.ReactNode> = {
   dashboard: <LayoutDashboard />,
@@ -72,6 +73,7 @@ export function TabItem({
   /** "top" / "bottom": in a tab bar; "vertical": in the sidebar's open-tab list. */
   orientation?: "top" | "bottom" | "vertical";
 }) {
+  const t = useT();
   const ws = useWorkspace();
   const panes = useTerminals((s) => s.panes);
   const iconStyle = useSettings((s) => s.values["appearance.sessionIcons"]);
@@ -80,25 +82,28 @@ export function TabItem({
   const status =
     tab.kind === "terminal" && tab.root ? aggregateStatus(leaves(tab.root).map((l) => panes[l.id]?.status)) : null;
   const env = tab.environment && tab.environment !== "other" ? envMeta(tab.environment as Environment) : null;
+  // Singleton views keep their default English title in the store; translate it for display
+  // unless the user has renamed the tab.
+  const displayTitle = SINGLETON_TITLES[tab.kind] === tab.title ? t(`view.${tab.kind}` as MessageKey) : tab.title;
 
   return (
     <ContextMenu
       entries={[
-        { label: "Close", icon: <X />, shortcut: keysFor("closeTab"), onSelect: () => ws.closeTab(tab.id) },
-        { label: "Close other tabs", onSelect: () => ws.closeOtherTabs(tab.id) },
+        { label: t("tabs.close"), icon: <X />, shortcut: keysFor("closeTab"), onSelect: () => ws.closeTab(tab.id) },
+        { label: t("tabs.closeOthers"), onSelect: () => ws.closeOtherTabs(tab.id) },
         { separator: true },
-        { label: "Rename", icon: <Pencil />, onSelect: () => setRenaming(true) },
+        { label: t("tabs.rename"), icon: <Pencil />, onSelect: () => setRenaming(true) },
         ...(tab.kind === "terminal"
           ? [
-              { label: "Duplicate", icon: <Copy />, onSelect: () => ws.duplicateTab(tab.id) },
+              { label: t("tabs.duplicate"), icon: <Copy />, onSelect: () => ws.duplicateTab(tab.id) },
               {
-                label: "Split right",
+                label: t("tabs.splitRight"),
                 icon: <Columns2 />,
                 shortcut: keysFor("splitRight"),
                 onSelect: () => tab.activePaneId && ws.splitPane(tab.id, tab.activePaneId, "horizontal"),
               },
               {
-                label: "Split down",
+                label: t("tabs.splitDown"),
                 icon: <Rows2 />,
                 shortcut: keysFor("splitDown"),
                 onSelect: () => tab.activePaneId && ws.splitPane(tab.id, tab.activePaneId, "vertical"),
@@ -132,7 +137,7 @@ export function TabItem({
           } else if (e.button === 0) ws.activateTab(tab.id);
         }}
         onDoubleClick={() => setRenaming(true)}
-        title={tab.title}
+        title={displayTitle}
         className={cn(
           "group relative flex cursor-default items-center gap-1.5 pr-1 text-fg-2 hover:bg-hover hover:text-fg [&>svg]:size-3.5",
           orientation === "vertical"
@@ -191,11 +196,11 @@ export function TabItem({
             className="h-5 min-w-0 flex-1 rounded border border-accent bg-secondary px-1 text-fg outline-none"
           />
         ) : (
-          <span className="min-w-0 flex-1 truncate">{tab.title}</span>
+          <span className="min-w-0 flex-1 truncate">{displayTitle}</span>
         )}
-        {status && <span aria-label={`status ${status}`} className={cn("size-1.5 shrink-0 rounded-full", STATUS_COLOR[status])} />}
+        {status && <span aria-label={t("tabs.status", { status })} className={cn("size-1.5 shrink-0 rounded-full", STATUS_COLOR[status])} />}
         <button
-          aria-label={`Close ${tab.title}`}
+          aria-label={t("tabs.closeTab", { title: displayTitle })}
           onMouseDown={(e) => e.stopPropagation()}
           onClick={() => ws.closeTab(tab.id)}
           className={cn(
@@ -211,6 +216,7 @@ export function TabItem({
 }
 
 export function TabBar({ position = "top", slim = false }: { position?: "top" | "bottom"; slim?: boolean }) {
+  const t = useT();
   const { tabs, activeTabId } = useWorkspace();
   const scroller = useRef<HTMLDivElement>(null);
 
@@ -225,7 +231,7 @@ export function TabBar({ position = "top", slim = false }: { position?: "top" | 
       <div
         ref={scroller}
         role="tablist"
-        aria-label="Open tabs"
+        aria-label={t("tabs.open")}
         onWheel={(e) => scroller.current && (scroller.current.scrollLeft += e.deltaY)}
         className="flex min-w-0 items-stretch overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
@@ -241,13 +247,14 @@ export function TabBar({ position = "top", slim = false }: { position?: "top" | 
 
 /** "+" (new local terminal) and the shell chooser. */
 export function NewTabButtons() {
+  const t = useT();
   const openEditor = useUi((s) => s.openEditor);
   const shells = useShells();
   return (
       <div className="flex items-center px-1">
-        <Tooltip content="New terminal" shortcut={keysFor("newTerminal")}>
+        <Tooltip content={t("tabs.newTerminal")} shortcut={keysFor("newTerminal")}>
           <button
-            aria-label="New terminal"
+            aria-label={t("tabs.newTerminal")}
             onClick={() => openLocalShell()}
             className="rounded p-1 text-fg-2 hover:bg-hover hover:text-fg"
           >
@@ -263,10 +270,10 @@ export function NewTabButtons() {
               onSelect: () => openLocalShell(s.id, s.name),
             })),
             { separator: true },
-            { label: "New SSH session…", icon: <Server />, shortcut: keysFor("newSsh"), onSelect: () => openEditor({ mode: "new" }) },
+            { label: t("tabs.newSshSession"), icon: <Server />, shortcut: keysFor("newSsh"), onSelect: () => openEditor({ mode: "new" }) },
           ]}
         >
-          <button aria-label="Choose shell" className="rounded p-1 text-fg-2 hover:bg-hover hover:text-fg">
+          <button aria-label={t("tabs.chooseShell")} className="rounded p-1 text-fg-2 hover:bg-hover hover:text-fg">
             <ChevronDown className="size-3.5" />
           </button>
         </DropdownMenu>
@@ -276,18 +283,19 @@ export function NewTabButtons() {
 
 /** Open tabs as a vertical list (Vertical tabs layout). */
 export function VerticalTabs() {
+  const t = useT();
   const { tabs, activeTabId } = useWorkspace();
   return (
     <div className="px-2 pt-2">
       <div className="mb-1 flex items-center px-1 text-[0.75rem] font-medium tracking-wide text-muted uppercase">
-        <span className="flex-1">Open tabs</span>
+        <span className="flex-1">{t("tabs.open")}</span>
         <NewTabButtons />
       </div>
-      <div role="tablist" aria-label="Open tabs" aria-orientation="vertical" className="max-h-[40vh] space-y-px overflow-y-auto">
-        {tabs.map((t) => (
-          <TabItem key={t.id} tab={t} active={t.id === activeTabId} orientation="vertical" />
+      <div role="tablist" aria-label={t("tabs.open")} aria-orientation="vertical" className="max-h-[40vh] space-y-px overflow-y-auto">
+        {tabs.map((tab) => (
+          <TabItem key={tab.id} tab={tab} active={tab.id === activeTabId} orientation="vertical" />
         ))}
-        {tabs.length === 0 && <p className="px-2 py-1 text-[0.82rem] text-muted">No open tabs</p>}
+        {tabs.length === 0 && <p className="px-2 py-1 text-[0.82rem] text-muted">{t("tabs.noOpen")}</p>}
       </div>
     </div>
   );

@@ -5,6 +5,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **French interface (i18n):** a built-in, dependency-free translation layer with a Language selector (System / English / Français) in Settings → Appearance, applied live. `System` follows the OS language. The whole UI is translated; technical tokens (SSH, SFTP, RDP, protocol names, shortcuts, file paths) and brand/preset names stay as-is. English catalog is the source of truth and French parity is enforced at compile time.
+
 ## [0.3.0] — 2026-12-14
 
 ### Added

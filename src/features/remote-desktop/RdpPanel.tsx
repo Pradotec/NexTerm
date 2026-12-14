@@ -7,6 +7,7 @@ import { runWithSshPrompts } from "@/features/connect/auth";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/page";
 import { StatusDot } from "@/components/ui/page";
+import { useT } from "@/lib/i18n";
 import type { RdpLaunch, Session } from "@/types";
 
 type State =
@@ -21,6 +22,7 @@ type State =
  * Desktop Connection). This tab tracks and controls that process.
  */
 export function RdpPanel({ session, onEmbedded }: { session: Session; onEmbedded?: () => void }) {
+  const t = useT();
   const client = useQuery({ queryKey: ["rdp-client"], queryFn: api.rdpClientInfo, staleTime: 60_000 });
   const [state, setState] = useState<State>({ kind: "idle" });
   const [output, setOutput] = useState<string[]>([]);
@@ -86,37 +88,40 @@ export function RdpPanel({ session, onEmbedded }: { session: Session; onEmbedded
           ) : !client.data ? (
             <div className="space-y-2 text-fg-2">
               <div className="flex items-center gap-2 text-warning">
-                <MonitorX className="size-4" /> No RDP client found on this computer
+                <MonitorX className="size-4" /> {t("rd.noClientTitle")}
               </div>
               <p className="text-[0.88rem]">
-                Install FreeRDP (<code className="font-mono">sdl-freerdp3</code> or <code className="font-mono">xfreerdp</code>) from your package manager. On
-                Windows, NexTerm uses the built-in Remote Desktop Connection.
+                {t("rd.installPre")}
+                <code className="font-mono">sdl-freerdp3</code>
+                {t("rd.installOr")}
+                <code className="font-mono">xfreerdp</code>
+                {t("rd.installPost")}
               </p>
             </div>
           ) : state.kind === "running" ? (
             <div className="space-y-2">
               <div className="flex items-center gap-2 text-success">
-                <AppWindow className="size-4" /> Running in the {state.launch.client.name} window
-                {state.pid ? <span className="text-[0.8rem] text-muted">· pid {state.pid}</span> : null}
+                <AppWindow className="size-4" /> {t("rd.runningIn", { client: state.launch.client.name })}
+                {state.pid ? <span className="text-[0.8rem] text-muted">{t("rd.pid", { pid: state.pid })}</span> : null}
               </div>
               {state.launch.tunnelPort && (
                 <div className="flex items-center gap-2 text-[0.85rem] text-fg-2">
-                  <ShieldCheck className="size-4 text-success" /> Tunnelled through the SSH bastion (local port {state.launch.tunnelPort})
+                  <ShieldCheck className="size-4 text-success" /> {t("rd.tunnelled", { port: state.launch.tunnelPort })}
                 </div>
               )}
-              {state.launch.client.kind === "mstsc" && <p className="text-[0.85rem] text-fg-2">Remote Desktop Connection asks for the password in its own window.</p>}
-              <p className="text-[0.82rem] text-muted">Closing this tab ends the remote session.</p>
+              {state.launch.client.kind === "mstsc" && <p className="text-[0.85rem] text-fg-2">{t("rd.mstscPassword")}</p>}
+              <p className="text-[0.82rem] text-muted">{t("rd.closingEnds")}</p>
             </div>
           ) : state.kind === "launching" ? (
             <div className="flex items-center gap-2 text-fg-2">
-              <Loader2 className="size-4 animate-spin" /> Starting {client.data.name}…
+              <Loader2 className="size-4 animate-spin" /> {t("rd.starting", { client: client.data.name })}
             </div>
           ) : state.kind === "exited" ? (
-            <div className={state.message ? "text-error" : "text-fg-2"}>{state.message ?? "The remote session ended."}</div>
+            <div className={state.message ? "text-error" : "text-fg-2"}>{state.message ?? t("rd.sessionEnded")}</div>
           ) : state.kind === "error" ? (
             <div className="text-error">{state.message}</div>
           ) : (
-            <div className="text-fg-2">Client: {client.data.name}</div>
+            <div className="text-fg-2">{t("rd.client", { client: client.data.name })}</div>
           )}
         </div>
 
@@ -127,16 +132,16 @@ export function RdpPanel({ session, onEmbedded }: { session: Session; onEmbedded
         <div className="mt-4 flex justify-end gap-2">
           {onEmbedded && state.kind !== "running" && (
             <Button variant="ghost" onClick={onEmbedded}>
-              <MonitorPlay /> Show in this tab instead
+              <MonitorPlay /> {t("rd.showInTab")}
             </Button>
           )}
           {state.kind === "running" ? (
             <Button variant="secondary" onClick={() => idRef.current && api.rdpStop(idRef.current)}>
-              <Square /> End session
+              <Square /> {t("rd.endSession")}
             </Button>
           ) : (
             <Button disabled={!client.data || state.kind === "launching"} onClick={launch}>
-              <Play /> {state.kind === "idle" ? "Connect" : "Reconnect"}
+              <Play /> {state.kind === "idle" ? t("rd.connect") : t("rd.reconnect")}
             </Button>
           )}
         </div>

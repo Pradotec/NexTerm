@@ -14,18 +14,19 @@ import { SessionIconPicker, HomePicker } from "./AppearanceExtras";
 import { cn } from "@/lib/utils";
 import { writeClipboard } from "@/lib/clipboard";
 import { BackupSettings, UpdateCheck } from "@/features/maintenance/Maintenance";
+import { useT, type MessageKey } from "@/lib/i18n";
 
 type SectionId = "appearance" | "terminal" | "connections" | "security" | "storage" | "shortcuts" | "advanced" | "about";
 
-const SECTIONS: { id: SectionId; label: string; icon: React.ReactNode }[] = [
-  { id: "appearance", label: "Appearance", icon: <Palette /> },
-  { id: "terminal", label: "Terminal", icon: <SquareTerminal /> },
-  { id: "connections", label: "Connections", icon: <Plug /> },
-  { id: "security", label: "Security", icon: <Shield /> },
-  { id: "storage", label: "Storage", icon: <HardDrive /> },
-  { id: "shortcuts", label: "Keyboard shortcuts", icon: <Keyboard /> },
-  { id: "advanced", label: "Advanced", icon: <Wrench /> },
-  { id: "about", label: "About", icon: <Info /> },
+const SECTIONS: { id: SectionId; labelKey: MessageKey; icon: React.ReactNode }[] = [
+  { id: "appearance", labelKey: "settings.section.appearance", icon: <Palette /> },
+  { id: "terminal", labelKey: "settings.section.terminal", icon: <SquareTerminal /> },
+  { id: "connections", labelKey: "settings.section.connections", icon: <Plug /> },
+  { id: "security", labelKey: "settings.section.security", icon: <Shield /> },
+  { id: "storage", labelKey: "settings.section.storage", icon: <HardDrive /> },
+  { id: "shortcuts", labelKey: "settings.section.shortcuts", icon: <Keyboard /> },
+  { id: "advanced", labelKey: "settings.section.advanced", icon: <Wrench /> },
+  { id: "about", labelKey: "settings.section.about", icon: <Info /> },
 ];
 
 
@@ -80,6 +81,7 @@ function SelectSetting({ k, options }: { k: keyof Settings; options: { value: st
 }
 
 export function SettingsView() {
+  const t = useT();
   const [section, setSection] = useState<SectionId>("appearance");
   const [font, setFont] = useSetting("terminal.fontFamily");
   const shells = useShells();
@@ -89,7 +91,7 @@ export function SettingsView() {
   return (
     <div className="flex h-full">
       <aside className="w-56 shrink-0 border-r border-border p-3">
-        <h1 className="px-2 pb-3 text-[1.1rem] font-semibold text-fg">Settings</h1>
+        <h1 className="px-2 pb-3 text-[1.1rem] font-semibold text-fg">{t("settings.title")}</h1>
         {SECTIONS.map((s) => (
           <button
             key={s.id}
@@ -100,34 +102,44 @@ export function SettingsView() {
             )}
           >
             {s.icon}
-            {s.label}
+            {t(s.labelKey)}
           </button>
         ))}
       </aside>
       <div className="min-w-0 flex-1 overflow-y-auto">
         <div className="max-w-3xl px-8 py-6">
-          <h2 className="mb-2 text-[1.15rem] font-semibold text-fg">{SECTIONS.find((s) => s.id === section)?.label}</h2>
+          <h2 className="mb-2 text-[1.15rem] font-semibold text-fg">{t(SECTIONS.find((s) => s.id === section)!.labelKey)}</h2>
 
           {section === "appearance" && (
             <>
-              <h3 className="mt-2 text-[0.95rem] font-semibold text-fg">Layout</h3>
-              <p className="text-[0.8rem] text-fg-2">Where the sessions, tabs and tools sit. Works with any colour design.</p>
+              <h3 className="mt-2 text-[0.95rem] font-semibold text-fg">{t("settings.appearance.layout")}</h3>
+              <p className="text-[0.8rem] text-fg-2">{t("settings.appearance.layoutHint")}</p>
               <LayoutPicker />
-              <h3 className="mt-4 text-[0.95rem] font-semibold text-fg">Colours</h3>
+              <h3 className="mt-4 text-[0.95rem] font-semibold text-fg">{t("settings.appearance.colours")}</h3>
               <DesignPicker />
-              <h3 className="mt-4 text-[0.95rem] font-semibold text-fg">Session icons</h3>
-              <p className="text-[0.8rem] text-fg-2">Colourful protocol tiles for session rows and tabs. Layers on top of any design.</p>
+              <h3 className="mt-4 text-[0.95rem] font-semibold text-fg">{t("settings.appearance.sessionIcons")}</h3>
+              <p className="text-[0.8rem] text-fg-2">{t("settings.appearance.sessionIconsHint")}</p>
               <SessionIconPicker />
-              <h3 className="mt-4 text-[0.95rem] font-semibold text-fg">Home screen</h3>
-              <p className="text-[0.8rem] text-fg-2">What the empty workspace shows.</p>
+              <h3 className="mt-4 text-[0.95rem] font-semibold text-fg">{t("settings.appearance.homeScreen")}</h3>
+              <p className="text-[0.8rem] text-fg-2">{t("settings.appearance.homeScreenHint")}</p>
               <HomePicker />
-              <Row label="Follow Windows light / dark mode" hint="Uses Paper while the system is in light mode, the design above otherwise.">
+              <Row label={t("settings.appearance.language")} hint={t("settings.appearance.languageHint")}>
+                <SelectSetting
+                  k="appearance.language"
+                  options={[
+                    { value: "system", label: t("settings.appearance.languageSystem") },
+                    { value: "en", label: "English" },
+                    { value: "fr", label: "Français" },
+                  ]}
+                />
+              </Row>
+              <Row label={t("settings.appearance.followSystem")} hint={t("settings.appearance.followSystemHint")}>
                 <BoolSetting k="appearance.followSystem" />
               </Row>
-              <Row label="Interface density">
-                <SelectSetting k="appearance.density" options={[{ value: "comfortable", label: "Comfortable" }, { value: "compact", label: "Compact" }]} />
+              <Row label={t("settings.appearance.density")}>
+                <SelectSetting k="appearance.density" options={[{ value: "comfortable", label: t("settings.appearance.densityComfortable") }, { value: "compact", label: t("settings.appearance.densityCompact") }]} />
               </Row>
-              <Row label="Interface font size" hint="In pixels">
+              <Row label={t("settings.appearance.uiFontSize")} hint={t("settings.appearance.uiFontSizeHint")}>
                 <NumberSetting k="appearance.uiFontSize" min={11} max={18} />
               </Row>
             </>
@@ -135,49 +147,49 @@ export function SettingsView() {
 
           {section === "terminal" && (
             <>
-              <Row label="Default local shell">
+              <Row label={t("settings.terminal.defaultShell")}>
                 <SelectSetting
                   k="terminal.defaultShell"
-                  options={[{ value: "", label: "System default" }, ...(shells.data ?? []).map((s) => ({ value: s.id, label: s.name }))]}
+                  options={[{ value: "", label: t("settings.terminal.systemDefault") }, ...(shells.data ?? []).map((s) => ({ value: s.id, label: s.name }))]}
                 />
               </Row>
-              <Row label="Font family" hint="CSS font list; the first installed font is used">
-                <Input aria-label="Terminal font" className="font-mono text-[0.8rem]" value={font} onChange={(e) => setFont(e.target.value)} />
+              <Row label={t("settings.terminal.fontFamily")} hint={t("settings.terminal.fontFamilyHint")}>
+                <Input aria-label={t("settings.terminal.fontAria")} className="font-mono text-[0.8rem]" value={font} onChange={(e) => setFont(e.target.value)} />
               </Row>
-              <Row label="Font size">
+              <Row label={t("settings.terminal.fontSize")}>
                 <NumberSetting k="terminal.fontSize" min={8} max={32} />
               </Row>
-              <Row label="Line height">
+              <Row label={t("settings.terminal.lineHeight")}>
                 <NumberSetting k="terminal.lineHeight" min={1} max={2} step={0.05} />
               </Row>
-              <Row label="Cursor style">
-                <SelectSetting k="terminal.cursorStyle" options={[{ value: "block", label: "Block" }, { value: "bar", label: "Bar" }, { value: "underline", label: "Underline" }]} />
+              <Row label={t("settings.terminal.cursorStyle")}>
+                <SelectSetting k="terminal.cursorStyle" options={[{ value: "block", label: t("settings.terminal.cursorBlock") }, { value: "bar", label: t("settings.terminal.cursorBar") }, { value: "underline", label: t("settings.terminal.cursorUnderline") }]} />
               </Row>
-              <Row label="Blinking cursor">
+              <Row label={t("settings.terminal.cursorBlink")}>
                 <BoolSetting k="terminal.cursorBlink" />
               </Row>
-              <Row label="Scrollback lines">
+              <Row label={t("settings.terminal.scrollback")}>
                 <NumberSetting k="terminal.scrollback" min={0} max={200000} step={1000} />
               </Row>
-              <Row label="GPU rendering (WebGL)" hint="Falls back to the standard renderer automatically. Applies to new terminals.">
+              <Row label={t("settings.terminal.webgl")} hint={t("settings.terminal.webglHint")}>
                 <BoolSetting k="terminal.webgl" />
               </Row>
-              <Row label="Visual bell">
+              <Row label={t("settings.terminal.bell")}>
                 <BoolSetting k="terminal.bell" />
               </Row>
-              <Row label="Copy on select">
+              <Row label={t("settings.terminal.copyOnSelect")}>
                 <BoolSetting k="terminal.copyOnSelect" />
               </Row>
               <Row
-                label="Server status bar"
-                hint="Shows CPU, memory, network, uptime and disks under connected SSH terminals. Uses the terminal's connection: one small read-only command per refresh."
+                label={t("settings.terminal.serverStatusBar")}
+                hint={t("settings.terminal.serverStatusBarHint")}
               >
                 <BoolSetting k="terminal.serverStatusBar" />
               </Row>
-              <Row label="Status bar refresh (seconds)">
+              <Row label={t("settings.terminal.statusRefresh")}>
                 <NumberSetting k="terminal.serverStatusIntervalSecs" min={2} max={60} />
               </Row>
-              <Row label="Default terminal type ($TERM)">
+              <Row label={t("settings.terminal.termType")}>
                 <SelectSetting k="terminal.defaultTerminalType" options={["xterm-256color", "xterm", "vt100", "linux", "screen-256color"].map((v) => ({ value: v, label: v }))} />
               </Row>
             </>
@@ -185,39 +197,39 @@ export function SettingsView() {
 
           {section === "connections" && (
             <>
-              <Row label="Default SSH port">
+              <Row label={t("settings.connections.defaultPort")}>
                 <NumberSetting k="connections.defaultSshPort" min={1} max={65535} />
               </Row>
-              <Row label="Connection timeout" hint="Seconds">
+              <Row label={t("settings.connections.timeout")} hint={t("settings.connections.timeoutHint")}>
                 <NumberSetting k="connections.timeoutSecs" min={1} max={600} />
               </Row>
-              <Row label="Keepalive interval" hint="Seconds, 0 disables">
+              <Row label={t("settings.connections.keepalive")} hint={t("settings.connections.keepaliveHint")}>
                 <NumberSetting k="connections.keepaliveSecs" min={0} max={3600} />
               </Row>
-              <Row label="Default authentication for new sessions">
-                <SelectSetting k="connections.defaultAuth" options={[{ value: "password", label: "Password" }, { value: "key", label: "Private key" }, { value: "agent", label: "SSH agent" }]} />
+              <Row label={t("settings.connections.defaultAuth")}>
+                <SelectSetting k="connections.defaultAuth" options={[{ value: "password", label: t("settings.connections.authPassword") }, { value: "key", label: t("settings.connections.authKey") }, { value: "agent", label: t("settings.connections.authAgent") }]} />
               </Row>
               <p className="pt-3 text-[0.82rem] text-muted">
-                Interactive sessions are never reconnected automatically: after a disconnect, press Enter in the terminal to open a fresh connection, so no command is ever replayed.
+                {t("settings.connections.note")}
               </p>
             </>
           )}
 
           {section === "security" && (
             <>
-              <Row label="Host key policy" hint="Unknown hosts always require explicit confirmation; changed keys are refused.">
-                <span className="text-fg-2">Strict (ask)</span>
+              <Row label={t("settings.security.hostKeyPolicy")} hint={t("settings.security.hostKeyPolicyHint")}>
+                <span className="text-fg-2">{t("settings.security.hostKeyStrict")}</span>
               </Row>
-              <Row label="Confirm before connecting to production">
+              <Row label={t("settings.security.confirmProduction")}>
                 <BoolSetting k="security.confirmProductionConnect" />
               </Row>
               <Row
-                label="Share the clipboard with remote desktops"
-                hint="RDP in a tab: text copied on either side is available on the other. Off: copy and send by hand."
+                label={t("settings.security.clipboardShare")}
+                hint={t("settings.security.clipboardShareHint")}
               >
                 <BoolSetting k="remoteDesktop.clipboardSync" />
               </Row>
-              <Row label="Credential vault" hint="Secrets never touch NexTerm's database">
+              <Row label={t("settings.security.vault")} hint={t("settings.security.vaultHint")}>
                 <span className="text-right text-fg-2">{info.data?.vaultBackend ?? "…"}</span>
               </Row>
             </>
@@ -225,27 +237,27 @@ export function SettingsView() {
 
           {section === "storage" && (
             <>
-              <Row label="Database">
+              <Row label={t("settings.storage.database")}>
                 <span data-selectable className="truncate font-mono text-[0.8rem] text-fg-2" title={info.data?.databasePath}>
                   {info.data?.databasePath}
                 </span>
               </Row>
-              <Row label="Data folder">
-                <Button variant="secondary" size="sm" onClick={() => info.data && writeClipboard(info.data.dataDir).then(() => toast.success("Path copied"))}>
-                  Copy path
+              <Row label={t("settings.storage.dataFolder")}>
+                <Button variant="secondary" size="sm" onClick={() => info.data && writeClipboard(info.data.dataDir).then(() => toast.success(t("common.pathCopied")))}>
+                  {t("settings.storage.copyPath")}
                 </Button>
               </Row>
-              <Row label="History retention" hint="Days, 0 keeps everything. Applied at startup.">
+              <Row label={t("settings.storage.retention")} hint={t("settings.storage.retentionHint")}>
                 <NumberSetting k="history.retentionDays" min={0} max={3650} />
               </Row>
-              <Row label="Command history" hint="Record commands sent through explicit command-execution features">
+              <Row label={t("settings.storage.commandHistory")} hint={t("settings.storage.commandHistoryHint")}>
                 <BoolSetting k="history.commandHistory" />
               </Row>
-              <Row label="Restore tabs on startup" hint="Reopens views such as Dashboard or Settings. Terminal tabs never reconnect automatically.">
+              <Row label={t("settings.storage.restoreTabs")} hint={t("settings.storage.restoreTabsHint")}>
                 <BoolSetting k="workspace.restoreTabs" />
               </Row>
-              <p className="pt-3 text-[0.82rem] text-muted">Session import/export is available from the sidebar menu. Exports never contain passwords or keys.</p>
-              <h3 className="pt-5 text-[0.95rem] font-semibold text-fg">Backup &amp; restore</h3>
+              <p className="pt-3 text-[0.82rem] text-muted">{t("settings.storage.importExportNote")}</p>
+              <h3 className="pt-5 text-[0.95rem] font-semibold text-fg">{t("settings.storage.backupRestore")}</h3>
               <BackupSettings />
             </>
           )}
@@ -254,20 +266,20 @@ export function SettingsView() {
 
           {section === "advanced" && (
             <>
-              <Row label="Debug logging" hint="Set NEXTERM_LOG=debug to enable verbose native logs. Secrets are never logged.">
+              <Row label={t("settings.advanced.debug")} hint={t("settings.advanced.debugHint")}>
                 <BoolSetting k="advanced.debugLogs" />
               </Row>
-              <Row label="Reset all settings">
+              <Row label={t("settings.advanced.resetAll")}>
                 <Button
                   variant="danger"
                   size="sm"
                   onClick={async () => {
-                    if (!(await confirmDialog({ title: "Reset all settings?", message: "Settings return to their defaults. Sessions and credentials are not affected.", confirmLabel: "Reset", danger: true }))) return;
+                    if (!(await confirmDialog({ title: t("settings.advanced.confirmResetTitle"), message: t("settings.advanced.confirmResetMessage"), confirmLabel: t("common.reset"), danger: true }))) return;
                     await reset();
-                    toast.success("Settings reset");
+                    toast.success(t("settings.advanced.resetDone"));
                   }}
                 >
-                  Reset
+                  {t("common.reset")}
                 </Button>
               </Row>
             </>
@@ -276,11 +288,9 @@ export function SettingsView() {
           {section === "about" && (
             <div className="space-y-2 pt-2 text-fg-2" data-selectable>
               <div className="text-[1.05rem] font-semibold text-fg">NexTerm {info.data?.version}</div>
-              <div>One workspace. Every server.</div>
-              <div>
-                Platform: {info.data?.os} {info.data?.arch}
-              </div>
-              <div>Logs and crash reports: {info.data?.logDir}</div>
+              <div>{t("dashboard.tagline")}</div>
+              <div>{t("settings.about.platform", { os: info.data?.os ?? "", arch: info.data?.arch ?? "" })}</div>
+              <div>{t("settings.about.logs", { dir: info.data?.logDir ?? "" })}</div>
               <div className="pt-3">
                 <UpdateCheck />
               </div>

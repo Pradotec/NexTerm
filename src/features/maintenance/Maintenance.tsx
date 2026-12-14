@@ -13,9 +13,16 @@ import { formatBytes } from "@/features/sftp/fs";
 import { formatRelative } from "@/lib/utils";
 import type { BackupInfo } from "@/types";
 import { useAppInfo } from "@/hooks/useData";
+import { t, useT } from "@/lib/i18n";
 
 const counts = (b: BackupInfo) =>
-  `${b.sessions} session${b.sessions === 1 ? "" : "s"}, ${b.folders} folder${b.folders === 1 ? "" : "s"}, ${b.sshKeys} SSH key${b.sshKeys === 1 ? "" : "s"}, ${b.tunnels} tunnel${b.tunnels === 1 ? "" : "s"}, ${b.macros} macro${b.macros === 1 ? "" : "s"}`;
+  [
+    t("maint.countSessions", { count: b.sessions }),
+    t("maint.countFolders", { count: b.folders }),
+    t("maint.countSshKeys", { count: b.sshKeys }),
+    t("maint.countTunnels", { count: b.tunnels }),
+    t("maint.countMacros", { count: b.macros }),
+  ].join(", ");
 
 /** Asks, stages the restore, then restarts NexTerm so the backup is applied before the database opens. */
 export async function restoreFrom(path: string) {
@@ -23,28 +30,29 @@ export async function restoreFrom(path: string) {
   try {
     info = await api.backupInspect(path);
   } catch (e) {
-    toast.error("Cannot restore this file", { description: toAppError(e).message });
+    toast.error(t("maint.cannotRestore"), { description: toAppError(e).message });
     return false;
   }
   const ok = await confirmDialog({
-    title: "Restore this backup?",
-    message: `${counts(info)}.\n\nNexTerm restarts and replaces all current sessions, folders, settings and history with the backup. The current database is kept next to it (nexterm.pre-restore-….db). Passwords stay in your system vault: on another computer they must be entered again.`,
-    confirmLabel: "Restore and restart",
+    title: t("maint.confirmRestoreTitle"),
+    message: t("maint.confirmRestoreMessage", { counts: counts(info) }),
+    confirmLabel: t("maint.restoreAndRestart"),
     danger: true,
   });
   if (!ok) return false;
   try {
     await api.backupRestore(path);
-    toast.success("Restore scheduled — restarting…");
+    toast.success(t("maint.restoreScheduled"));
     await relaunchApp();
     return true;
   } catch (e) {
-    toast.error("Restore failed", { description: toAppError(e).message });
+    toast.error(t("maint.restoreFailed"), { description: toAppError(e).message });
     return false;
   }
 }
 
 export function BackupSettings() {
+  const t = useT();
   const qc = useQueryClient();
   const autos = useQuery({ queryKey: ["backups", "auto"], queryFn: api.backupListAuto });
   const [busy, setBusy] = useState(false);
@@ -56,10 +64,10 @@ export function BackupSettings() {
     setBusy(true);
     try {
       const info = await api.backupCreate(path);
-      toast.success("Backup saved", { description: `${counts(info)} · ${formatBytes(info.bytes)}` });
+      toast.success(t("maint.backupSaved"), { description: `${counts(info)} · ${formatBytes(info.bytes)}` });
       qc.invalidateQueries({ queryKey: ["backups"] });
     } catch (e) {
-      toast.error("Backup failed", { description: toAppError(e).message });
+      toast.error(t("maint.backupFailed"), { description: toAppError(e).message });
     } finally {
       setBusy(false);
     }
@@ -69,7 +77,7 @@ export function BackupSettings() {
     <div className="space-y-3 py-3">
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="secondary" size="sm" disabled={busy || !desktop} onClick={backupNow}>
-          {busy ? <Loader2 className="animate-spin" /> : <HardDriveDownload />} Back up now…
+          {busy ? <Loader2 className="animate-spin" /> : <HardDriveDownload />} {t("maint.backupNow")}
         </Button>
         <Button
           variant="secondary"
@@ -80,27 +88,25 @@ export function BackupSettings() {
             if (p) await restoreFrom(p);
           }}
         >
-          <ArchiveRestore /> Restore from file…
+          <ArchiveRestore /> {t("maint.restoreFromFile")}
         </Button>
       </div>
-      <p className="text-[0.82rem] text-muted">
-        Backups contain sessions, folders, SSH key metadata, tunnels, macros, settings and history. Passwords and passphrases are never included: they stay in the system credential vault. NexTerm also keeps one automatic backup per day (last 7).
-      </p>
+      <p className="text-[0.82rem] text-muted">{t("maint.backupNote")}</p>
       <div>
-        <div className="mb-1 text-[0.78rem] font-semibold text-muted uppercase">Automatic backups</div>
+        <div className="mb-1 text-[0.78rem] font-semibold text-muted uppercase">{t("maint.autoBackups")}</div>
         {(autos.data ?? []).length === 0 ? (
-          <div className="text-[0.85rem] text-fg-2">None yet — the first one is made at the next start.</div>
+          <div className="text-[0.85rem] text-fg-2">{t("maint.noAutoBackups")}</div>
         ) : (
           <ul className="divide-y divide-border/60 rounded-md border border-border">
             {(autos.data ?? []).map((b) => (
               <li key={b.path} className="flex items-center gap-3 px-3 py-1.5 text-[0.85rem]">
                 <span className="font-mono text-fg">{b.path.split(/[\\/]/).pop()}</span>
                 <span className="flex-1 truncate text-fg-2">
-                  {b.sessions} sessions · {formatBytes(b.bytes)}
+                  {t("maint.countSessions", { count: b.sessions })} · {formatBytes(b.bytes)}
                   {b.modified ? ` · ${formatRelative(b.modified)}` : ""}
                 </span>
                 <Button size="sm" variant="ghost" onClick={() => restoreFrom(b.path)}>
-                  Restore…
+                  {t("maint.restore")}
                 </Button>
               </li>
             ))}
@@ -114,15 +120,11 @@ export function BackupSettings() {
 /** "Check for updates" — only signed releases are installed (Tauri updater). */
 export function UpdateCheck() {
   const [state, setState] = useState<{ status: "idle" | "checking" | "none" | "available" | "installing" | "error"; version?: string; notes?: string; error?: string }>({ status: "idle" });
+  const t = useT();
   const info = useAppInfo();
-  if (!isTauri()) return <div className="text-[0.85rem] text-muted">Updates are checked in the desktop app.</div>;
+  if (!isTauri()) return <div className="text-[0.85rem] text-muted">{t("maint.updatesDesktop")}</div>;
   if (info.data && !info.data.updatesConfigured)
-    return (
-      <div className="text-[0.85rem] text-fg-2">
-        Automatic updates are not enabled in this build (no update signing key). Install new versions with the latest
-        installer.
-      </div>
-    );
+    return <div className="text-[0.85rem] text-fg-2">{t("maint.updatesDisabled")}</div>;
   const check = async () => {
     setState({ status: "checking" });
     try {
@@ -130,7 +132,11 @@ export function UpdateCheck() {
       const u = await check();
       if (!u) return setState({ status: "none" });
       setState({ status: "available", version: u.version, notes: u.body ?? undefined });
-      const ok = await confirmDialog({ title: `Install NexTerm ${u.version}?`, message: `${u.body ?? ""}\n\nThe update is verified against NexTerm's signing key before it is installed. Open sessions are closed when NexTerm restarts.`, confirmLabel: "Install and restart" });
+      const ok = await confirmDialog({
+        title: t("maint.installTitle", { version: u.version }),
+        message: t("maint.installMessage", { notes: u.body ?? "" }),
+        confirmLabel: t("maint.installAndRestart"),
+      });
       if (!ok) return;
       setState({ status: "installing", version: u.version });
       await u.downloadAndInstall();
@@ -142,12 +148,12 @@ export function UpdateCheck() {
   return (
     <div className="flex items-center gap-3">
       <Button size="sm" variant="secondary" onClick={check} disabled={state.status === "checking" || state.status === "installing"}>
-        {state.status === "checking" || state.status === "installing" ? <Loader2 className="animate-spin" /> : <DownloadCloud />} Check for updates
+        {state.status === "checking" || state.status === "installing" ? <Loader2 className="animate-spin" /> : <DownloadCloud />} {t("maint.checkUpdates")}
       </Button>
       <span className="text-[0.85rem] text-fg-2">
-        {state.status === "none" && "NexTerm is up to date."}
-        {state.status === "available" && `Version ${state.version} is available.`}
-        {state.status === "installing" && `Installing ${state.version}…`}
+        {state.status === "none" && t("maint.upToDate")}
+        {state.status === "available" && t("maint.versionAvailable", { version: state.version ?? "" })}
+        {state.status === "installing" && t("maint.installing", { version: state.version ?? "" })}
         {state.status === "error" && <span className="text-error">{state.error}</span>}
       </span>
     </div>
@@ -162,10 +168,13 @@ export function CrashNotice() {
       .then((reports) => {
         if (!reports.length) return;
         const r = reports[0];
-        toast.warning("NexTerm closed unexpectedly last time", {
-          description: `A crash report was saved on this computer (nothing was sent). ${r.summary}`,
+        toast.warning(t("maint.crashTitle"), {
+          description: t("maint.crashDesc", { summary: r.summary }),
           duration: 20_000,
-          action: { label: "Copy report path", onClick: () => writeClipboard(r.path).then(() => toast.success("Path copied")) },
+          action: {
+            label: t("maint.copyReportPath"),
+            onClick: () => writeClipboard(r.path).then(() => toast.success(t("common.pathCopied"))),
+          },
           onDismiss: () => void api.crashReportsDismiss(),
           onAutoClose: () => void api.crashReportsDismiss(),
         });
@@ -202,12 +211,12 @@ export class ViewErrorBoundary extends Component<{ children: React.ReactNode; na
         <div className="max-w-md rounded-lg border border-border bg-sidebar p-6">
           <div className="flex items-center gap-2 text-warning">
             <AlertTriangle className="size-5" />
-            <h2 className="font-semibold text-fg">This view stopped working</h2>
+            <h2 className="font-semibold text-fg">{t("maint.viewStopped")}</h2>
           </div>
-          <p className="mt-2 text-fg-2">Other tabs and connections are not affected. The error was written to NexTerm's log.</p>
+          <p className="mt-2 text-fg-2">{t("maint.viewStoppedDesc")}</p>
           <pre className="mt-3 max-h-32 overflow-auto rounded bg-bg p-2 font-mono text-[0.78rem] text-error">{this.state.error.message}</pre>
           <Button className="mt-3" size="sm" onClick={() => this.setState({ error: null })}>
-            <RefreshCw /> Reload view
+            <RefreshCw /> {t("maint.reloadView")}
           </Button>
         </div>
       </div>

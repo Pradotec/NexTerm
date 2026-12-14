@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useT } from "@/lib/i18n";
 
 export interface Series {
   label: string;
@@ -33,6 +34,7 @@ export function TimeChart({
   max?: number;
   format: (v: number) => string;
 }) {
+  const t = useT();
   const ref = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(400);
   const [hover, setHover] = useState<number | null>(null);
@@ -104,9 +106,9 @@ export function TimeChart({
       </figcaption>
       <div ref={ref} className="relative">
         {n === 0 ? (
-          <div className="flex h-[150px] items-center justify-center text-[0.85rem] text-muted">Waiting for samples…</div>
+          <div className="flex h-[150px] items-center justify-center text-[0.85rem] text-muted">{t("monitor.waiting")}</div>
         ) : (
-          <svg width={w} height={H} onPointerMove={onMove} onPointerLeave={() => setHover(null)} role="img" aria-label={`${title} chart`}>
+          <svg width={w} height={H} onPointerMove={onMove} onPointerLeave={() => setHover(null)} role="img" aria-label={title}>
             {[0, 0.5, 1].map((f) => (
               <g key={f}>
                 <line x1={PAD.l} x2={w - PAD.r} y1={y(top * f)} y2={y(top * f)} stroke="var(--nx-border)" strokeWidth={1} strokeDasharray={f === 0 ? undefined : "2 4"} />

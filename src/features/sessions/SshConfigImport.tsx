@@ -9,10 +9,12 @@ import { api } from "@/lib/ipc";
 import { errorMessage } from "@/lib/errors";
 import { folderPath } from "@/lib/sessions";
 import { cn } from "@/lib/utils";
+import { useT } from "@/lib/i18n";
 import type { SshConfigPreview } from "@/types";
 
 /** Imports hosts from an OpenSSH client configuration (default ~/.ssh/config). */
 export function SshConfigImportDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
+  const t = useT();
   const [path, setPath] = useState("");
   const [preview, setPreview] = useState<SshConfigPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -50,7 +52,7 @@ export function SshConfigImportDialog({ open, onOpenChange }: { open: boolean; o
 
   const browse = async () => {
     const { pickFile } = await import("@/lib/dialogs");
-    const p = await pickFile("Choose an OpenSSH config file");
+    const p = await pickFile(t("sshImport.pickTitle"));
     if (p) load(p);
   };
 
@@ -59,12 +61,12 @@ export function SshConfigImportDialog({ open, onOpenChange }: { open: boolean; o
     try {
       const r = await api.sshConfigImport(path || null, [...selected], folderId || null);
       invalidate();
-      toast.success(`Imported ${r.sessions} session(s) from the SSH config`, {
+      toast.success(t("sshImport.imported", { count: r.sessions }), {
         description: r.skipped.length ? r.skipped.slice(0, 4).join("\n") : undefined,
       });
       onOpenChange(false);
     } catch (e) {
-      toast.error("Import failed", { description: errorMessage(e) });
+      toast.error(t("sshImport.failed"), { description: errorMessage(e) });
     } finally {
       setImporting(false);
     }
@@ -82,13 +84,13 @@ export function SshConfigImportDialog({ open, onOpenChange }: { open: boolean; o
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        title="Import from OpenSSH config"
-        description="Hosts from ~/.ssh/config become SSH sessions. Nothing in the file is executed."
+        title={t("sshImport.title")}
+        description={t("sshImport.description")}
         className="w-[720px]"
       >
         <DialogBody className="space-y-3">
           <div className="flex items-end gap-2">
-            <Field label="Configuration file" htmlFor="sshcfg-path" className="flex-1">
+            <Field label={t("sshImport.configFile")} htmlFor="sshcfg-path" className="flex-1">
               <Input
                 id="sshcfg-path"
                 value={path}
@@ -98,21 +100,21 @@ export function SshConfigImportDialog({ open, onOpenChange }: { open: boolean; o
               />
             </Field>
             <Button variant="secondary" onClick={() => load(path)} disabled={loading}>
-              Reload
+              {t("common.reload")}
             </Button>
-            <Button variant="secondary" onClick={browse} aria-label="Browse for a config file">
+            <Button variant="secondary" onClick={browse} aria-label={t("sshImport.browse")}>
               <FolderOpen />
             </Button>
           </div>
 
           {loading ? (
             <div className="flex items-center gap-2 py-6 text-fg-2">
-              <Loader2 className="size-4 animate-spin text-accent" /> Reading…
+              <Loader2 className="size-4 animate-spin text-accent" /> {t("common.reading")}
             </div>
           ) : error ? (
             <div className="rounded-md border border-error/40 bg-error/10 p-3 text-[0.88rem] text-error">{error}</div>
           ) : preview && preview.hosts.length === 0 ? (
-            <div className="py-6 text-center text-[0.88rem] text-muted">No concrete Host entries found in this file.</div>
+            <div className="py-6 text-center text-[0.88rem] text-muted">{t("sshImport.noHosts")}</div>
           ) : preview ? (
             <div className="max-h-[46vh] overflow-auto rounded-md border border-border">
               <table className="w-full text-[0.85rem]">
@@ -121,7 +123,7 @@ export function SshConfigImportDialog({ open, onOpenChange }: { open: boolean; o
                     <th className="w-8 px-2 py-1.5">
                       <input
                         type="checkbox"
-                        aria-label="Select all hosts"
+                        aria-label={t("sshImport.selectAll")}
                         checked={preview.hosts.every((h) => selected.has(h.alias) || existing.has(h.alias.toLowerCase()))}
                         onChange={(e) =>
                           setSelected(
@@ -134,10 +136,10 @@ export function SshConfigImportDialog({ open, onOpenChange }: { open: boolean; o
                         }
                       />
                     </th>
-                    <th className="px-2 py-1.5 font-medium">Host</th>
-                    <th className="px-2 py-1.5 font-medium">Address</th>
-                    <th className="px-2 py-1.5 font-medium">User</th>
-                    <th className="px-2 py-1.5 font-medium">Via</th>
+                    <th className="px-2 py-1.5 font-medium">{t("sshImport.colHost")}</th>
+                    <th className="px-2 py-1.5 font-medium">{t("sshImport.colAddress")}</th>
+                    <th className="px-2 py-1.5 font-medium">{t("sshImport.colUser")}</th>
+                    <th className="px-2 py-1.5 font-medium">{t("sshImport.colVia")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -148,7 +150,7 @@ export function SshConfigImportDialog({ open, onOpenChange }: { open: boolean; o
                         <td className="px-2 py-1.5">
                           <input
                             type="checkbox"
-                            aria-label={`Import ${h.alias}`}
+                            aria-label={t("sshImport.importAria", { alias: h.alias })}
                             disabled={dup}
                             checked={selected.has(h.alias)}
                             onChange={() => toggle(h.alias)}
@@ -156,11 +158,11 @@ export function SshConfigImportDialog({ open, onOpenChange }: { open: boolean; o
                         </td>
                         <td className="px-2 py-1.5">
                           <div className="font-medium text-fg">{h.alias}</div>
-                          {dup && <div className="text-[0.76rem] text-muted">Already in NexTerm</div>}
+                          {dup && <div className="text-[0.76rem] text-muted">{t("sshImport.alreadyPresent")}</div>}
                           {h.unsupported.length > 0 && (
                             <div className="mt-0.5 flex items-start gap-1 text-[0.76rem] text-warning" title={h.unsupported.join("\n")}>
                               <AlertTriangle className="mt-0.5 size-3 shrink-0" />
-                              <span>Not imported: {h.unsupported.map((u) => u.split(" ")[0]).join(", ")}</span>
+                              <span>{t("sshImport.notImported", { items: h.unsupported.map((u) => u.split(" ")[0]).join(", ") })}</span>
                             </div>
                           )}
                         </td>
@@ -169,7 +171,7 @@ export function SshConfigImportDialog({ open, onOpenChange }: { open: boolean; o
                           {h.port && h.port !== 22 ? `:${h.port}` : ""}
                           {h.identityFile && (
                             <div className="truncate text-[0.74rem] text-muted" title={h.identityFile}>
-                              key: {h.identityFile.split(/[\\/]/).pop()}
+                              {t("sshImport.keyLabel", { name: h.identityFile.split(/[\\/]/).pop() ?? "" })}
                             </div>
                           )}
                         </td>
@@ -183,9 +185,9 @@ export function SshConfigImportDialog({ open, onOpenChange }: { open: boolean; o
             </div>
           ) : null}
 
-          <Field label="Put the new sessions in" htmlFor="sshcfg-folder">
+          <Field label={t("sshImport.putIn")} htmlFor="sshcfg-folder">
             <Select id="sshcfg-folder" value={folderId} onChange={(e) => setFolderId(e.target.value)}>
-              <option value="">(root)</option>
+              <option value="">{t("common.root")}</option>
               {folders.map((f) => (
                 <option key={f.id} value={f.id}>
                   {folderPath(folders, f.id)}
@@ -193,17 +195,14 @@ export function SshConfigImportDialog({ open, onOpenChange }: { open: boolean; o
               ))}
             </Select>
           </Field>
-          <p className="text-[0.8rem] text-muted">
-            Passwords are never in an SSH config: sessions without a key file ask for one at the first connection.
-            ProxyJump hosts are linked as bastions.
-          </p>
+          <p className="text-[0.8rem] text-muted">{t("sshImport.note")}</p>
         </DialogBody>
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            Cancel
+            {t("common.cancel")}
           </Button>
           <Button onClick={doImport} disabled={!preview || selected.size === 0 || importing}>
-            <FileCode2 /> Import {selected.size} host{selected.size === 1 ? "" : "s"}
+            <FileCode2 /> {t("sshImport.importHosts", { count: selected.size })}
           </Button>
         </DialogFooter>
       </DialogContent>

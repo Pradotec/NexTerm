@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { IconBadge, ProtocolIcon, SessionBadge } from "@/features/sessions/SessionIcon";
 import { connectSession, openLocalShell } from "@/features/sessions/connect";
 import { useConnectedSessionIds } from "./online";
+import { useT, type MessageKey, type TFunction } from "@/lib/i18n";
 
 function tint(hex: string, a: number) {
   return `color-mix(in srgb, ${hex} ${Math.round(a * 100)}%, transparent)`;
@@ -36,14 +37,17 @@ function ZoneColumn({
   online,
   alerts,
   onAdd,
+  t,
 }: {
   env: (typeof ENVIRONMENTS)[number];
   sessions: Session[];
   online: Set<string>;
   alerts: number | null;
   onAdd: () => void;
+  t: TFunction;
 }) {
   const c = env.color;
+  const envLabel = t(`env.${env.value}` as MessageKey);
   const onlineCount = sessions.filter((s) => online.has(s.id)).length;
   return (
     <div className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-secondary">
@@ -57,18 +61,18 @@ function ZoneColumn({
             <Layers className="size-full" />
           </IconBadge>
           <div className="min-w-0">
-            <div className="text-[0.95rem] font-bold text-fg">{env.label}</div>
+            <div className="text-[0.95rem] font-bold text-fg">{envLabel}</div>
             <div className="text-[0.72rem] text-fg-2">
-              {sessions.length} host{sessions.length === 1 ? "" : "s"} · {onlineCount} online
+              {t("zones.hostsOnline", { hosts: t("zones.hostsCount", { count: sessions.length }), online: onlineCount })}
             </div>
           </div>
         </div>
         <div className="relative mt-3 flex gap-2">
-          <Stat value={sessions.length} label="Hosts" />
-          <Stat value={onlineCount} label="Online" color={onlineCount ? "var(--nx-success)" : "var(--nx-muted)"} />
+          <Stat value={sessions.length} label={t("zones.hosts")} />
+          <Stat value={onlineCount} label={t("zones.online")} color={onlineCount ? "var(--nx-success)" : "var(--nx-muted)"} />
           <Stat
             value={alerts === null ? "—" : alerts}
-            label="Alerts"
+            label={t("zones.alerts")}
             color={alerts ? "var(--nx-warning)" : "var(--nx-muted)"}
           />
         </div>
@@ -79,7 +83,7 @@ function ZoneColumn({
             key={s.id}
             type="button"
             onClick={() => connectSession(s)}
-            title={`Connect to ${s.name}`}
+            title={t("zones.connectTo", { name: s.name })}
             className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-panel"
           >
             <SessionBadge protocol={s.protocol} environment={s.environment} size={30} showEnv />
@@ -89,7 +93,7 @@ function ZoneColumn({
                 {s.favorite && <Star className="size-3 shrink-0 fill-warning text-warning" />}
               </span>
               <span className="block truncate font-mono text-[0.68rem] text-muted">
-                {protocolLabel(s.protocol)} · {sessionAddress(s)}
+                {s.protocol === "local" ? t("protocol.local") : protocolLabel(s.protocol)} · {sessionAddress(s)}
               </span>
             </span>
             <span
@@ -104,13 +108,14 @@ function ZoneColumn({
         className="flex items-center gap-1.5 border-t border-border px-3 py-2.5 text-[0.78rem] font-semibold hover:bg-panel"
         style={{ color: c }}
       >
-        <Plus className="size-3.5" /> Add to {env.label}
+        <Plus className="size-3.5" /> {t("zones.addTo", { env: envLabel })}
       </button>
     </div>
   );
 }
 
 export function Zones() {
+  const t = useT();
   const sessions = useSessions();
   const openEditor = useUi((s) => s.openEditor);
   const filter = useUi((s) => s.sessionFilter);
@@ -148,15 +153,15 @@ export function Zones() {
     <div className="flex h-full flex-col overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 px-8 pt-6 pb-2">
         <h1 className="text-[1.35rem] font-bold text-fg">
-          Workspace <span className="ml-1 text-[0.95rem] font-medium text-muted">· {all.length} sessions</span>
+          {t("zones.workspace")} <span className="ml-1 text-[0.95rem] font-medium text-muted">{t("zones.sessionsSuffix", { count: all.length })}</span>
         </h1>
         <div className="flex w-[340px] max-w-full items-center gap-2 rounded-xl border border-border bg-secondary px-3.5 py-2.5 text-muted">
           <Search className="size-4" />
           <input
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
-            placeholder="Search or run a command…"
-            aria-label="Search sessions"
+            placeholder={t("zones.searchPlaceholder")}
+            aria-label={t("zones.searchAria")}
             spellCheck={false}
             className="min-w-0 flex-1 bg-transparent text-[0.9rem] text-fg outline-none placeholder:text-muted"
           />
@@ -164,7 +169,7 @@ export function Zones() {
       </div>
 
       <div className="px-8 pt-3">
-        <div className="mb-2.5 text-[0.7rem] font-bold tracking-wide text-muted uppercase">Quick launch</div>
+        <div className="mb-2.5 text-[0.7rem] font-bold tracking-wide text-muted uppercase">{t("zones.quickLaunch")}</div>
         <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4 xl:grid-cols-7">
           {QUICK.map((p) => {
             const hue = protocolHue(p);
@@ -181,7 +186,7 @@ export function Zones() {
                 >
                   <ProtocolIcon protocol={p} className="size-5" />
                 </span>
-                <span className="text-[0.78rem] font-semibold text-fg">{protocolLabel(p)}</span>
+                <span className="text-[0.78rem] font-semibold text-fg">{p === "local" ? t("protocol.local") : protocolLabel(p)}</span>
               </button>
             );
           })}
@@ -192,7 +197,7 @@ export function Zones() {
         {zones.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 text-center text-fg-2">
             <Layers className="size-10 text-muted" />
-            No sessions yet. Create one to populate the zones.
+            {t("zones.noSessions")}
           </div>
         ) : (
           <div
@@ -207,6 +212,7 @@ export function Zones() {
                 online={online}
                 alerts={alertsByEnv === null ? null : (alertsByEnv[env.value] ?? 0)}
                 onAdd={() => openEditor({ mode: "new" })}
+                t={t}
               />
             ))}
           </div>

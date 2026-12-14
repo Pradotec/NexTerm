@@ -57,7 +57,7 @@ export interface Tab {
   dirty?: boolean;
 }
 
-const SINGLETON_TITLES: Partial<Record<ViewKind, string>> = {
+export const SINGLETON_TITLES: Partial<Record<ViewKind, string>> = {
   dashboard: "Dashboard",
   settings: "Settings",
   history: "History",

@@ -5,13 +5,14 @@ import type { Session } from "@/types";
 import { useWorkspace } from "@/stores/workspace";
 import { useSettings } from "@/stores/settings";
 import type { MenuEntry } from "@/components/ui/menu";
+import { t } from "@/lib/i18n";
 
 function confirmProduction(session: Session): boolean {
   const settings = useSettings.getState().values;
   return !(
     session.environment === "production" &&
     settings["security.confirmProductionConnect"] &&
-    !window.confirm(`"${session.name}" is a PRODUCTION server.\n\nOpen a connection?`)
+    !window.confirm(t("connect.confirmProduction", { name: session.name }))
   );
 }
 
@@ -20,8 +21,8 @@ export function openSftp(session: Session): string | null {
   if (!confirmProduction(session)) return null;
   // Plain FTP sends credentials and data in clear text; warn like Telnet.
   if (session.protocol === "ftp" && !session.options.ftps) {
-    toast.warning("FTP is not encrypted", {
-      description: `Everything sent to "${session.name}", the password included, crosses the network in clear text. Turn on FTPS (explicit TLS) in the session, or use SFTP instead.`,
+    toast.warning(t("connect.ftpNotEncrypted"), {
+      description: t("connect.ftpNotEncryptedDesc", { name: session.name }),
     });
   }
   return useWorkspace.getState().openSessionView("sftp", session.name, {
@@ -34,7 +35,7 @@ export function openSftp(session: Session): string | null {
 
 /** Opens the monitoring tab. Monitoring itself only starts on the user's request. */
 export function openMonitor(session: Session): string {
-  return useWorkspace.getState().openSessionView("monitor", `${session.name} · monitor`, {
+  return useWorkspace.getState().openSessionView("monitor", t("connect.monitorSuffix", { name: session.name }), {
     sessionId: session.id,
     environment: session.environment,
     protocol: session.protocol,
@@ -46,13 +47,13 @@ export function openMonitor(session: Session): string {
 export function sessionExtraActions(session: Session): MenuEntry[] {
   const out: MenuEntry[] = [];
   if (session.protocol === "ssh" || session.protocol === "sftp") {
-    out.push({ label: "Open SFTP browser", icon: createElement(FolderTree), onSelect: () => openSftp(session) });
+    out.push({ label: t("connect.openSftp"), icon: createElement(FolderTree), onSelect: () => openSftp(session) });
   }
   if (session.protocol === "ftp") {
-    out.push({ label: "Open FTP browser", icon: createElement(FolderTree), onSelect: () => openSftp(session) });
+    out.push({ label: t("connect.openFtp"), icon: createElement(FolderTree), onSelect: () => openSftp(session) });
   }
   if (session.protocol === "ssh") {
-    out.push({ label: "Monitor server", icon: createElement(Activity), onSelect: () => openMonitor(session) });
+    out.push({ label: t("connect.monitorServer"), icon: createElement(Activity), onSelect: () => openMonitor(session) });
   }
   return out;
 }
@@ -71,7 +72,7 @@ export function connectSession(session: Session): string | null {
   }
   if (!confirmProduction(session)) return null;
   if (session.protocol === "telnet" && !session.options.jumpHost?.sessionId) {
-    toast.warning("Telnet is not encrypted", { description: `Everything typed in "${session.name}", passwords included, crosses the network in clear text. Prefer SSH, or route it through an SSH bastion.` });
+    toast.warning(t("connect.telnetNotEncrypted"), { description: t("connect.telnetNotEncryptedDesc", { name: session.name }) });
   }
   const ws = useWorkspace.getState();
   const meta = { sessionId: session.id, environment: session.environment, protocol: session.protocol, color: session.color };

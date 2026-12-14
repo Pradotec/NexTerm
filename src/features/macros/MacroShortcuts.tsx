@@ -9,7 +9,8 @@ import { leaves, useWorkspace } from "@/stores/workspace";
 import { useTerminals } from "@/stores/terminals";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogFooter } from "@/components/ui/dialog";
-import { CONDITIONAL_TERMINAL_MESSAGE, hasConditions, previewLines } from "@/features/multi-exec/targets";
+import { hasConditions, previewLines } from "@/features/multi-exec/targets";
+import { t as tt, useT } from "@/lib/i18n";
 import type { Macro } from "@/types";
 
 interface Pending {
@@ -28,7 +29,7 @@ function activeTargets(): { ids: string[]; label: string } {
   const t = useTerminals.getState();
   const panes = t.syncInput ? leaves(tab.root).map((l) => l.id) : [tab.activePaneId ?? leaves(tab.root)[0].id];
   const ids = panes.map((p) => t.panes[p]).filter((p) => p?.status === "connected" && p.terminalId).map((p) => p!.terminalId!);
-  return { ids, label: t.syncInput ? `${tab.title} (all panes)` : tab.title };
+  return { ids, label: t.syncInput ? tt("macroRun.allPanes", { title: tab.title }) : tab.title };
 }
 
 /**
@@ -36,6 +37,7 @@ function activeTargets(): { ids: string[]; label: string } {
  * a preview of the commands and the target terminal, and Enter confirms.
  */
 export function MacroShortcutHost() {
+  const tr = useT();
   const macros = useMacros();
   const [pending, setPending] = useState<Pending | null>(null);
 
@@ -48,12 +50,12 @@ export function MacroShortcutHost() {
       e.preventDefault();
       e.stopPropagation();
       if (hasConditions(m.steps)) {
-        toast.warning(`Macro "${m.name}" not run`, { description: CONDITIONAL_TERMINAL_MESSAGE });
+        toast.warning(tt("macroRun.notRun", { name: m.name }), { description: tt("exec.conditionalMessage") });
         return;
       }
       const { ids, label } = activeTargets();
       if (!ids.length) {
-        toast.warning(`Macro "${m.name}" not run`, { description: "Focus a connected terminal first." });
+        toast.warning(tt("macroRun.notRun", { name: m.name }), { description: tt("macroRun.focusFirst") });
         return;
       }
       const dangerous = await api.checkDangerous(m.steps.filter((s) => s.kind === "command").map((s) => s.value)).catch(() => null);
@@ -77,7 +79,7 @@ export function MacroShortcutHost() {
         const missed = await api.terminalsBroadcast(live, `${step.value}\r`, !!dangerous, "macro");
         live = live.filter((id) => !missed.includes(id));
         if (!live.length) {
-          toast.warning(`Macro "${macro.name}" stopped`, { description: "The terminal disconnected." });
+          toast.warning(tt("macroRun.stopped", { name: macro.name }), { description: tt("macroRun.disconnected") });
           return;
         }
       }
@@ -89,17 +91,21 @@ export function MacroShortcutHost() {
 
   return (
     <Dialog open={!!pending} onOpenChange={(o) => !o && setPending(null)}>
-      <DialogContent title={`Run macro "${pending?.macro.name ?? ""}"?`} description={`Target: ${pending?.label}`} className="w-[520px]">
+      <DialogContent
+        title={tr("macroRun.title", { name: pending?.macro.name ?? "" })}
+        description={tr("macroRun.target", { label: pending?.label ?? "" })}
+        className="w-[520px]"
+      >
         <DialogBody className="space-y-2">
           {pending?.dangerous && <p className="rounded border border-error/40 bg-error/10 px-3 py-2 text-error">⚠ {pending.dangerous}</p>}
           <pre className="max-h-64 overflow-auto rounded bg-bg px-3 py-2 font-mono text-[0.8rem] text-fg-2">{pending && previewLines(pending.macro.steps).join("\n")}</pre>
         </DialogBody>
         <DialogFooter>
           <Button variant="ghost" onClick={() => setPending(null)}>
-            Cancel
+            {tr("common.cancel")}
           </Button>
           <Button autoFocus variant={pending?.dangerous ? "danger" : "default"} onClick={run}>
-            <Play /> Run
+            <Play /> {tr("macroRun.run")}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/misc";
 import { StatusDot } from "@/components/ui/page";
 import { cn } from "@/lib/utils";
+import { t as tmsg, useT } from "@/lib/i18n";
 import { applyFrame, canvasTarget } from "./frames";
 import { CTRL_ALT_DEL, keysymFor } from "./keysym";
 import type { Session, VncInfo } from "@/types";
@@ -16,6 +17,7 @@ import type { Session, VncInfo } from "@/types";
 type State = { kind: "connecting" } | { kind: "connected"; info: VncInfo } | { kind: "closed"; reason: string | null } | { kind: "cancelled" };
 
 export function VncViewer({ session }: { session: Session }) {
+  const tr = useT();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const idRef = useRef<string | null>(null);
@@ -47,9 +49,9 @@ export function VncViewer({ session }: { session: Session }) {
           } else if (ev.type === "bell") {
             wrapRef.current?.animate([{ opacity: 0.7 }, { opacity: 1 }], 150);
           } else if (ev.type === "clipboard" && ev.text) {
-            toast("Remote clipboard changed", {
+            toast(tmsg("rd.remoteClipChanged"), {
               description: ev.text.length > 80 ? `${ev.text.slice(0, 80)}…` : ev.text,
-              action: { label: "Copy locally", onClick: () => writeClipboard(ev.text) },
+              action: { label: tmsg("rd.copyLocally"), onClick: () => writeClipboard(ev.text) },
             });
           }
         },
@@ -148,53 +150,53 @@ export function VncViewer({ session }: { session: Session }) {
         </span>
         {connected && state.info.viaBastion && (
           <span className="flex items-center gap-1 text-[0.78rem] text-success">
-            <ShieldCheck className="size-3.5" /> via SSH bastion
+            <ShieldCheck className="size-3.5" /> {tr("rd.viaBastion")}
           </span>
         )}
         <div className="ml-auto flex items-center gap-1">
-          <Tooltip content={fit ? "Actual size" : "Fit to window"}>
-            <Button size="icon" variant="ghost" aria-label="Toggle scaling" disabled={!connected} onClick={() => setFit(!fit)}>
+          <Tooltip content={fit ? tr("rd.actualSize") : tr("rd.fitWindow")}>
+            <Button size="icon" variant="ghost" aria-label={tr("rd.toggleScaling")} disabled={!connected} onClick={() => setFit(!fit)}>
               {fit ? <Expand /> : <Minimize />}
             </Button>
           </Tooltip>
-          <Tooltip content="Send Ctrl+Alt+Del">
-            <Button size="icon" variant="ghost" aria-label="Send Ctrl+Alt+Del" disabled={!connected} onClick={() => CTRL_ALT_DEL.forEach(([k, d]) => send({ type: "key", keysym: k, down: d }))}>
+          <Tooltip content={tr("rd.sendCad")}>
+            <Button size="icon" variant="ghost" aria-label={tr("rd.sendCad")} disabled={!connected} onClick={() => CTRL_ALT_DEL.forEach(([k, d]) => send({ type: "key", keysym: k, down: d }))}>
               <Keyboard />
             </Button>
           </Tooltip>
-          <Tooltip content="Send local clipboard to the remote desktop">
+          <Tooltip content={tr("rd.sendClipTip")}>
             <Button
               size="icon"
               variant="ghost"
-              aria-label="Send clipboard"
+              aria-label={tr("rd.sendClipboard")}
               disabled={!connected}
               onClick={async () => {
                 const t = await readClipboard().catch(() => "");
                 if (t) send({ type: "clipboard", text: t });
-                toast.success(t ? "Clipboard sent" : "The clipboard is empty");
+                toast.success(t ? tr("rd.clipSentShort") : tr("rd.clipEmpty"));
               }}
             >
               <Clipboard />
             </Button>
           </Tooltip>
-          <Tooltip content="Refresh screen">
-            <Button size="icon" variant="ghost" aria-label="Refresh screen" disabled={!connected} onClick={() => send({ type: "refresh" })}>
+          <Tooltip content={tr("rd.refreshScreen")}>
+            <Button size="icon" variant="ghost" aria-label={tr("rd.refreshScreen")} disabled={!connected} onClick={() => send({ type: "refresh" })}>
               <RefreshCw />
             </Button>
           </Tooltip>
-          <Tooltip content="Full screen">
-            <Button size="icon" variant="ghost" aria-label="Full screen" disabled={!connected} onClick={() => (fullscreen ? document.exitFullscreen() : wrapRef.current?.requestFullscreen())}>
+          <Tooltip content={tr("rd.fullScreen")}>
+            <Button size="icon" variant="ghost" aria-label={tr("rd.fullScreen")} disabled={!connected} onClick={() => (fullscreen ? document.exitFullscreen() : wrapRef.current?.requestFullscreen())}>
               <Maximize />
             </Button>
           </Tooltip>
           {connected ? (
             <Button size="sm" variant="ghost" onClick={() => idRef.current && api.vncDisconnect(idRef.current).then(() => setState({ kind: "closed", reason: null }))}>
-              <Unplug /> Disconnect
+              <Unplug /> {tr("rd.disconnect")}
             </Button>
           ) : (
             state.kind !== "connecting" && (
               <Button size="sm" variant="secondary" onClick={() => setAttempt((a) => a + 1)}>
-                <Plug /> Reconnect
+                <Plug /> {tr("rd.reconnect")}
               </Button>
             )
           )}
@@ -225,15 +227,15 @@ export function VncViewer({ session }: { session: Session }) {
             {state.kind === "connecting" ? (
               <>
                 <Loader2 className="size-7 animate-spin text-accent" />
-                <div className="text-fg-2">Connecting to {session.host}…</div>
+                <div className="text-fg-2">{tr("rd.connectingTo", { host: session.host })}</div>
               </>
             ) : (
               <>
                 <MonitorX className="size-8 text-muted" />
-                <div className="text-fg">{state.kind === "cancelled" ? "Connection cancelled" : state.reason ? "Connection lost" : "Disconnected"}</div>
+                <div className="text-fg">{state.kind === "cancelled" ? tr("rd.connCancelled") : state.reason ? tr("rd.connLost") : tr("rd.disconnected")}</div>
                 {state.kind === "closed" && state.reason && <div className="max-w-md text-[0.85rem] text-error">{state.reason}</div>}
                 <Button variant="secondary" onClick={() => setAttempt((a) => a + 1)}>
-                  <Plug /> Reconnect
+                  <Plug /> {tr("rd.reconnect")}
                 </Button>
               </>
             )}

@@ -15,13 +15,14 @@ import { api } from "@/lib/ipc";
 import { errorMessage, toAppError } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import type { AuthMethod, SessionInput } from "@/types";
+import { t as tt, useT, type MessageKey } from "@/lib/i18n";
 
-const AUTH_METHODS: { value: AuthMethod; label: string }[] = [
-  { value: "password", label: "Password" },
-  { value: "key", label: "Private key" },
-  { value: "agent", label: "SSH agent" },
-  { value: "keyboard_interactive", label: "Keyboard-interactive" },
-  { value: "none", label: "None" },
+const AUTH_METHODS: { value: AuthMethod; labelKey: MessageKey }[] = [
+  { value: "password", labelKey: "editor.auth.password" },
+  { value: "key", labelKey: "editor.auth.key" },
+  { value: "agent", labelKey: "editor.auth.agent" },
+  { value: "keyboard_interactive", labelKey: "editor.auth.keyboard" },
+  { value: "none", labelKey: "editor.auth.none" },
 ];
 
 const SWATCHES = ["#5B9CF5", "#36B879", "#E5AD4E", "#E45C68", "#A57CF0", "#4CC2D1", "#F08A5D"];
@@ -37,19 +38,20 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 
 export function validateSessionInput(v: SessionInput): Record<string, string> {
   const errors: Record<string, string> = {};
-  if (!v.name.trim()) errors.name = "Name is required";
+  if (!v.name.trim()) errors.name = tt("editor.err.nameRequired");
   if (v.protocol !== "local" && v.protocol !== "serial") {
-    if (!v.host.trim()) errors.host = "Host is required";
-    else if (!/^[A-Za-z0-9._:\-[\]]+$/.test(v.host.trim())) errors.host = "Invalid host name or IP address";
+    if (!v.host.trim()) errors.host = tt("editor.err.hostRequired");
+    else if (!/^[A-Za-z0-9._:\-[\]]+$/.test(v.host.trim())) errors.host = tt("editor.err.hostInvalid");
   }
-  if (v.port !== null && (v.port < 1 || v.port > 65535)) errors.port = "Port must be 1–65535";
-  if (v.protocol === "ssh" && v.authMethod === "key" && !v.privateKeyPath?.trim() && !v.sshKeyId) errors.privateKeyPath = "Select a managed key or a private key file";
-  if (v.protocol === "serial" && !v.options.serialPort?.trim()) errors.serialPort = "Select a serial port";
-  if (v.username && /\s/.test(v.username)) errors.username = "Username cannot contain spaces";
+  if (v.port !== null && (v.port < 1 || v.port > 65535)) errors.port = tt("editor.err.portRange");
+  if (v.protocol === "ssh" && v.authMethod === "key" && !v.privateKeyPath?.trim() && !v.sshKeyId) errors.privateKeyPath = tt("editor.err.keyRequired");
+  if (v.protocol === "serial" && !v.options.serialPort?.trim()) errors.serialPort = tt("editor.err.serialRequired");
+  if (v.username && /\s/.test(v.username)) errors.username = tt("editor.err.usernameSpaces");
   return errors;
 }
 
 export function SessionEditor() {
+  const t = useT();
   const editor = useUi((s) => s.editor);
   const close = () => useUi.getState().openEditor(null);
   const sessions = useSessions();
@@ -107,7 +109,7 @@ export function SessionEditor() {
     try {
       if (editing) await update.mutateAsync({ id: editing.id, input });
       else await create.mutateAsync(input);
-      toast.success(editing ? "Session updated" : "Session created");
+      toast.success(editing ? t("editor.toast.updated") : t("editor.toast.created"));
       close();
     } catch {
       /* toast already shown */
@@ -119,14 +121,14 @@ export function SessionEditor() {
     setTesting(true);
     try {
       const r = await api.testSshConnection(editing.id, null);
-      toast.success(`Connected in ${r.elapsedMs} ms`, { description: r.remoteInfo ?? undefined });
+      toast.success(t("editor.toast.connectedIn", { ms: r.elapsedMs }), { description: r.remoteInfo ?? undefined });
     } catch (e) {
       const err = toAppError(e);
       toast.error(
         err.kind === "host_key_unknown"
-          ? "Host key not yet trusted — open the session once to verify the fingerprint."
+          ? t("editor.toast.hostKeyUnknown")
           : err.kind === "auth_required"
-            ? "No saved password: attach a vault credential to test without prompting."
+            ? t("editor.toast.authRequired")
             : errorMessage(e),
       );
     } finally {
@@ -139,8 +141,8 @@ export function SessionEditor() {
   return (
     <Dialog open={!!editor} onOpenChange={(o) => !o && close()}>
       <DialogContent
-        title={editing ? `Edit session — ${editing.name}` : "New session"}
-        description={editing ? undefined : "Saved sessions are stored locally. Secrets live in the OS credential vault."}
+        title={editing ? t("editor.editTitle", { name: editing.name }) : t("editor.newTitle")}
+        description={editing ? undefined : t("editor.newDescription")}
         className="w-[680px]"
       >
         <form
@@ -151,12 +153,12 @@ export function SessionEditor() {
           }}
         >
           <DialogBody className="space-y-6">
-            <Section title="Connection">
+            <Section title={t("editor.sectionConnection")}>
               <div className="grid grid-cols-[1fr_180px] gap-3">
-                <Field label="Name" htmlFor="s-name" error={errors.name}>
-                  <Input id="s-name" autoFocus value={v.name} onChange={(e) => set("name", e.target.value)} placeholder="web-01 (production)" />
+                <Field label={t("editor.name")} htmlFor="s-name" error={errors.name}>
+                  <Input id="s-name" autoFocus value={v.name} onChange={(e) => set("name", e.target.value)} placeholder={t("editor.namePlaceholder")} />
                 </Field>
-                <Field label="Type" htmlFor="s-proto" hint={protoMeta && !protoMeta.available ? "Engine not available yet — saved for later" : undefined}>
+                <Field label={t("editor.type")} htmlFor="s-proto" hint={protoMeta && !protoMeta.available ? t("editor.typeUnavailable") : undefined}>
                   <Select
                     id="s-proto"
                     value={v.protocol}
@@ -167,8 +169,8 @@ export function SessionEditor() {
                   >
                     {PROTOCOLS.map((p) => (
                       <option key={p.value} value={p.value}>
-                        {p.label}
-                        {p.available ? "" : " (coming soon)"}
+                        {p.value === "local" ? t("protocol.local") : p.label}
+                        {p.available ? "" : t("editor.comingSoon")}
                       </option>
                     ))}
                   </Select>
@@ -177,10 +179,10 @@ export function SessionEditor() {
 
               {isNet && (
                 <div className="grid grid-cols-[1fr_100px_1fr] gap-3">
-                  <Field label="Host" htmlFor="s-host" error={errors.host}>
-                    <Input id="s-host" value={v.host} onChange={(e) => set("host", e.target.value)} placeholder="server.example.com or 10.0.0.12" />
+                  <Field label={t("editor.host")} htmlFor="s-host" error={errors.host}>
+                    <Input id="s-host" value={v.host} onChange={(e) => set("host", e.target.value)} placeholder={t("editor.hostPlaceholder")} />
                   </Field>
-                  <Field label="Port" htmlFor="s-port" error={errors.port}>
+                  <Field label={t("editor.port")} htmlFor="s-port" error={errors.port}>
                     <Input
                       id="s-port"
                       type="number"
@@ -191,7 +193,7 @@ export function SessionEditor() {
                       onChange={(e) => set("port", e.target.value ? Number(e.target.value) : null)}
                     />
                   </Field>
-                  <Field label="Username" htmlFor="s-user" error={errors.username}>
+                  <Field label={t("editor.username")} htmlFor="s-user" error={errors.username}>
                     <Input id="s-user" value={v.username ?? ""} onChange={(e) => set("username", e.target.value)} placeholder="root" />
                   </Field>
                 </div>
@@ -199,9 +201,9 @@ export function SessionEditor() {
 
               {v.protocol === "local" && (
                 <div className="grid grid-cols-2 gap-3">
-                  <Field label="Shell" htmlFor="s-shell" hint="Default uses the system's preferred shell">
+                  <Field label={t("editor.shell")} htmlFor="s-shell" hint={t("editor.shellHint")}>
                     <Select id="s-shell" value={v.options.shell ?? ""} onChange={(e) => setOpt({ shell: e.target.value || null })}>
-                      <option value="">Default</option>
+                      <option value="">{t("common.default")}</option>
                       {(shells.data ?? []).map((s) => (
                         <option key={s.id} value={s.id}>
                           {s.name}
@@ -209,33 +211,33 @@ export function SessionEditor() {
                       ))}
                     </Select>
                   </Field>
-                  <Field label="Working directory" htmlFor="s-cwd">
-                    <Input id="s-cwd" value={v.options.workingDirectory ?? ""} onChange={(e) => setOpt({ workingDirectory: e.target.value || null })} placeholder="Home directory" />
+                  <Field label={t("editor.workingDirectory")} htmlFor="s-cwd">
+                    <Input id="s-cwd" value={v.options.workingDirectory ?? ""} onChange={(e) => setOpt({ workingDirectory: e.target.value || null })} placeholder={t("editor.workingDirectoryPlaceholder")} />
                   </Field>
                 </div>
               )}
             </Section>
 
             {isSsh && (
-              <Section title="Authentication">
+              <Section title={t("editor.sectionAuth")}>
                 <div className="grid grid-cols-2 gap-3">
-                  <Field label="Method" htmlFor="s-auth">
+                  <Field label={t("editor.method")} htmlFor="s-auth">
                     <Select id="s-auth" value={v.authMethod} onChange={(e) => set("authMethod", e.target.value as AuthMethod)}>
                       {AUTH_METHODS.map((m) => (
                         <option key={m.value} value={m.value}>
-                          {m.label}
+                          {t(m.labelKey)}
                         </option>
                       ))}
                     </Select>
                   </Field>
                   {(v.authMethod === "password" || v.authMethod === "keyboard_interactive" || v.authMethod === "key") && (
                     <Field
-                      label={v.authMethod === "key" ? "Passphrase (vault)" : "Password (vault)"}
+                      label={v.authMethod === "key" ? t("editor.passphraseVault") : t("editor.passwordVault")}
                       htmlFor="s-cred"
-                      hint="Without a saved credential NexTerm asks at connect time"
+                      hint={t("editor.credHint")}
                     >
                       <Select id="s-cred" value={v.credentialId ?? ""} onChange={(e) => set("credentialId", e.target.value || null)}>
-                        <option value="">Ask when connecting</option>
+                        <option value="">{t("editor.askWhenConnecting")}</option>
                         {(credentials.data ?? []).map((c) => (
                           <option key={c.id} value={c.id}>
                             {c.name}
@@ -247,9 +249,9 @@ export function SessionEditor() {
                   )}
                 </div>
                 {v.authMethod === "key" && (
-                  <Field label="SSH key (key manager)" htmlFor="s-keyid" hint="A managed key overrides the file path below">
+                  <Field label={t("editor.sshKey")} htmlFor="s-keyid" hint={t("editor.sshKeyHint")}>
                     <Select id="s-keyid" value={v.sshKeyId ?? ""} onChange={(e) => set("sshKeyId", e.target.value || null)}>
-                      <option value="">Use a key file path</option>
+                      <option value="">{t("editor.useKeyFilePath")}</option>
                       {(sshKeys.data ?? []).map((k) => (
                         <option key={k.id} value={k.id}>
                           {k.name} ({k.keyType})
@@ -259,29 +261,29 @@ export function SessionEditor() {
                   </Field>
                 )}
                 {v.authMethod === "key" && !v.sshKeyId && (
-                  <Field label="Private key file" htmlFor="s-key" error={errors.privateKeyPath}>
+                  <Field label={t("editor.privateKeyFile")} htmlFor="s-key" error={errors.privateKeyPath}>
                     <div className="flex gap-2">
                       <Input id="s-key" value={v.privateKeyPath ?? ""} onChange={(e) => set("privateKeyPath", e.target.value || null)} placeholder="~/.ssh/id_ed25519" />
                       <Button
                         variant="secondary"
                         onClick={async () => {
-                          const p = await pickFile("Select private key");
+                          const p = await pickFile(t("editor.selectPrivateKey"));
                           if (p) set("privateKeyPath", p);
                         }}
                       >
-                        <FolderOpen /> Browse
+                        <FolderOpen /> {t("common.browse")}
                       </Button>
                     </div>
                   </Field>
                 )}
                 <div className="grid grid-cols-2 gap-3">
-                  <Field label="Jump host / bastion" htmlFor="s-jump" hint="Connect through another saved SSH session">
+                  <Field label={t("editor.jumpHost")} htmlFor="s-jump" hint={t("editor.jumpHostHint")}>
                     <Select
                       id="s-jump"
                       value={v.options.jumpHost?.sessionId ?? ""}
                       onChange={(e) => setOpt({ jumpHost: e.target.value ? { sessionId: e.target.value } : null })}
                     >
-                      <option value="">Direct connection</option>
+                      <option value="">{t("editor.directConnection")}</option>
                       {jumpCandidates.map((s) => (
                         <option key={s.id} value={s.id}>
                           {s.name}
@@ -289,7 +291,7 @@ export function SessionEditor() {
                       ))}
                     </Select>
                   </Field>
-                  <Field label="Terminal type" htmlFor="s-term">
+                  <Field label={t("editor.terminalType")} htmlFor="s-term">
                     <Input
                       id="s-term"
                       value={v.options.terminalType ?? ""}
@@ -299,7 +301,7 @@ export function SessionEditor() {
                   </Field>
                 </div>
                 <div className="grid grid-cols-2 gap-3">
-                  <Field label="Connection timeout (s)" htmlFor="s-timeout">
+                  <Field label={t("editor.connectTimeout")} htmlFor="s-timeout">
                     <Input
                       id="s-timeout"
                       type="number"
@@ -310,7 +312,7 @@ export function SessionEditor() {
                       onChange={(e) => setOpt({ connectTimeoutSecs: e.target.value ? Number(e.target.value) : null })}
                     />
                   </Field>
-                  <Field label="Keepalive interval (s, 0 = off)" htmlFor="s-keepalive">
+                  <Field label={t("editor.keepalive")} htmlFor="s-keepalive">
                     <Input
                       id="s-keepalive"
                       type="number"
@@ -322,20 +324,19 @@ export function SessionEditor() {
                     />
                   </Field>
                 </div>
-                <Field label="Startup command" htmlFor="s-startup" hint="Sent once after the shell opens. Never replayed automatically.">
-                  <Input id="s-startup" className="font-mono" value={v.options.startupCommand ?? ""} onChange={(e) => setOpt({ startupCommand: e.target.value || null })} placeholder="cd /var/www && git status" />
+                <Field label={t("editor.startupCommand")} htmlFor="s-startup" hint={t("editor.startupCommandHint")}>
+                  <Input id="s-startup" className="font-mono" value={v.options.startupCommand ?? ""} onChange={(e) => setOpt({ startupCommand: e.target.value || null })} placeholder={t("editor.startupCommandPlaceholder")} />
                 </Field>
                 <label className="flex items-start gap-3 py-1">
                   <Switch
                     checked={!!v.options.agentForwarding}
                     onCheckedChange={(x) => setOpt({ agentForwarding: x })}
-                    aria-label="Forward SSH agent"
+                    aria-label={t("editor.agentForwarding")}
                   />
                   <span>
-                    <span className="text-fg">Forward SSH agent</span>
+                    <span className="text-fg">{t("editor.agentForwarding")}</span>
                     <span className="block text-[0.82rem] text-muted">
-                      Lets this server use your local agent's keys (e.g. git pull from it). Only enable on servers you trust: their
-                      administrators can use your keys while you are connected. Never forwarded to the bastion.
+                      {t("editor.agentForwardingDesc")}
                     </span>
                   </span>
                 </label>
@@ -345,19 +346,18 @@ export function SessionEditor() {
                       <Switch
                         checked={!!v.options.x11Forwarding}
                         onCheckedChange={(x) => setOpt({ x11Forwarding: x })}
-                        aria-label="X11 forwarding"
+                        aria-label={t("editor.x11")}
                         disabled={!!v.options.mosh}
                       />
                       <span>
-                        <span className="text-fg">X11 forwarding</span>
+                        <span className="text-fg">{t("editor.x11")}</span>
                         <span className="block text-[0.82rem] text-muted">
-                          Shows the server's graphical programs (xclock, gedit…) on this computer. Needs a local X server: VcXsrv, X410 or
-                          Xming on Windows, XQuartz on macOS. The server only gets a random cookie, never your real one.
+                          {t("editor.x11Desc")}
                         </span>
                       </span>
                     </label>
                     {v.options.x11Forwarding && !v.options.mosh && (
-                      <Field label="Local X display" htmlFor="s-x11-display" hint="Empty: $DISPLAY, or localhost:0.0 on Windows.">
+                      <Field label={t("editor.x11Display")} htmlFor="s-x11-display" hint={t("editor.x11DisplayHint")}>
                         <Input
                           id="s-x11-display"
                           className="font-mono"
@@ -368,12 +368,11 @@ export function SessionEditor() {
                       </Field>
                     )}
                     <label className="flex items-start gap-3 py-1">
-                      <Switch checked={!!v.options.mosh} onCheckedChange={(x) => setOpt({ mosh: x })} aria-label="Use Mosh" />
+                      <Switch checked={!!v.options.mosh} onCheckedChange={(x) => setOpt({ mosh: x })} aria-label={t("editor.mosh")} />
                       <span>
-                        <span className="text-fg">Use Mosh</span>
+                        <span className="text-fg">{t("editor.mosh")}</span>
                         <span className="block text-[0.82rem] text-muted">
-                          Logs in over SSH, then keeps the session alive over UDP through network changes and sleep. Needs mosh-server on the
-                          server and mosh-client on this computer (no official Windows build). No bastion, no X11 or agent forwarding.
+                          {t("editor.moshDesc")}
                         </span>
                       </span>
                     </label>
@@ -383,9 +382,9 @@ export function SessionEditor() {
             )}
 
             {v.protocol === "serial" && (
-              <Section title="Serial line">
+              <Section title={t("editor.sectionSerial")}>
                 <div className="grid grid-cols-2 gap-3">
-                  <Field label="Port" htmlFor="s-serial" error={errors.serialPort} hint={serialPorts.data?.length ? undefined : "No port detected — type its name (COM3, /dev/ttyUSB0)"}>
+                  <Field label={t("editor.serialPort")} htmlFor="s-serial" error={errors.serialPort} hint={serialPorts.data?.length ? undefined : t("editor.serialPortHint")}>
                     <Input id="s-serial" list="nx-serial-ports" value={v.options.serialPort ?? ""} onChange={(e) => setOpt({ serialPort: e.target.value || null })} placeholder={navigator.platform.startsWith("Win") ? "COM3" : "/dev/ttyUSB0"} />
                     <datalist id="nx-serial-ports">
                       {(serialPorts.data ?? []).map((p) => (
@@ -395,7 +394,7 @@ export function SessionEditor() {
                       ))}
                     </datalist>
                   </Field>
-                  <Field label="Baud rate" htmlFor="s-baud">
+                  <Field label={t("editor.baudRate")} htmlFor="s-baud">
                     <Select id="s-baud" value={v.options.baudRate ?? 115200} onChange={(e) => setOpt({ baudRate: Number(e.target.value) })}>
                       {[300, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600].map((b) => (
                         <option key={b} value={b}>
@@ -409,14 +408,14 @@ export function SessionEditor() {
             )}
 
             {v.protocol === "telnet" && (
-              <Section title="Telnet">
+              <Section title={t("editor.sectionTelnet")}>
                 <p className="rounded border border-warning/40 bg-warning/10 px-3 py-2 text-[0.85rem] text-warning">
-                  Telnet sends everything in clear text, passwords included. Route it through an SSH bastion when the device sits on another network.
+                  {t("editor.telnetWarning")}
                 </p>
                 <div className="grid grid-cols-2 gap-3">
-                  <Field label="Through SSH bastion" htmlFor="s-tn-jump">
+                  <Field label={t("editor.throughBastion")} htmlFor="s-tn-jump">
                     <Select id="s-tn-jump" value={v.options.jumpHost?.sessionId ?? ""} onChange={(e) => setOpt({ jumpHost: e.target.value ? { sessionId: e.target.value } : null })}>
-                      <option value="">Direct connection</option>
+                      <option value="">{t("editor.directConnection")}</option>
                       {jumpCandidates.map((s) => (
                         <option key={s.id} value={s.id}>
                           {s.name}
@@ -424,7 +423,7 @@ export function SessionEditor() {
                       ))}
                     </Select>
                   </Field>
-                  <Field label="Terminal type" htmlFor="s-tn-term">
+                  <Field label={t("editor.terminalType")} htmlFor="s-tn-term">
                     <Input id="s-tn-term" value={v.options.terminalType ?? ""} placeholder="xterm-256color" onChange={(e) => setOpt({ terminalType: e.target.value || null })} />
                   </Field>
                 </div>
@@ -432,32 +431,32 @@ export function SessionEditor() {
             )}
 
             {v.protocol === "ftp" && (
-              <Section title="FTP">
+              <Section title={t("editor.sectionFtp")}>
                 {!v.options.ftps && (
                   <p className="rounded border border-warning/40 bg-warning/10 px-3 py-2 text-[0.85rem] text-warning">
-                    Plain FTP sends everything, passwords included, in clear text. Turn on FTPS below, or use SFTP, whenever the server supports it.
+                    {t("editor.ftpWarning")}
                   </p>
                 )}
                 <label className="flex items-start gap-3 py-1">
                   <Switch
                     checked={!!v.options.ftps}
                     onCheckedChange={(x) => setOpt({ ftps: x })}
-                    aria-label="Use FTPS (explicit TLS)"
+                    aria-label={t("editor.ftps")}
                   />
                   <span>
-                    <span className="text-fg">Use FTPS (explicit TLS)</span>
+                    <span className="text-fg">{t("editor.ftps")}</span>
                     <span className="block text-[0.82rem] text-muted">
-                      Secures the connection with AUTH TLS before logging in. The server's certificate is verified against your system's trust store.
+                      {t("editor.ftpsDesc")}
                     </span>
                   </span>
                 </label>
                 <Field
-                  label="Password (vault)"
+                  label={t("editor.passwordVault")}
                   htmlFor="s-ftp-cred"
-                  hint="Leave the username empty for anonymous FTP. Without a saved credential NexTerm asks at connect time."
+                  hint={t("editor.ftpCredHint")}
                 >
                   <Select id="s-ftp-cred" value={v.credentialId ?? ""} onChange={(e) => set("credentialId", e.target.value || null)}>
-                    <option value="">Ask when connecting</option>
+                    <option value="">{t("editor.askWhenConnecting")}</option>
                     {(credentials.data ?? []).map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name}
@@ -466,7 +465,7 @@ export function SessionEditor() {
                     ))}
                   </Select>
                 </Field>
-                <Field label="Connection timeout (s)" htmlFor="s-ftp-timeout">
+                <Field label={t("editor.connectTimeout")} htmlFor="s-ftp-timeout">
                   <Input
                     id="s-ftp-timeout"
                     type="number"
@@ -482,11 +481,11 @@ export function SessionEditor() {
             )}
 
             {(v.protocol === "rdp" || v.protocol === "vnc") && (
-              <Section title="Remote desktop">
+              <Section title={t("editor.sectionRemoteDesktop")}>
                 <div className="grid grid-cols-2 gap-3">
-                  <Field label="Password (vault)" htmlFor="s-rd-cred" hint="Without a saved credential NexTerm asks at connect time">
+                  <Field label={t("editor.passwordVault")} htmlFor="s-rd-cred" hint={t("editor.credHint")}>
                     <Select id="s-rd-cred" value={v.credentialId ?? ""} onChange={(e) => set("credentialId", e.target.value || null)}>
-                      <option value="">Ask when connecting</option>
+                      <option value="">{t("editor.askWhenConnecting")}</option>
                       {(credentials.data ?? []).map((c) => (
                         <option key={c.id} value={c.id}>
                           {c.name}
@@ -495,13 +494,13 @@ export function SessionEditor() {
                       ))}
                     </Select>
                   </Field>
-                  <Field label="Through SSH bastion" htmlFor="s-rd-jump" hint="Tunnels the connection over SSH">
+                  <Field label={t("editor.throughBastion")} htmlFor="s-rd-jump" hint={t("editor.rdpBastionHint")}>
                     <Select
                       id="s-rd-jump"
                       value={v.options.jumpHost?.sessionId ?? ""}
                       onChange={(e) => setOpt({ jumpHost: e.target.value ? { sessionId: e.target.value } : null })}
                     >
-                      <option value="">Direct connection</option>
+                      <option value="">{t("editor.directConnection")}</option>
                       {jumpCandidates.map((s) => (
                         <option key={s.id} value={s.id}>
                           {s.name}
@@ -512,15 +511,15 @@ export function SessionEditor() {
                 </div>
                 {v.protocol === "rdp" && (
                   <div className="grid grid-cols-2 gap-3">
-                    <Field label="Domain" htmlFor="s-domain">
+                    <Field label={t("editor.domain")} htmlFor="s-domain">
                       <Input id="s-domain" value={v.options.domain ?? ""} onChange={(e) => setOpt({ domain: e.target.value || null })} placeholder="CORP" />
                     </Field>
-                    <Field label="Resolution" htmlFor="s-res" hint="WIDTHxHEIGHT, fullscreen, or empty for dynamic">
+                    <Field label={t("editor.resolution")} htmlFor="s-res" hint={t("editor.resolutionHint")}>
                       <Input id="s-res" value={v.options.resolution ?? ""} onChange={(e) => setOpt({ resolution: e.target.value || null })} placeholder="1920x1080" />
                     </Field>
                   </div>
                 )}
-                <Field label="Connection timeout (s)" htmlFor="s-rd-timeout">
+                <Field label={t("editor.connectTimeout")} htmlFor="s-rd-timeout">
                   <Input
                     id="s-rd-timeout"
                     type="number"
@@ -536,40 +535,40 @@ export function SessionEditor() {
             )}
 
             {(isSsh || v.protocol === "local") && (
-              <Section title="Environment variables">
+              <Section title={t("editor.sectionEnv")}>
                 {env.map((ev, i) => (
                   <div key={i} className="flex gap-2">
                     <Input
-                      aria-label="Variable name"
+                      aria-label={t("editor.varName")}
                       className="w-48 font-mono"
                       value={ev.name}
                       placeholder="NAME"
                       onChange={(e) => setOpt({ env: env.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) })}
                     />
                     <Input
-                      aria-label="Variable value"
+                      aria-label={t("editor.varValue")}
                       className="font-mono"
                       value={ev.value}
                       placeholder="value"
                       onChange={(e) => setOpt({ env: env.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)) })}
                     />
-                    <Button variant="ghost" size="icon" aria-label="Remove variable" onClick={() => setOpt({ env: env.filter((_, j) => j !== i) })}>
+                    <Button variant="ghost" size="icon" aria-label={t("editor.removeVariable")} onClick={() => setOpt({ env: env.filter((_, j) => j !== i) })}>
                       <Trash2 />
                     </Button>
                   </div>
                 ))}
                 <Button variant="secondary" size="sm" onClick={() => setOpt({ env: [...env, { name: "", value: "" }] })}>
-                  <Plus /> Add variable
+                  <Plus /> {t("editor.addVariable")}
                 </Button>
-                {isSsh && <p className="text-[0.8rem] text-muted">Remote servers only accept variables allowed by their AcceptEnv setting.</p>}
+                {isSsh && <p className="text-[0.8rem] text-muted">{t("editor.acceptEnvNote")}</p>}
               </Section>
             )}
 
-            <Section title="Organization">
+            <Section title={t("editor.sectionOrg")}>
               <div className="grid grid-cols-2 gap-3">
-                <Field label="Folder" htmlFor="s-folder">
+                <Field label={t("editor.folder")} htmlFor="s-folder">
                   <Select id="s-folder" value={v.folderId ?? ""} onChange={(e) => set("folderId", e.target.value || null)}>
-                    <option value="">(root)</option>
+                    <option value="">{t("common.root")}</option>
                     {(folders.data ?? []).map((f) => (
                       <option key={f.id} value={f.id}>
                         {folderPath(folders.data ?? [], f.id)}
@@ -577,32 +576,32 @@ export function SessionEditor() {
                     ))}
                   </Select>
                 </Field>
-                <Field label="Environment" htmlFor="s-env">
+                <Field label={t("editor.environment")} htmlFor="s-env">
                   <Select id="s-env" value={v.environment} onChange={(e) => set("environment", e.target.value as SessionInput["environment"])}>
                     {ENVIRONMENTS.map((x) => (
                       <option key={x.value} value={x.value}>
-                        {x.label}
+                        {t(`env.${x.value}` as MessageKey)}
                       </option>
                     ))}
                   </Select>
                 </Field>
               </div>
-              <Field label="Tags" htmlFor="s-tags" hint="Comma-separated, e.g. web, nginx, eu-west">
+              <Field label={t("editor.tags")} htmlFor="s-tags" hint={t("editor.tagsHint")}>
                 <Input id="s-tags" value={tagText} onChange={(e) => setTagText(e.target.value)} />
               </Field>
               <div className="flex items-center gap-6">
                 <div>
-                  <div className="mb-1 text-[0.85rem] font-medium text-fg-2">Color</div>
+                  <div className="mb-1 text-[0.85rem] font-medium text-fg-2">{t("editor.color")}</div>
                   <div className="flex items-center gap-1.5">
                     <button
-                      aria-label="No color"
+                      aria-label={t("editor.noColor")}
                       onClick={() => set("color", null)}
                       className={cn("size-5 rounded-full border border-border", !v.color && "ring-2 ring-accent ring-offset-1 ring-offset-sidebar")}
                     />
                     {SWATCHES.map((c) => (
                       <button
                         key={c}
-                        aria-label={`Color ${c}`}
+                        aria-label={t("editor.colorSwatch", { color: c })}
                         onClick={() => set("color", c)}
                         className={cn("size-5 rounded-full", v.color === c && "ring-2 ring-accent ring-offset-1 ring-offset-sidebar")}
                         style={{ background: c }}
@@ -611,11 +610,11 @@ export function SessionEditor() {
                   </div>
                 </div>
                 <label className="flex items-center gap-2 text-fg-2">
-                  <Switch checked={v.favorite} onCheckedChange={(x) => set("favorite", x)} aria-label="Favorite" />
-                  Favorite
+                  <Switch checked={v.favorite} onCheckedChange={(x) => set("favorite", x)} aria-label={t("editor.favorite")} />
+                  {t("editor.favorite")}
                 </label>
               </div>
-              <Field label="Notes" htmlFor="s-desc">
+              <Field label={t("editor.notes")} htmlFor="s-desc">
                 <Textarea id="s-desc" rows={2} value={v.description ?? ""} onChange={(e) => set("description", e.target.value || null)} />
               </Field>
             </Section>
@@ -623,14 +622,14 @@ export function SessionEditor() {
           <DialogFooter>
             {editing && isSsh && (
               <Button variant="secondary" className="mr-auto" disabled={testing} onClick={testConnection}>
-                <Plug /> {testing ? "Testing…" : "Test connection"}
+                <Plug /> {testing ? t("editor.testing") : t("editor.testConnection")}
               </Button>
             )}
             <Button variant="ghost" onClick={close}>
-              Cancel
+              {t("editor.cancel")}
             </Button>
             <Button type="submit" disabled={create.isPending || update.isPending}>
-              {editing ? "Save changes" : "Create session"}
+              {editing ? t("editor.saveChanges") : t("editor.createSession")}
             </Button>
           </DialogFooter>
         </form>

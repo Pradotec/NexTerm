@@ -7,6 +7,7 @@ import { Select } from "@/components/ui/input";
 import { EmptyState } from "@/components/ui/misc";
 import { Card, StatusDot } from "@/components/ui/page";
 import { formatBytes } from "@/features/sftp/fs";
+import { useT } from "@/lib/i18n";
 import { TimeChart } from "./TimeChart";
 import type { Tab } from "@/stores/workspace";
 import type { MonitorSample } from "@/types";
@@ -35,6 +36,7 @@ function Tile({ icon, label, value, sub }: { icon: React.ReactNode; label: strin
 }
 
 export function MonitorView({ tab }: { tab: Tab }) {
+  const t = useT();
   const sessions = useSessions();
   const session = sessions.data?.find((s) => s.id === tab.sessionId);
   const m = useMonitors((s) => (tab.sessionId ? s.monitors[tab.sessionId] : undefined));
@@ -53,7 +55,7 @@ export function MonitorView({ tab }: { tab: Tab }) {
     [samples],
   );
 
-  if (!session) return <EmptyState title="Session not found" />;
+  if (!session) return <EmptyState title={t("monitor.sessionNotFound")} />;
   const running = m?.status === "running" || m?.status === "starting";
 
   return (
@@ -63,27 +65,27 @@ export function MonitorView({ tab }: { tab: Tab }) {
         <span className="font-medium text-fg">{session.name}</span>
         <span className="text-[0.82rem] text-muted">
           {session.host}
-          {last && ` · ${last.distro || "Linux"} · kernel ${last.kernel}`}
+          {last && ` · ${last.distro || "Linux"} · ${t("monitor.kernel", { kernel: last.kernel })}`}
         </span>
         {m?.error && <span className="truncate text-[0.82rem] text-error">{m.error}</span>}
         <div className="ml-auto flex items-center gap-2">
           <label className="flex items-center gap-2 text-[0.82rem] text-fg-2">
-            Every
-            <Select aria-label="Refresh interval" className="w-24" value={running ? m!.intervalSecs : interval} disabled={running} onChange={(e) => setIntervalSecs(Number(e.target.value))}>
+            {t("monitor.every")}
+            <Select aria-label={t("monitor.refreshInterval")} className="w-24" value={running ? m!.intervalSecs : interval} disabled={running} onChange={(e) => setIntervalSecs(Number(e.target.value))}>
               {[5, 10, 15, 30, 60, 300].map((s) => (
                 <option key={s} value={s}>
-                  {s < 60 ? `${s} s` : `${s / 60} min`}
+                  {s < 60 ? `${s} s` : t("monitor.minutes", { n: s / 60 })}
                 </option>
               ))}
             </Select>
           </label>
           {running ? (
             <Button size="sm" variant="secondary" onClick={() => stop(session.id)}>
-              <Square /> Stop
+              <Square /> {t("monitor.stop")}
             </Button>
           ) : (
             <Button size="sm" onClick={() => start(session.id, session.name, interval)}>
-              <Play /> Start monitoring
+              <Play /> {t("monitor.start")}
             </Button>
           )}
         </div>
@@ -92,35 +94,35 @@ export function MonitorView({ tab }: { tab: Tab }) {
       {samples.length === 0 ? (
         <EmptyState
           icon={<Activity />}
-          title={m?.status === "starting" ? "Collecting the first sample…" : "Monitoring is off"}
-          action={!running ? <Button onClick={() => start(session.id, session.name, interval)}>Start monitoring</Button> : undefined}
+          title={m?.status === "starting" ? t("monitor.collecting") : t("monitor.off")}
+          action={!running ? <Button onClick={() => start(session.id, session.name, interval)}>{t("monitor.start")}</Button> : undefined}
         >
-          NexTerm runs one fixed, read-only command per interval over SSH (/proc on Linux, sysctl and vm_stat on macOS and FreeBSD, PowerShell CIM queries on Windows OpenSSH servers). Nothing is installed on the server and nothing runs until you start it.
+          {t("monitor.emptyDesc")}
         </EmptyState>
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
           <div className="mb-4 grid grid-cols-2 gap-3 xl:grid-cols-4">
-            <Tile icon={<Cpu />} label="CPU" value={last.cpuPercent === null ? "—" : `${last.cpuPercent.toFixed(1)} %`} sub={`${last.cpus} core${last.cpus === 1 ? "" : "s"} · load ${last.load.map((l) => l.toFixed(2)).join(" ")}`} />
-            <Tile icon={<Server />} label="Memory" value={`${memPercent(last)?.toFixed(0) ?? "—"} %`} sub={`${formatBytes((last.memTotalKb - last.memAvailableKb) * 1024)} of ${formatBytes(last.memTotalKb * 1024)}${last.swapTotalKb ? ` · swap ${formatBytes((last.swapTotalKb - last.swapFreeKb) * 1024)}` : ""}`} />
-            <Tile icon={<Timer />} label="Uptime" value={formatUptime(last.uptimeSecs)} sub={last.hostname} />
-            <Tile icon={<HardDrive />} label="Root disk" value={(() => { const d = last.disks.find((x) => x.mount === "/") ?? last.disks[0]; return d ? `${Math.round((d.usedKb / d.totalKb) * 100)} %` : "—"; })()} sub={`${last.disks.length} filesystem${last.disks.length === 1 ? "" : "s"}`} />
+            <Tile icon={<Cpu />} label="CPU" value={last.cpuPercent === null ? "—" : `${last.cpuPercent.toFixed(1)} %`} sub={t("monitor.cpuSub", { count: last.cpus, load: last.load.map((l) => l.toFixed(2)).join(" ") })} />
+            <Tile icon={<Server />} label={t("monitor.memory")} value={`${memPercent(last)?.toFixed(0) ?? "—"} %`} sub={`${t("monitor.memSub", { used: formatBytes((last.memTotalKb - last.memAvailableKb) * 1024), total: formatBytes(last.memTotalKb * 1024) })}${last.swapTotalKb ? t("monitor.swapSuffix", { swap: formatBytes((last.swapTotalKb - last.swapFreeKb) * 1024) }) : ""}`} />
+            <Tile icon={<Timer />} label={t("monitor.uptime")} value={formatUptime(last.uptimeSecs)} sub={last.hostname} />
+            <Tile icon={<HardDrive />} label={t("monitor.rootDisk")} value={(() => { const d = last.disks.find((x) => x.mount === "/") ?? last.disks[0]; return d ? `${Math.round((d.usedKb / d.totalKb) * 100)} %` : "—"; })()} sub={t("monitor.filesystemsCount", { count: last.disks.length })} />
           </div>
           <div className="grid gap-3 xl:grid-cols-3">
-            <TimeChart title="CPU usage" times={times} max={100} format={(v) => `${v.toFixed(0)}%`} series={[{ label: "CPU", color: "var(--nx-chart-1)", values: samples.map((s) => s.cpuPercent) }]} />
-            <TimeChart title="Memory used" times={times} max={100} format={(v) => `${v.toFixed(0)}%`} series={[{ label: "Memory", color: "var(--nx-chart-1)", values: samples.map(memPercent) }]} />
+            <TimeChart title={t("monitor.chartCpu")} times={times} max={100} format={(v) => `${v.toFixed(0)}%`} series={[{ label: "CPU", color: "var(--nx-chart-1)", values: samples.map((s) => s.cpuPercent) }]} />
+            <TimeChart title={t("monitor.chartMem")} times={times} max={100} format={(v) => `${v.toFixed(0)}%`} series={[{ label: t("monitor.seriesMemory"), color: "var(--nx-chart-1)", values: samples.map(memPercent) }]} />
             <TimeChart
-              title="Network throughput"
+              title={t("monitor.chartNet")}
               times={times}
               format={rate}
               series={[
-                { label: "In", color: "var(--nx-chart-1)", values: net.rx },
-                { label: "Out", color: "var(--nx-chart-2)", values: net.tx },
+                { label: t("monitor.seriesIn"), color: "var(--nx-chart-1)", values: net.rx },
+                { label: t("monitor.seriesOut"), color: "var(--nx-chart-2)", values: net.tx },
               ]}
             />
           </div>
           <div className="mt-3 grid gap-3 xl:grid-cols-2">
             <Card className="p-3">
-              <div className="mb-2 font-medium text-fg">Filesystems</div>
+              <div className="mb-2 font-medium text-fg">{t("monitor.filesystems")}</div>
               <table className="w-full text-left text-[0.85rem]">
                 <tbody>
                   {last.disks.map((d) => {
@@ -129,7 +131,7 @@ export function MonitorView({ tab }: { tab: Tab }) {
                       <tr key={d.filesystem + d.mount} className="border-t border-border/60">
                         <td className="py-1.5 pr-3 font-mono text-fg">{d.mount}</td>
                         <td className="w-full py-1.5 pr-3">
-                          <div className="h-1.5 overflow-hidden rounded-full bg-panel" title={`${pct.toFixed(1)} % used`}>
+                          <div className="h-1.5 overflow-hidden rounded-full bg-panel" title={t("monitor.pctUsed", { pct: pct.toFixed(1) })}>
                             <div className={pct >= 90 ? "h-full rounded-full bg-error" : pct >= 75 ? "h-full rounded-full bg-warning" : "h-full rounded-full bg-[var(--nx-chart-1)]"} style={{ width: `${pct}%` }} />
                           </div>
                         </td>
@@ -144,15 +146,15 @@ export function MonitorView({ tab }: { tab: Tab }) {
               </table>
             </Card>
             <Card className="p-3">
-              <div className="mb-2 font-medium text-fg">Top processes</div>
+              <div className="mb-2 font-medium text-fg">{t("monitor.topProcesses")}</div>
               <table className="w-full text-left text-[0.85rem]">
                 <thead className="text-[0.75rem] text-muted uppercase">
                   <tr>
                     <th className="pb-1 font-medium">PID</th>
-                    <th className="pb-1 font-medium">User</th>
+                    <th className="pb-1 font-medium">{t("monitor.colUser")}</th>
                     <th className="pb-1 text-right font-medium">CPU</th>
-                    <th className="pb-1 text-right font-medium">Mem</th>
-                    <th className="pb-1 pl-3 font-medium">Command</th>
+                    <th className="pb-1 text-right font-medium">{t("monitor.colMem")}</th>
+                    <th className="pb-1 pl-3 font-medium">{t("monitor.colCommand")}</th>
                   </tr>
                 </thead>
                 <tbody>

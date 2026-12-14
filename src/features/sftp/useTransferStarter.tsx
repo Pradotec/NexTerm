@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/ipc";
 import { errorMessage } from "@/lib/errors";
+import { t } from "@/lib/i18n";
 import type { ConflictPolicy, TransferDirection } from "@/types";
 import { ConflictDialog } from "./dialogs";
 
@@ -38,7 +39,7 @@ export function useTransferStarter(sftpId: string | null, onStarted?: () => void
         onStarted?.();
         return ids;
       } catch (e) {
-        toast.error("Transfer could not start", {
+        toast.error(t("transfer.couldNotStart"), {
           description: errorMessage(e),
         });
         return null;

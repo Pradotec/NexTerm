@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { api } from "@/lib/ipc";
 import { cn } from "@/lib/utils";
 import { useSettings } from "@/stores/settings";
+import { t, useT } from "@/lib/i18n";
 import type { MonitorSample } from "@/types";
 
 const HISTORY = 40;
@@ -44,9 +45,9 @@ export function formatRate(bytesPerSec: number | null, locale?: string): string 
 
 export function formatUptime(secs: number): string {
   const days = Math.floor(secs / 86400);
-  if (days >= 1) return `${days} day${days === 1 ? "" : "s"}`;
+  if (days >= 1) return t("srvbar.days", { count: days });
   const h = Math.floor(secs / 3600);
-  return h >= 1 ? `${h} h` : `${Math.max(1, Math.floor(secs / 60))} min`;
+  return h >= 1 ? t("srvbar.hours", { count: h }) : t("srvbar.minutes", { count: Math.max(1, Math.floor(secs / 60)) });
 }
 
 const level = (pct: number) => (pct >= 90 ? "text-error" : pct >= 80 ? "text-warning" : "text-fg");
@@ -65,7 +66,7 @@ function CpuGraph({ values }: { values: number[] }) {
   const y = (v: number) => (h - (Math.min(100, Math.max(0, v)) / 100) * h).toFixed(1);
   const line = values.map((v, i) => `${(offset + i * step).toFixed(1)},${y(v)}`);
   return (
-    <svg width={w} height={h} className="block bg-black" aria-label="CPU history" role="img">
+    <svg width={w} height={h} className="block bg-black" aria-label={t("srvbar.cpuHistory")} role="img">
       {values.length >= 2 && (
         <>
           <polygon points={`${offset.toFixed(1)},${h} ${line.join(" ")} ${w},${h}`} fill="#2FB24C" fillOpacity={0.55} />
@@ -97,6 +98,7 @@ function Cell({ title, children, className }: { title?: string; children: React.
  * connection with one fixed read-only command per refresh.
  */
 export function ServerStatusBar({ terminalId }: { terminalId: string }) {
+  const tr = useT();
   const interval = useSettings((s) => s.values["terminal.serverStatusIntervalSecs"]);
   const update = useSettings((s) => s.update);
   const [sample, setSample] = useState<MonitorSample | null>(null);
@@ -134,14 +136,14 @@ export function ServerStatusBar({ terminalId }: { terminalId: string }) {
 
   const hide = () => {
     void update({ "terminal.serverStatusBar": false });
-    toast("Server status bar hidden", { description: "Turn it back on in Settings → Terminal." });
+    toast(tr("srvbar.hidden"), { description: tr("srvbar.hiddenDesc") });
   };
 
   const close = (
     <button
       type="button"
-      aria-label="Hide server status bar"
-      title="Hide server status bar"
+      aria-label={tr("srvbar.hide")}
+      title={tr("srvbar.hide")}
       onClick={hide}
       className="ml-auto flex h-[20px] shrink-0 items-center px-1.5 text-muted hover:text-fg [&_svg]:size-3.5"
     >
@@ -153,14 +155,14 @@ export function ServerStatusBar({ terminalId }: { terminalId: string }) {
 
   if (!sample) {
     return (
-      <div role="status" aria-label="Server status" className={bar}>
+      <div role="status" aria-label={tr("srvbar.status")} className={bar}>
         <Cell className="text-muted">
           <Server />
           {error
             ? error.includes("repeated failures")
-              ? "Server statistics unavailable (Linux, macOS, FreeBSD or Windows servers)"
-              : `Server statistics unavailable: ${error}`
-            : "Reading server statistics…"}
+              ? tr("srvbar.unavailableGeneric")
+              : tr("srvbar.unavailable", { error })
+            : tr("srvbar.reading")}
         </Cell>
         {close}
       </div>
@@ -176,13 +178,13 @@ export function ServerStatusBar({ terminalId }: { terminalId: string }) {
   const disks = sample.disks.slice(0, 8);
 
   return (
-    <div role="status" aria-label="Server status" className={bar}>
-      <Cell title={[sample.distro, `kernel ${sample.kernel}`].filter(Boolean).join(" · ")}>
+    <div role="status" aria-label={tr("srvbar.status")} className={bar}>
+      <Cell title={[sample.distro, tr("srvbar.kernel", { version: sample.kernel })].filter(Boolean).join(" · ")}>
         <Server style={{ color }} strokeWidth={2.25} />
         <span>{sample.hostname}</span>
       </Cell>
       <Cell
-        title={`CPU · ${sample.cpus} core${sample.cpus === 1 ? "" : "s"} · load ${sample.load.join(" ")}`}
+        title={tr("srvbar.cpuTip", { cores: tr("srvbar.cores", { count: sample.cpus }), load: sample.load.join(" ") })}
         className={level(sample.cpuPercent ?? 0)}
       >
         <Cpu className="text-[#A6CE39]" strokeWidth={2.25} />
@@ -190,11 +192,16 @@ export function ServerStatusBar({ terminalId }: { terminalId: string }) {
           {sample.cpuPercent == null ? "—" : `${Math.round(sample.cpuPercent)}%`}
         </span>
       </Cell>
-      <Cell title="CPU usage, last 2 minutes" className="px-[2px]">
+      <Cell title={tr("srvbar.cpuHistoryTip")} className="px-[2px]">
         <CpuGraph values={cpu} />
       </Cell>
       <Cell
-        title={`Memory ${memPct.toFixed(0)}% used${sample.swapTotalKb ? ` · swap ${formatBytes(swapUsed)} / ${formatBytes(sample.swapTotalKb)}` : ""}`}
+        title={
+          tr("srvbar.memTip", { pct: memPct.toFixed(0) }) +
+          (sample.swapTotalKb
+            ? tr("srvbar.memSwap", { used: formatBytes(swapUsed), total: formatBytes(sample.swapTotalKb) })
+            : "")
+        }
         className={level(memPct)}
       >
         <MemoryStick className="text-[#36B879]" strokeWidth={2.25} />
@@ -202,26 +209,26 @@ export function ServerStatusBar({ terminalId }: { terminalId: string }) {
           {formatBytes(memUsed)} / {formatBytes(sample.memTotalKb)}
         </span>
       </Cell>
-      <Cell title="Upload (all interfaces)">
+      <Cell title={tr("srvbar.uploadTip")}>
         <ArrowUp className="text-[#36B879]" strokeWidth={3} />
         <span className="tabular-nums">{formatRate(tx)}</span>
       </Cell>
-      <Cell title="Download (all interfaces)">
+      <Cell title={tr("srvbar.downloadTip")}>
         <ArrowDown className="text-[#4A8FF0]" strokeWidth={3} />
         <span className="tabular-nums">{formatRate(rx)}</span>
       </Cell>
-      <Cell title="Uptime">
+      <Cell title={tr("srvbar.uptimeTip")}>
         <Monitor className="text-[#4CC2D1]" strokeWidth={2.25} />
         {formatUptime(sample.uptimeSecs)}
       </Cell>
       {sample.user && (
-        <Cell title="Logged in as">
+        <Cell title={tr("srvbar.loggedInAs")}>
           <UserRound className="text-[#E5AD4E]" strokeWidth={2.25} />
           {sample.user}
         </Cell>
       )}
       {disks.length > 0 && (
-        <Cell title="Disk usage" className="px-1.5">
+        <Cell title={tr("srvbar.diskUsage")} className="px-1.5">
           <HardDrive className="text-[#9BA7B5]" strokeWidth={2.25} />
         </Cell>
       )}

@@ -13,6 +13,7 @@ import { api } from "@/lib/ipc";
 import { toAppError } from "@/lib/errors";
 import { readClipboard, writeClipboard } from "@/lib/clipboard";
 import { findShortcut } from "@/lib/shortcuts";
+import { t } from "@/lib/i18n";
 import { parseOsc7, useTerminalCwd } from "./cwd";
 import { useSettings, type Settings } from "@/stores/settings";
 import { useTerminals } from "@/stores/terminals";
@@ -217,10 +218,10 @@ export class PaneSession {
       } else if (e.kind === "ssh" && /passphrase is required/.test(e.message)) {
         this.setPane({ status: "idle", message: e.message, prompt: { type: "secret", kind: "passphrase", message: e.message } });
       } else if (e.kind === "host_key_unknown" && e.hostKey) {
-        this.setPane({ status: "idle", message: "Waiting for host key verification", prompt: { type: "hostkey", prompt: e.hostKey } });
+        this.setPane({ status: "idle", message: t("term.waitingHostKey"), prompt: { type: "hostkey", prompt: e.hostKey } });
       } else {
         this.setPane({ status: "error", message: e.message });
-        this.term.write(`\r\n${RED}✖ ${e.message}${RESET}\r\n${DIM}[press Enter to retry]${RESET}\r\n`);
+        this.term.write(`\r\n${RED}✖ ${e.message}${RESET}\r\n${DIM}${t("term.pressEnterRetry")}${RESET}\r\n`);
       }
       this.onChanged?.();
     }

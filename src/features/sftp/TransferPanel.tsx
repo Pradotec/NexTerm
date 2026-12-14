@@ -6,16 +6,26 @@ import { api } from "@/lib/ipc";
 import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { useTransfers } from "@/stores/transfers";
+import { t as tr, useT, type MessageKey } from "@/lib/i18n";
 import type { TransferInfo } from "@/types";
 import { formatBytes } from "./fs";
 
 export function formatEta(t: TransferInfo): string {
   if (t.status !== "running" || t.speed <= 0 || t.totalBytes <= 0) return "";
   const secs = Math.max(0, (t.totalBytes - t.transferredBytes) / t.speed);
-  if (secs < 60) return `${Math.ceil(secs)} s left`;
-  if (secs < 3600) return `${Math.floor(secs / 60)} min ${Math.round(secs % 60)} s left`;
-  return `${Math.floor(secs / 3600)} h ${Math.round((secs % 3600) / 60)} min left`;
+  if (secs < 60) return tr("transfer.etaSeconds", { secs: Math.ceil(secs) });
+  if (secs < 3600) return tr("transfer.etaMinutes", { min: Math.floor(secs / 60), secs: Math.round(secs % 60) });
+  return tr("transfer.etaHours", { hours: Math.floor(secs / 3600), min: Math.round((secs % 3600) / 60) });
 }
+
+const STATUS_LABEL: Record<TransferInfo["status"], MessageKey> = {
+  queued: "transfer.statusQueued",
+  running: "transfer.statusRunning",
+  paused: "transfer.statusPaused",
+  completed: "transfer.statusCompleted",
+  failed: "transfer.statusFailed",
+  cancelled: "transfer.statusCancelled",
+};
 
 const STATUS_COLOR: Record<TransferInfo["status"], string> = {
   queued: "text-muted",
@@ -31,6 +41,7 @@ function act(fn: () => Promise<void>) {
 }
 
 function Row({ t, compact }: { t: TransferInfo; compact?: boolean }) {
+  const T = useT();
   const pct = t.totalBytes > 0 ? Math.min(100, (t.transferredBytes / t.totalBytes) * 100) : t.status === "completed" ? 100 : 0;
   const active = t.status === "running" || t.status === "queued";
   return (
@@ -43,15 +54,15 @@ function Row({ t, compact }: { t: TransferInfo; compact?: boolean }) {
       )}
     >
       {t.direction === "upload" ? (
-        <ArrowUpFromLine className="size-3.5 text-accent" aria-label="Upload" />
+        <ArrowUpFromLine className="size-3.5 text-accent" aria-label={T("files.upload")} />
       ) : (
-        <ArrowDownToLine className="size-3.5 text-success" aria-label="Download" />
+        <ArrowDownToLine className="size-3.5 text-success" aria-label={T("files.download")} />
       )}
       <div className="min-w-0">
         <div className="truncate font-medium text-fg">{t.name}</div>
         <div className="truncate text-[0.74rem] text-muted">
-          {t.filesTotal > 1 ? `${t.filesDone}/${t.filesTotal} files` : ""}
-          {t.filesSkipped > 0 ? ` · ${t.filesSkipped} skipped` : ""}
+          {t.filesTotal > 1 ? T("transfer.filesProgress", { done: t.filesDone, total: t.filesTotal }) : ""}
+          {t.filesSkipped > 0 ? T("transfer.skipped", { count: t.filesSkipped }) : ""}
         </div>
       </div>
       <div className={cn("min-w-0 text-[0.74rem] text-fg-2", compact && "hidden")}>
@@ -77,8 +88,8 @@ function Row({ t, compact }: { t: TransferInfo; compact?: boolean }) {
         </div>
       </div>
       <div className="text-[0.74rem] tabular-nums">
-        <div className={cn("font-medium capitalize", STATUS_COLOR[t.status])} title={t.error ?? undefined}>
-          {t.status}
+        <div className={cn("font-medium", STATUS_COLOR[t.status])} title={t.error ?? undefined}>
+          {T(STATUS_LABEL[t.status])}
         </div>
         <div className="truncate text-muted" title={t.error ?? undefined}>
           {t.status === "running" ? `${formatBytes(t.speed)}/s · ${formatEta(t)}` : t.error ?? ""}
@@ -86,29 +97,29 @@ function Row({ t, compact }: { t: TransferInfo; compact?: boolean }) {
       </div>
       <div className="flex justify-end gap-0.5">
         {t.status === "running" && (
-          <Tooltip content="Pause">
-            <Button variant="ghost" size="icon-sm" aria-label="Pause" onClick={() => act(() => api.transferPause(t.id))}>
+          <Tooltip content={T("transfer.pause")}>
+            <Button variant="ghost" size="icon-sm" aria-label={T("transfer.pause")} onClick={() => act(() => api.transferPause(t.id))}>
               <Pause />
             </Button>
           </Tooltip>
         )}
         {t.status === "paused" && (
-          <Tooltip content="Resume">
-            <Button variant="ghost" size="icon-sm" aria-label="Resume" onClick={() => act(() => api.transferResume(t.id))}>
+          <Tooltip content={T("transfer.resume")}>
+            <Button variant="ghost" size="icon-sm" aria-label={T("transfer.resume")} onClick={() => act(() => api.transferResume(t.id))}>
               <Play />
             </Button>
           </Tooltip>
         )}
         {(t.status === "failed" || t.status === "cancelled") && (
-          <Tooltip content="Retry (resumes partial files)">
-            <Button variant="ghost" size="icon-sm" aria-label="Retry" onClick={() => act(() => api.transferRetry(t.id))}>
+          <Tooltip content={T("transfer.retry")}>
+            <Button variant="ghost" size="icon-sm" aria-label={T("transfer.retryShort")} onClick={() => act(() => api.transferRetry(t.id))}>
               <RotateCcw />
             </Button>
           </Tooltip>
         )}
         {(active || t.status === "paused") && (
-          <Tooltip content="Cancel">
-            <Button variant="ghost" size="icon-sm" aria-label="Cancel" onClick={() => act(() => api.transferCancel(t.id))}>
+          <Tooltip content={T("transfer.cancel")}>
+            <Button variant="ghost" size="icon-sm" aria-label={T("transfer.cancel")} onClick={() => act(() => api.transferCancel(t.id))}>
               <X />
             </Button>
           </Tooltip>
@@ -128,24 +139,23 @@ export function TransferPanel({
   /** Narrow layout (SSH file explorer beside a terminal). */
   compact?: boolean;
 }) {
+  const T = useT();
   const { items, order, clearFinished } = useTransfers();
   const list = order.map((id) => items[id]).filter((t) => t && (!sftpId || t.sftpId === sftpId)).reverse();
   const finished = list.filter((t) => ["completed", "failed", "cancelled"].includes(t.status)).length;
   return (
     <div className={cn("flex min-h-0 flex-col bg-sidebar", className)}>
       <div className="flex h-7 shrink-0 items-center gap-2 border-b border-border px-3 text-[0.78rem]">
-        <span className="font-semibold text-fg-2">Transfers</span>
-        <span className="text-muted">{list.length === 0 ? "none" : `${list.length - finished} active · ${finished} finished`}</span>
+        <span className="font-semibold text-fg-2">{T("transfer.title")}</span>
+        <span className="text-muted">{list.length === 0 ? T("transfer.none") : T("transfer.summary", { active: list.length - finished, finished })}</span>
         <Button variant="ghost" size="sm" className="ml-auto h-5 text-[0.75rem]" disabled={!finished} onClick={() => act(clearFinished)}>
-          <Trash className="size-3" /> Clear finished
+          <Trash className="size-3" /> {T("transfer.clearFinished")}
         </Button>
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
         {list.length === 0 ? (
           <div className="p-4 text-center text-[0.8rem] text-muted">
-            {compact
-              ? "Drop files from your computer here, or use Upload / Download."
-              : "Drag files between the panes, or use Upload / Download, to start a transfer."}
+            {compact ? T("transfer.emptyCompact") : T("transfer.empty")}
           </div>
         ) : (
           list.map((t) => <Row key={t.id} t={t} compact={compact} />)

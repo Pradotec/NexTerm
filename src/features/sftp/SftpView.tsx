@@ -7,6 +7,7 @@ import { Tooltip } from "@/components/ui/misc";
 import { api } from "@/lib/ipc";
 import { errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
+import { useT } from "@/lib/i18n";
 import { useWorkspace, type Tab } from "@/stores/workspace";
 import { onTransferFinished, useTransfers } from "@/stores/transfers";
 import { runWithSshPrompts } from "@/features/connect/auth";
@@ -22,6 +23,7 @@ import { useTransferStarter } from "./useTransferStarter";
 type Status = "connecting" | "connected" | "error" | "cancelled";
 
 export function SftpView({ tab }: { tab: Tab }) {
+  const t = useT();
   const [status, setStatus] = useState<Status>("connecting");
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<SftpInfo | null>(null);
@@ -91,7 +93,7 @@ export function SftpView({ tab }: { tab: Tab }) {
     if (side === "remote" && payload.side === "local") startTransfer("upload", payload.paths, destDir);
     else if (side === "local" && payload.side === "remote" && payload.sftpId === info?.id)
       startTransfer("download", payload.paths, destDir);
-    else toast.info("Files can only be transferred between this tab's local and remote panes.");
+    else toast.info(t("sftpview.onlyBetweenPanes"));
   };
 
   const openEditor = (sftpId: string | null) => (entry: FileEntry) =>
@@ -107,7 +109,7 @@ export function SftpView({ tab }: { tab: Tab }) {
       if (remote) setRemoteRefresh((n) => n + 1);
       else setLocalRefresh((n) => n + 1);
     } catch (e) {
-      toast.error("Could not change permissions", { description: errorMessage(e) });
+      toast.error(t("files.permFailed"), { description: errorMessage(e) });
     }
   };
 
@@ -117,15 +119,15 @@ export function SftpView({ tab }: { tab: Tab }) {
         {status === "connecting" ? (
           <>
             <Loader2 className="size-6 animate-spin text-accent" />
-            <div>Opening SFTP session to {tab.title}…</div>
+            <div>{t("sftpview.openingSession", { title: tab.title })}</div>
           </>
         ) : (
           <>
             <PlugZap className="size-7 text-muted" />
             <div className="max-w-[520px] text-center">
-              {status === "cancelled" ? "Connection cancelled." : <span className="text-error">{error}</span>}
+              {status === "cancelled" ? t("sftpview.cancelled") : <span className="text-error">{error}</span>}
             </div>
-            <Button onClick={connect}>Reconnect</Button>
+            <Button onClick={connect}>{t("sftpview.reconnect")}</Button>
           </>
         )}
       </div>
@@ -139,10 +141,10 @@ export function SftpView({ tab }: { tab: Tab }) {
           <Panel id="local" order={1} minSize={20} defaultSize={50}>
             <FilePane
               fs={localFs}
-              label="Local"
+              label={t("files.localLabel")}
               initialPath={localHome}
               places={places as Place[]}
-              transferLabel="Upload"
+              transferLabel={t("files.upload")}
               onTransfer={(list) => startTransfer("upload", list.map((e) => e.path), remotePath.current)}
               onDropFromOther={onDrop("local")}
               onOpenFile={openEditor(null)}
@@ -159,9 +161,9 @@ export function SftpView({ tab }: { tab: Tab }) {
       <Panel id="remote" order={2} minSize={20} defaultSize={50}>
         <FilePane
           fs={rfs}
-          label={`Remote · ${info.title}`}
+          label={t("files.remoteLabel", { title: info.title })}
           initialPath={info.home}
-          transferLabel={singlePane ? undefined : "Download"}
+          transferLabel={singlePane ? undefined : t("files.download")}
           onTransfer={(list) => startTransfer("download", list.map((e) => e.path), localPath.current)}
           onDropFromOther={onDrop("remote")}
           onDropOsFiles={(items, destDir) => uploadDropped(items, destDir, (paths, d) => startTransfer("upload", paths, d))}
@@ -179,21 +181,21 @@ export function SftpView({ tab }: { tab: Tab }) {
   return (
     <div className="flex h-full flex-col">
       <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border bg-sidebar px-2 text-[0.82rem]">
-        <span className="size-2 rounded-full bg-success" aria-label="Connected" />
+        <span className="size-2 rounded-full bg-success" aria-label={t("sftpview.connected")} />
         <Server className="size-3.5 text-fg-2" />
         <span className="font-medium">{info.title}</span>
         <span className="text-muted uppercase">{info.protocol}</span>
         <div className="ml-auto flex items-center gap-0.5">
-          <Tooltip content={singlePane ? "Dual-pane mode" : "Single-pane mode"}>
-            <Button variant="ghost" size="icon-sm" aria-label="Toggle single-pane mode" onClick={() => setSinglePane((v) => !v)}>
+          <Tooltip content={singlePane ? t("sftpview.dualPane") : t("sftpview.singlePane")}>
+            <Button variant="ghost" size="icon-sm" aria-label={t("sftpview.toggleSinglePane")} onClick={() => setSinglePane((v) => !v)}>
               {singlePane ? <Columns2 /> : <RectangleHorizontal />}
             </Button>
           </Tooltip>
-          <Tooltip content={showTransfers ? "Hide transfers" : "Show transfers"}>
+          <Tooltip content={showTransfers ? t("files.hideTransfers") : t("files.showTransfers")}>
             <Button
               variant="ghost"
               size="icon-sm"
-              aria-label="Toggle transfers"
+              aria-label={t("files.toggleTransfers")}
               aria-pressed={showTransfers}
               onClick={() => setShowTransfers((v) => !v)}
               className={cn(showTransfers && "text-accent")}
@@ -202,17 +204,17 @@ export function SftpView({ tab }: { tab: Tab }) {
             </Button>
           </Tooltip>
           {singlePane && (
-            <Tooltip content="Upload files from this computer">
+            <Tooltip content={t("sftpview.uploadFromComputer")}>
               <Button
                 variant="ghost"
                 size="sm"
                 onClick={async () => {
                   const { pickPaths } = await import("@/lib/dialogs");
-                  const paths = await pickPaths({ title: "Upload files" });
+                  const paths = await pickPaths({ title: t("files.uploadTitle") });
                   if (paths.length) startTransfer("upload", paths, remotePath.current);
                 }}
               >
-                <HardDrive /> Upload…
+                <HardDrive /> {t("sftpview.uploadBtn")}
               </Button>
             </Tooltip>
           )}

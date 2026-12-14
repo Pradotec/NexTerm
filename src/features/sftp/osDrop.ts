@@ -9,6 +9,7 @@
 import { toast } from "sonner";
 import { api } from "@/lib/ipc";
 import { errorMessage } from "@/lib/errors";
+import { t } from "@/lib/i18n";
 import { onTransferFinished, useTransfers } from "@/stores/transfers";
 
 export type DroppedItem = { kind: "entry"; entry: FileSystemEntry } | { kind: "file"; file: File };
@@ -104,8 +105,8 @@ export async function uploadDropped(
   destDir: string,
   start: (paths: string[], destDir: string) => Promise<string[] | null>,
 ): Promise<void> {
-  const label = items.length === 1 ? itemName(items[0]) : `${items.length} items`;
-  const toastId = toast.loading(`Preparing ${label}…`);
+  const label = items.length === 1 ? itemName(items[0]) : t("transfer.itemsCount", { count: items.length });
+  const toastId = toast.loading(t("transfer.preparing", { label }));
   let stage: string | null = null;
   try {
     const staged = await stageDropped(items);
@@ -119,7 +120,7 @@ export async function uploadDropped(
     removeWhenDone(stage, ids);
   } catch (e) {
     toast.dismiss(toastId);
-    toast.error("Could not read the dropped files", {
+    toast.error(t("transfer.dropReadFailed"), {
       description: errorMessage(e),
     });
     if (stage) api.dropStageRemove(stage).catch(() => {});

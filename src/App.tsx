@@ -40,6 +40,7 @@ import { DockArea } from "@/layouts/dock/DockArea";
 import { FilesHost } from "@/layouts/dock/FilesDock";
 import { useDock } from "@/stores/dock";
 import { layoutById } from "@/lib/layouts";
+import { useI18n, useT } from "@/lib/i18n";
 
 function TabContent({ tab, visible }: { tab: Tab; visible: boolean }) {
   switch (tab.kind) {
@@ -81,6 +82,12 @@ export default function App() {
   const settings = useSettings((s) => s.values);
   const layout = layoutById(settings["appearance.layout"]);
   const loaded = useSettings((s) => s.loaded);
+  const language = settings["appearance.language"];
+  const t = useT();
+
+  useEffect(() => {
+    useI18n.getState().setLanguage(language);
+  }, [language]);
 
   useEffect(() => {
     if (!useDock.getState().custom) useDock.getState().reset(layout);
@@ -132,14 +139,14 @@ export default function App() {
               {tabs.length === 0 && (
                 <EmptyState
                   icon={<SquareTerminal />}
-                  title="No open tabs"
+                  title={t("app.noOpenTabs")}
                   action={
                     <Button onClick={() => openLocalShell()}>
-                      <SquareTerminal /> Open a terminal
+                      <SquareTerminal /> {t("app.openTerminal")}
                     </Button>
                   }
                 >
-                  Double-click a session in the sidebar, or press Ctrl+K to search.
+                  {t("app.emptyHint")}
                 </EmptyState>
               )}
               {tabs.map((t) => {

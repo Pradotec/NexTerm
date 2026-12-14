@@ -8,11 +8,13 @@ import { api } from "@/lib/ipc";
 import { errorMessage } from "@/lib/errors";
 import { ENVIRONMENTS, folderPath } from "@/lib/sessions";
 import type { BulkSessionUpdate, Environment } from "@/types";
+import { useT, type MessageKey } from "@/lib/i18n";
 
 const UNCHANGED = "__unchanged__";
 
 /** Changes folder, environment, favorite and tags of several sessions at once. */
 export function BulkEditDialog({ ids, onClose }: { ids: string[] | null; onClose: () => void }) {
+  const t = useT();
   const folders = useFolders().data ?? [];
   const sessions = useSessions().data ?? [];
   const invalidate = useInvalidateSessions();
@@ -55,16 +57,16 @@ export function BulkEditDialog({ ids, onClose }: { ids: string[] | null; onClose
   const save = async () => {
     if (!ids) return;
     if (update.environment && update.environment !== "production" && production > 0) {
-      if (!window.confirm(`${production} of these sessions are PRODUCTION. Change their environment anyway?`)) return;
+      if (!window.confirm(t("bulk.confirmProduction", { count: production }))) return;
     }
     setSaving(true);
     try {
       await api.bulkUpdateSessions(ids, update);
       invalidate();
-      toast.success(`Updated ${ids.length} sessions`);
+      toast.success(t("bulk.updated", { count: ids.length }));
       onClose();
     } catch (e) {
-      toast.error("Could not update the sessions", { description: errorMessage(e) });
+      toast.error(t("bulk.updateFailed"), { description: errorMessage(e) });
     } finally {
       setSaving(false);
     }
@@ -73,24 +75,24 @@ export function BulkEditDialog({ ids, onClose }: { ids: string[] | null; onClose
   return (
     <Dialog open={!!ids} onOpenChange={(o) => !o && onClose()}>
       <DialogContent
-        title={`Edit ${ids?.length ?? 0} sessions`}
-        description="Only the fields you change are applied; everything else stays as it is."
+        title={t("bulk.title", { count: ids?.length ?? 0 })}
+        description={t("bulk.description")}
       >
         <DialogBody className="grid grid-cols-2 gap-3">
-          <Field label="Environment" htmlFor="bulk-env">
+          <Field label={t("bulk.environment")} htmlFor="bulk-env">
             <Select id="bulk-env" value={env} onChange={(e) => setEnv(e.target.value)}>
-              <option value={UNCHANGED}>(unchanged)</option>
+              <option value={UNCHANGED}>{t("common.unchanged")}</option>
               {ENVIRONMENTS.map((e) => (
                 <option key={e.value} value={e.value}>
-                  {e.label}
+                  {t(`env.${e.value}` as MessageKey)}
                 </option>
               ))}
             </Select>
           </Field>
-          <Field label="Folder" htmlFor="bulk-folder">
+          <Field label={t("bulk.folder")} htmlFor="bulk-folder">
             <Select id="bulk-folder" value={folder} onChange={(e) => setFolder(e.target.value)}>
-              <option value={UNCHANGED}>(unchanged)</option>
-              <option value="">(root)</option>
+              <option value={UNCHANGED}>{t("common.unchanged")}</option>
+              <option value="">{t("common.root")}</option>
               {folders.map((f) => (
                 <option key={f.id} value={f.id}>
                   {folderPath(folders, f.id)}
@@ -98,39 +100,39 @@ export function BulkEditDialog({ ids, onClose }: { ids: string[] | null; onClose
               ))}
             </Select>
           </Field>
-          <Field label="Favorite" htmlFor="bulk-fav">
+          <Field label={t("bulk.favorite")} htmlFor="bulk-fav">
             <Select id="bulk-fav" value={favorite} onChange={(e) => setFavorite(e.target.value)}>
-              <option value={UNCHANGED}>(unchanged)</option>
-              <option value="yes">Yes</option>
-              <option value="no">No</option>
+              <option value={UNCHANGED}>{t("common.unchanged")}</option>
+              <option value="yes">{t("common.yes")}</option>
+              <option value="no">{t("common.no")}</option>
             </Select>
           </Field>
-          <Field label="Add tags" htmlFor="bulk-add" hint="Comma-separated">
+          <Field label={t("bulk.addTags")} htmlFor="bulk-add" hint={t("bulk.addTagsHint")}>
             <Input id="bulk-add" value={addTags} onChange={(e) => setAddTags(e.target.value)} placeholder="web, eu-west" />
           </Field>
           {tagsInSelection.length > 0 && (
             <div className="col-span-2">
-              <div className="mb-1 text-[0.85rem] font-medium text-fg-2">Remove tags</div>
+              <div className="mb-1 text-[0.85rem] font-medium text-fg-2">{t("bulk.removeTags")}</div>
               <div className="flex flex-wrap gap-1.5">
-                {tagsInSelection.map((t) => (
+                {tagsInSelection.map((tag) => (
                   <label
-                    key={t}
+                    key={tag}
                     className="flex cursor-pointer items-center gap-1.5 rounded-md border border-border bg-secondary px-2 py-1 text-[0.82rem]"
                   >
                     <input
                       type="checkbox"
-                      aria-label={`Remove tag ${t}`}
-                      checked={removeTags.has(t)}
+                      aria-label={t("bulk.removeTag", { tag })}
+                      checked={removeTags.has(tag)}
                       onChange={() =>
                         setRemoveTags((s) => {
                           const n = new Set(s);
-                          if (n.has(t)) n.delete(t);
-                          else n.add(t);
+                          if (n.has(tag)) n.delete(tag);
+                          else n.add(tag);
                           return n;
                         })
                       }
                     />
-                    {t}
+                    {tag}
                   </label>
                 ))}
               </div>
@@ -139,10 +141,10 @@ export function BulkEditDialog({ ids, onClose }: { ids: string[] | null; onClose
         </DialogBody>
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>
-            Cancel
+            {t("common.cancel")}
           </Button>
           <Button onClick={save} disabled={!changes || saving}>
-            Apply to {ids?.length ?? 0} sessions
+            {t("bulk.apply", { count: ids?.length ?? 0 })}
           </Button>
         </DialogFooter>
       </DialogContent>

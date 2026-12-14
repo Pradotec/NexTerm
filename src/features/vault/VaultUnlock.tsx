@@ -8,6 +8,7 @@ import { qk, useVaultInfo } from "@/hooks/useData";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogFooter } from "@/components/ui/dialog";
 import { Field, Input } from "@/components/ui/input";
+import { useT } from "@/lib/i18n";
 
 const OPEN_EVENT = "nexterm:vault-unlock";
 export const openVaultUnlock = () => window.dispatchEvent(new Event(OPEN_EVENT));
@@ -17,6 +18,7 @@ export const openVaultUnlock = () => window.dispatchEvent(new Event(OPEN_EVENT))
  * store). Opens once at startup while the vault is locked, and on demand afterwards.
  */
 export function VaultUnlockHost() {
+  const t = useT();
   const vault = useVaultInfo();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -52,13 +54,13 @@ export function VaultUnlockHost() {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (creating && password.length < 8) return setError("Use at least 8 characters.");
-    if (creating && password !== confirm) return setError("The two passwords differ.");
+    if (creating && password.length < 8) return setError(t("vault.tooShort"));
+    if (creating && password !== confirm) return setError(t("vault.differ"));
     setBusy(true);
     try {
       await api.vaultUnlock(password);
       await qc.invalidateQueries({ queryKey: qk.vault });
-      toast.success(creating ? "Encrypted vault created" : "Vault unlocked");
+      toast.success(creating ? t("vault.created") : t("vault.unlocked"));
       close(false);
     } catch (err) {
       setError(errorMessage(err));
@@ -72,16 +74,12 @@ export function VaultUnlockHost() {
     <Dialog open={open} onOpenChange={close}>
       <DialogContent
         className="w-[440px]"
-        title={creating ? "Create the encrypted vault" : "Unlock the vault"}
-        description={
-          creating
-            ? "No OS credential store was found. Your passwords will be kept in a file encrypted with this master password."
-            : "Enter the master password of your encrypted vault to use saved passwords."
-        }
+        title={creating ? t("vault.createTitle") : t("vault.unlockTitle")}
+        description={creating ? t("vault.createDescription") : t("vault.unlockDescription")}
       >
         <form onSubmit={submit}>
           <DialogBody className="space-y-3">
-            <Field label="Master password" htmlFor="vault-password" error={creating ? null : error}>
+            <Field label={t("vault.masterPassword")} htmlFor="vault-password" error={creating ? null : error}>
               <Input
                 id="vault-password"
                 type="password"
@@ -93,10 +91,10 @@ export function VaultUnlockHost() {
             </Field>
             {creating && (
               <Field
-                label="Confirm master password"
+                label={t("vault.confirmMasterPassword")}
                 htmlFor="vault-confirm"
                 error={error}
-                hint="It cannot be recovered: if you forget it, the saved passwords are lost."
+                hint={t("vault.confirmHint")}
               >
                 <Input
                   id="vault-confirm"
@@ -110,10 +108,10 @@ export function VaultUnlockHost() {
           </DialogBody>
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={() => close(false)}>
-              Later
+              {t("common.later")}
             </Button>
             <Button type="submit" disabled={busy || !password}>
-              <LockKeyhole /> {creating ? "Create vault" : "Unlock"}
+              <LockKeyhole /> {creating ? t("vault.createVault") : t("vault.unlock")}
             </Button>
           </DialogFooter>
         </form>

@@ -29,11 +29,13 @@ import { windowControls } from "@/lib/window";
 import { keysFor } from "@/lib/shortcuts";
 import { LAYOUTS, layoutById } from "@/lib/layouts";
 import { useSettings } from "@/stores/settings";
+import { useT } from "@/lib/i18n";
 
 const itemClass =
   "flex h-9 cursor-default items-center gap-2.5 rounded-md px-2.5 text-fg-2 data-[selected=true]:bg-selected data-[selected=true]:text-fg [&>svg]:size-4";
 
 export function CommandPalette() {
+  const t = useT();
   const { paletteOpen, setPaletteOpen, openEditor, toggleSidebar, setSessionFilter } = useUi();
   const ws = useWorkspace();
   const sessions = useSessions();
@@ -50,10 +52,10 @@ export function CommandPalette() {
       <D.Portal>
         <D.Overlay className="fixed inset-0 z-50 bg-black/40" />
         <D.Content className="fixed top-[12vh] left-1/2 z-50 w-[620px] max-w-[94vw] -translate-x-1/2 overflow-hidden rounded-lg border border-border bg-sidebar shadow-2xl">
-          <D.Title className="sr-only">Global search</D.Title>
-          <D.Description className="sr-only">Search sessions, folders and commands</D.Description>
+          <D.Title className="sr-only">{t("palette.globalSearch")}</D.Title>
+          <D.Description className="sr-only">{t("palette.searchDescription")}</D.Description>
           <Command
-            label="Global search"
+            label={t("palette.globalSearch")}
             filter={(value, search, keywords) => {
               const hay = `${value} ${(keywords ?? []).join(" ")}`.toLowerCase();
               return search
@@ -67,12 +69,12 @@ export function CommandPalette() {
           >
             <Command.Input
               autoFocus
-              placeholder="Search sessions, folders, actions…"
+              placeholder={t("palette.inputPlaceholder")}
               className="h-12 w-full border-b border-border bg-transparent px-4 text-[1rem] text-fg outline-none placeholder:text-muted"
             />
             <Command.List className="max-h-[420px] overflow-y-auto p-2">
-              <Command.Empty className="px-3 py-6 text-center text-muted">No results.</Command.Empty>
-              <Command.Group heading="Sessions" className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[0.75rem] [&_[cmdk-group-heading]]:text-muted [&_[cmdk-group-heading]]:uppercase">
+              <Command.Empty className="px-3 py-6 text-center text-muted">{t("palette.noResults")}</Command.Empty>
+              <Command.Group heading={t("palette.groupSessions")} className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[0.75rem] [&_[cmdk-group-heading]]:text-muted [&_[cmdk-group-heading]]:uppercase">
                 {(sessions.data ?? []).map((s) => (
                   <Command.Item
                     key={s.id}
@@ -88,7 +90,7 @@ export function CommandPalette() {
                   </Command.Item>
                 ))}
               </Command.Group>
-              <Command.Group heading="Folders" className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[0.75rem] [&_[cmdk-group-heading]]:text-muted [&_[cmdk-group-heading]]:uppercase">
+              <Command.Group heading={t("palette.groupFolders")} className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[0.75rem] [&_[cmdk-group-heading]]:text-muted [&_[cmdk-group-heading]]:uppercase">
                 {(folders.data ?? []).map((f) => (
                   <Command.Item
                     key={f.id}
@@ -106,31 +108,31 @@ export function CommandPalette() {
                   </Command.Item>
                 ))}
               </Command.Group>
-              <Command.Group heading="Actions" className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[0.75rem] [&_[cmdk-group-heading]]:text-muted [&_[cmdk-group-heading]]:uppercase">
-                <Action icon={<Plus />} label="New SSH session" shortcut={keysFor("newSsh")} onSelect={() => run(() => openEditor({ mode: "new" }))} />
-                <Action icon={<Plus />} label="New local terminal session (saved)" onSelect={() => run(() => openEditor({ mode: "new", protocol: "local" }))} />
+              <Command.Group heading={t("palette.groupActions")} className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[0.75rem] [&_[cmdk-group-heading]]:text-muted [&_[cmdk-group-heading]]:uppercase">
+                <Action icon={<Plus />} label={t("palette.newSsh")} shortcut={keysFor("newSsh")} onSelect={() => run(() => openEditor({ mode: "new" }))} />
+                <Action icon={<Plus />} label={t("palette.newLocalSaved")} onSelect={() => run(() => openEditor({ mode: "new", protocol: "local" }))} />
                 {(shells.data ?? []).map((sh) => (
-                  <Action key={sh.id} icon={<SquareTerminal />} label={`Open terminal: ${sh.name}`} shortcut={sh.isDefault ? "Ctrl+T" : undefined} onSelect={() => run(() => openLocalShell(sh.id, sh.name))} />
+                  <Action key={sh.id} icon={<SquareTerminal />} label={t("palette.openTerminal", { name: sh.name })} shortcut={sh.isDefault ? "Ctrl+T" : undefined} onSelect={() => run(() => openLocalShell(sh.id, sh.name))} />
                 ))}
-                <Action icon={<RotateCcw />} label="Reopen closed tab" shortcut={keysFor("reopenTab")} onSelect={() => run(ws.reopenClosedTab)} />
-                <Action icon={<Radio />} label="Toggle synchronized input" shortcut={keysFor("syncInput")} onSelect={() => run(toggleSync)} />
+                <Action icon={<RotateCcw />} label={t("palette.reopenTab")} shortcut={keysFor("reopenTab")} onSelect={() => run(ws.reopenClosedTab)} />
+                <Action icon={<Radio />} label={t("palette.toggleSync")} shortcut={keysFor("syncInput")} onSelect={() => run(toggleSync)} />
                 <Action
                   icon={<FolderTree />}
-                  label="Toggle SSH file explorer"
+                  label={t("palette.toggleSftp")}
                   shortcut={keysFor("sftpPanel")}
                   onSelect={() => run(() => useDock.getState().toggle("files"))}
                 />
-                <Action icon={<PanelLeft />} label="Toggle sidebar" shortcut={keysFor("toggleSidebar")} onSelect={() => run(toggleSidebar)} />
+                <Action icon={<PanelLeft />} label={t("palette.toggleSidebar")} shortcut={keysFor("toggleSidebar")} onSelect={() => run(toggleSidebar)} />
                 <Action
                   icon={<LayoutTemplate />}
-                  label="Reset panel positions"
+                  label={t("palette.resetPanels")}
                   onSelect={() => run(() => useDock.getState().reset(layoutById(useSettings.getState().values["appearance.layout"])))}
                 />
                 {LAYOUTS.map((l) => (
                   <Action
                     key={l.id}
                     icon={<LayoutTemplate />}
-                    label={`Layout: ${l.name}`}
+                    label={t("palette.layout", { name: l.name })}
                     onSelect={() =>
                       run(() => {
                         useDock.getState().reset(l);
@@ -139,11 +141,11 @@ export function CommandPalette() {
                     }
                   />
                 ))}
-                <Action icon={<Maximize />} label="Toggle full screen" shortcut={keysFor("fullscreen")} onSelect={() => run(() => windowControls.toggleFullscreen())} />
-                <Action icon={<LayoutDashboard />} label="Go to dashboard" onSelect={() => run(() => ws.openView("dashboard"))} />
-                <Action icon={<History />} label="Go to history" onSelect={() => run(() => ws.openView("history"))} />
-                <Action icon={<ShieldCheck />} label="Go to credential vault" onSelect={() => run(() => ws.openView("vault"))} />
-                <Action icon={<Settings />} label="Open settings" shortcut={keysFor("settings")} onSelect={() => run(() => ws.openView("settings"))} />
+                <Action icon={<Maximize />} label={t("palette.toggleFullscreen")} shortcut={keysFor("fullscreen")} onSelect={() => run(() => windowControls.toggleFullscreen())} />
+                <Action icon={<LayoutDashboard />} label={t("palette.goDashboard")} onSelect={() => run(() => ws.openView("dashboard"))} />
+                <Action icon={<History />} label={t("palette.goHistory")} onSelect={() => run(() => ws.openView("history"))} />
+                <Action icon={<ShieldCheck />} label={t("palette.goVault")} onSelect={() => run(() => ws.openView("vault"))} />
+                <Action icon={<Settings />} label={t("palette.openSettings")} shortcut={keysFor("settings")} onSelect={() => run(() => ws.openView("settings"))} />
               </Command.Group>
             </Command.List>
           </Command>

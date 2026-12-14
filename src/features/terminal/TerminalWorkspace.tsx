@@ -10,6 +10,7 @@ import { useSshTarget } from "./sshTarget";
 import { findPanel, useDock } from "@/stores/dock";
 import { ServerStatusBar } from "./ServerStatusBar";
 import { useSettings } from "@/stores/settings";
+import { useT } from "@/lib/i18n";
 
 function PaneTree({ node, tab, visible }: { node: PaneNode; tab: Tab; visible: boolean }) {
   if (node.type === "leaf") {
@@ -44,6 +45,7 @@ function PaneTree({ node, tab, visible }: { node: PaneNode; tab: Tab; visible: b
 }
 
 export function TerminalWorkspace({ tab, visible }: { tab: Tab; visible: boolean }) {
+  const t = useT();
   const syncInput = useTerminals((s) => s.syncInput);
   const target = useSshTarget(tab);
   const statusBar = useSettings((s) => s.values["terminal.serverStatusBar"]);
@@ -55,8 +57,8 @@ export function TerminalWorkspace({ tab, visible }: { tab: Tab; visible: boolean
   const reopen = target && filesHidden && (
     <button
       type="button"
-      aria-label="Show file explorer"
-      title="Show file explorer (Ctrl+Shift+O)"
+      aria-label={t("term.showFileExplorer")}
+      title={t("term.showFileExplorerTitle")}
       onClick={() => show("files")}
       className={cn(
         "flex w-6 shrink-0 flex-col items-center gap-2 border-border bg-sidebar pt-2 text-fg-2 hover:bg-hover hover:text-accent",
@@ -64,7 +66,7 @@ export function TerminalWorkspace({ tab, visible }: { tab: Tab; visible: boolean
       )}
     >
       <FolderTree className="size-3.5" />
-      <span className="text-[0.72rem] [writing-mode:vertical-rl]">Files</span>
+      <span className="text-[0.72rem] [writing-mode:vertical-rl]">{t("term.files")}</span>
     </button>
   );
   const paneCount = leaves(tab.root).length;
@@ -73,7 +75,7 @@ export function TerminalWorkspace({ tab, visible }: { tab: Tab; visible: boolean
       {syncInput && paneCount > 1 && (
         <div className="flex h-6 shrink-0 items-center gap-2 bg-warning/15 px-3 text-[0.8rem] font-medium text-warning">
           <Radio className="size-3.5" />
-          Synchronized input is ON — keystrokes are sent to all {paneCount} panes of this tab (Ctrl+Shift+S to turn off)
+          {t("term.syncBanner", { count: paneCount })}
         </div>
       )}
       <div className="flex min-h-0 flex-1">

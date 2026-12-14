@@ -3,12 +3,18 @@
 // and persisted with the workspace layout.
 import { create } from "zustand";
 import type { LayoutDef } from "@/lib/layouts";
+import type { MessageKey } from "@/lib/i18n";
 
 export type PanelId = "sessions" | "files" | "details";
 export type DockSide = "left" | "right" | "bottom";
 export const DOCK_SIDES: DockSide[] = ["left", "right", "bottom"];
 export const PANEL_IDS: PanelId[] = ["sessions", "files", "details"];
-export const PANEL_TITLES: Record<PanelId, string> = { sessions: "Sessions", files: "Files", details: "Details" };
+/** i18n keys for each panel's title, resolved with `t()` at render time. */
+export const PANEL_TITLE_KEYS: Record<PanelId, MessageKey> = {
+  sessions: "dock.sessions",
+  files: "dock.files",
+  details: "dock.details",
+};
 
 export interface DockGroup {
   id: string;

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/misc";
 import { api } from "@/lib/ipc";
 import { errorMessage } from "@/lib/errors";
+import { useT } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { onTransferFinished, useTransfers } from "@/stores/transfers";
 import { useWorkspace } from "@/stores/workspace";
@@ -42,6 +43,7 @@ function useHostOs() {
 }
 
 export function SftpSidePanel({ terminalId, title }: { terminalId: string; title: string }) {
+  const t = useT();
   const [info, setInfo] = useState<SftpInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showTransfers, setShowTransfers] = useState(false);
@@ -97,39 +99,39 @@ export function SftpSidePanel({ terminalId, title }: { terminalId: string; title
       if (!info || draggingOut.current) return;
       const files = entries.filter((e) => e.kind !== "dir" && !(e.kind === "symlink" && e.targetIsDir));
       if (files.length !== entries.length) {
-        toast.error("Folders cannot be dragged out: use Download for folders");
+        toast.error(t("files.noDragFolders"));
         return;
       }
       draggingOut.current = true;
-      const label = files.length === 1 ? files[0].name : `${files.length} files`;
-      const t = toast.loading(`Preparing ${label}… keep the mouse button down`);
+      const label = files.length === 1 ? files[0].name : t("files.filesCount", { count: files.length });
+      const toastId = toast.loading(t("files.preparing", { label }));
       try {
         const id = await api.dragOutStage(
           info.id,
           files.map((e) => e.path),
         );
-        toast.dismiss(t);
-        if (await api.dragOutStart(id)) toast.success(`${label} copied`);
+        toast.dismiss(toastId);
+        if (await api.dragOutStart(id)) toast.success(t("files.copied", { label }));
       } catch (e) {
-        toast.dismiss(t);
+        toast.dismiss(toastId);
         toast.error(errorMessage(e));
       } finally {
         draggingOut.current = false;
       }
     },
-    [info],
+    [info, t],
   );
   const onStarted = useCallback(() => setShowTransfers(true), []);
   const { start, dialog } = useTransferStarter(info?.id ?? null, onStarted);
 
   const upload = async () => {
     const { pickPaths } = await import("@/lib/dialogs");
-    const paths = await pickPaths({ title: "Upload files" });
+    const paths = await pickPaths({ title: t("files.uploadTitle") });
     if (paths.length) start("upload", paths, path.current);
   };
   const download = async (entries: FileEntry[]) => {
     const { pickDirectory } = await import("@/lib/dialogs");
-    const dest = await pickDirectory("Download to…");
+    const dest = await pickDirectory(t("files.downloadTo"));
     if (dest)
       start(
         "download",
@@ -145,7 +147,7 @@ export function SftpSidePanel({ terminalId, title }: { terminalId: string; title
       await api.sftpChmod(info.id, entry.path, mode, recursive);
       setRefresh((n) => n + 1);
     } catch (e) {
-      toast.error("Could not change permissions", {
+      toast.error(t("files.permFailed"), {
         description: errorMessage(e),
       });
     }
@@ -154,22 +156,22 @@ export function SftpSidePanel({ terminalId, title }: { terminalId: string; title
   const header = (
     <div className="flex h-8 shrink-0 items-center gap-1.5 border-b border-border bg-sidebar px-2 text-[0.82rem]">
       <FolderTree className="size-3.5 text-accent" />
-      <span className="truncate font-medium">Files</span>
+      <span className="truncate font-medium">{t("files.title")}</span>
       <span className="truncate text-muted">{title}</span>
       <div className="ml-auto flex items-center gap-0.5">
         <Tooltip
           content={
             !follow
-              ? "Follow the terminal's folder (cd)"
+              ? t("files.followFolder")
               : cwd
-                ? "Following the terminal's folder (click to stop)"
-                : "Following the terminal's folder: waiting for the shell to report it"
+                ? t("files.followingFolder")
+                : t("files.followingWaiting")
           }
         >
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label="Follow terminal folder"
+            aria-label={t("files.followAria")}
             aria-pressed={follow}
             className={cn(follow && cwd && "text-accent")}
             onClick={() => setFollow(!follow)}
@@ -177,16 +179,16 @@ export function SftpSidePanel({ terminalId, title }: { terminalId: string; title
             <FolderSync />
           </Button>
         </Tooltip>
-        <Tooltip content="Upload files from this computer (or drop them here)">
-          <Button variant="ghost" size="icon-sm" aria-label="Upload files" disabled={!info} onClick={upload}>
+        <Tooltip content={t("files.uploadTip")}>
+          <Button variant="ghost" size="icon-sm" aria-label={t("files.uploadAria")} disabled={!info} onClick={upload}>
             <Upload />
           </Button>
         </Tooltip>
-        <Tooltip content={showTransfers ? "Hide transfers" : "Show transfers"}>
+        <Tooltip content={showTransfers ? t("files.hideTransfers") : t("files.showTransfers")}>
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label="Toggle transfers"
+            aria-label={t("files.toggleTransfers")}
             aria-pressed={showTransfers}
             className={cn(showTransfers && "text-accent")}
             onClick={() => setShowTransfers((v) => !v)}
@@ -194,11 +196,11 @@ export function SftpSidePanel({ terminalId, title }: { terminalId: string; title
             <PanelBottom />
           </Button>
         </Tooltip>
-        <Tooltip content={side === "left" ? "Move to the right" : "Move to the left"}>
+        <Tooltip content={side === "left" ? t("files.moveRight") : t("files.moveLeft")}>
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label="Move file explorer to the other side"
+            aria-label={t("files.moveOtherSide")}
             onClick={() =>
               useDock.getState().move("files", side === "left" ? { side: "right", index: 0 } : { side: "left", index: leftCount })
             }
@@ -206,11 +208,11 @@ export function SftpSidePanel({ terminalId, title }: { terminalId: string; title
             <ArrowLeftRight />
           </Button>
         </Tooltip>
-        <Tooltip content="Hide file explorer (Ctrl+Shift+O)">
+        <Tooltip content={t("files.hideExplorerTip")}>
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label="Hide file explorer"
+            aria-label={t("files.hideExplorer")}
             onClick={() => useDock.getState().hide("files")}
           >
             <X />
@@ -226,7 +228,7 @@ export function SftpSidePanel({ terminalId, title }: { terminalId: string; title
   } else if (!info || !fs) {
     body = (
       <div className="flex flex-1 items-center justify-center gap-2 text-[0.85rem] text-fg-2">
-        <Loader2 className="size-4 animate-spin text-accent" /> Opening files…
+        <Loader2 className="size-4 animate-spin text-accent" /> {t("files.opening")}
       </div>
     );
   } else {
@@ -234,9 +236,9 @@ export function SftpSidePanel({ terminalId, title }: { terminalId: string; title
       <FilePane
         fs={fs}
         compact
-        label={`Remote · ${info.title}`}
+        label={t("files.remoteLabel", { title: info.title })}
         initialPath={info.home}
-        transferLabel="Download"
+        transferLabel={t("files.download")}
         onTransfer={download}
         onDropOsFiles={(items, destDir) => {
           // Files dragged out of this panel and dropped back on it: nothing to do.
@@ -271,14 +273,11 @@ export function SftpSidePanel({ terminalId, title }: { terminalId: string; title
   }
 
   return (
-    <aside aria-label="SSH file explorer" className="flex h-full min-w-0 flex-col bg-main">
+    <aside aria-label={t("files.sshExplorer")} className="flex h-full min-w-0 flex-col bg-main">
       {header}
       {follow && !cwd && info && !hintClosed && (
         <div className="flex items-start gap-2 border-b border-border bg-panel px-2 py-1.5 text-[0.78rem] text-fg-2">
-          <span className="min-w-0 flex-1">
-            To follow <code>cd</code>, the shell must report its folder. Many already do; otherwise NexTerm can type a
-            one-line setup in this terminal (for this shell only).
-          </span>
+          <span className="min-w-0 flex-1">{t("files.cwdHint")}</span>
           <Button
             size="sm"
             variant="secondary"
@@ -287,9 +286,9 @@ export function SftpSidePanel({ terminalId, title }: { terminalId: string; title
               setHintClosed(true);
             }}
           >
-            Set up
+            {t("files.setUp")}
           </Button>
-          <Button size="icon-sm" variant="ghost" aria-label="Dismiss" onClick={() => setHintClosed(true)}>
+          <Button size="icon-sm" variant="ghost" aria-label={t("files.dismiss")} onClick={() => setHintClosed(true)}>
             <X />
           </Button>
         </div>

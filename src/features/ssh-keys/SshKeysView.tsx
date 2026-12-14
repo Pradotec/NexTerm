@@ -14,17 +14,19 @@ import { confirmDialog, promptText } from "@/components/ui/prompt";
 import { pickFile, pickSavePath } from "@/lib/dialogs";
 import { writeClipboard } from "@/lib/clipboard";
 import { formatRelative } from "@/lib/utils";
+import { useT, type MessageKey } from "@/lib/i18n";
 import type { SshKey } from "@/types";
 
 export const KEY_KINDS = [
-  { value: "ed25519", label: "Ed25519 (recommended)" },
-  { value: "ecdsa-p256", label: "ECDSA P-256" },
-  { value: "ecdsa-p384", label: "ECDSA P-384" },
-  { value: "ecdsa-p521", label: "ECDSA P-521" },
-  { value: "rsa", label: "RSA" },
-] as const;
+  { value: "ed25519", labelKey: "sshkeys.kindEd25519" },
+  { value: "ecdsa-p256", labelKey: "sshkeys.kindEcdsa256" },
+  { value: "ecdsa-p384", labelKey: "sshkeys.kindEcdsa384" },
+  { value: "ecdsa-p521", labelKey: "sshkeys.kindEcdsa521" },
+  { value: "rsa", labelKey: "sshkeys.kindRsa" },
+] as const satisfies readonly { value: string; labelKey: MessageKey }[];
 
 function GenerateDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const t = useT();
   const qc = useQueryClient();
   const [name, setName] = useState("");
   const [kind, setKind] = useState("ed25519");
@@ -44,8 +46,8 @@ function GenerateDialog({ open, onClose }: { open: boolean; onClose: () => void 
   };
 
   const submit = async () => {
-    if (!name.trim()) return toast.error("Name is required");
-    if (passphrase !== confirm) return toast.error("Passphrases do not match");
+    if (!name.trim()) return toast.error(t("sshkeys.errName"));
+    if (passphrase !== confirm) return toast.error(t("sshkeys.errPassMismatch"));
     setBusy(true);
     try {
       const key = await api.generateSshKey({
@@ -56,7 +58,7 @@ function GenerateDialog({ open, onClose }: { open: boolean; onClose: () => void 
         passphrase: passphrase || null,
         rememberPassphrase: remember && !!passphrase,
       });
-      toast.success(`Key "${key.name}" generated`, { description: key.fingerprint ?? undefined });
+      toast.success(t("sshkeys.generated", { name: key.name }), { description: key.fingerprint ?? undefined });
       qc.invalidateQueries({ queryKey: qk.sshKeys });
       qc.invalidateQueries({ queryKey: qk.credentials });
       reset();
@@ -70,7 +72,7 @@ function GenerateDialog({ open, onClose }: { open: boolean; onClose: () => void 
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent title="Generate SSH key" description="The private key never leaves this computer and is never sent to the interface." className="w-[480px]">
+      <DialogContent title={t("sshkeys.genTitle")} description={t("sshkeys.genDesc")} className="w-[480px]">
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -78,54 +80,54 @@ function GenerateDialog({ open, onClose }: { open: boolean; onClose: () => void 
           }}
         >
           <DialogBody className="space-y-3">
-            <Field label="Name" htmlFor="k-name">
-              <Input id="k-name" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="deploy-2026" />
+            <Field label={t("sshkeys.name")} htmlFor="k-name">
+              <Input id="k-name" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder={t("sshkeys.namePlaceholder")} />
             </Field>
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Algorithm" htmlFor="k-kind">
+              <Field label={t("sshkeys.algorithm")} htmlFor="k-kind">
                 <Select id="k-kind" value={kind} onChange={(e) => setKind(e.target.value)}>
                   {KEY_KINDS.map((k) => (
                     <option key={k.value} value={k.value}>
-                      {k.label}
+                      {t(k.labelKey)}
                     </option>
                   ))}
                 </Select>
               </Field>
               {kind === "rsa" ? (
-                <Field label="Key size" htmlFor="k-bits">
+                <Field label={t("sshkeys.keySize")} htmlFor="k-bits">
                   <Select id="k-bits" value={bits} onChange={(e) => setBits(Number(e.target.value))}>
                     {[2048, 3072, 4096].map((b) => (
                       <option key={b} value={b}>
-                        {b} bits
+                        {t("sshkeys.bits", { n: b })}
                       </option>
                     ))}
                   </Select>
                 </Field>
               ) : (
-                <Field label="Comment" htmlFor="k-comment">
-                  <Input id="k-comment" value={comment} onChange={(e) => setComment(e.target.value)} placeholder="me@workstation" />
+                <Field label={t("sshkeys.comment")} htmlFor="k-comment">
+                  <Input id="k-comment" value={comment} onChange={(e) => setComment(e.target.value)} placeholder={t("sshkeys.commentPlaceholder")} />
                 </Field>
               )}
             </div>
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Passphrase (optional)" htmlFor="k-pass">
+              <Field label={t("sshkeys.passphraseOpt")} htmlFor="k-pass">
                 <Input id="k-pass" type="password" value={passphrase} onChange={(e) => setPassphrase(e.target.value)} />
               </Field>
-              <Field label="Confirm passphrase" htmlFor="k-pass2">
+              <Field label={t("sshkeys.confirmPassphrase")} htmlFor="k-pass2">
                 <Input id="k-pass2" type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
               </Field>
             </div>
             <label className="flex items-center gap-2 text-fg-2">
-              <Switch checked={remember} onCheckedChange={setRemember} disabled={!passphrase} aria-label="Remember passphrase" />
-              Store the passphrase in the OS vault
+              <Switch checked={remember} onCheckedChange={setRemember} disabled={!passphrase} aria-label={t("sshkeys.rememberAria")} />
+              {t("sshkeys.storePassphrase")}
             </label>
           </DialogBody>
           <DialogFooter>
             <Button variant="ghost" onClick={onClose}>
-              Cancel
+              {t("common.cancel")}
             </Button>
             <Button type="submit" disabled={busy}>
-              {busy ? "Generating…" : "Generate"}
+              {busy ? t("sshkeys.generating") : t("sshkeys.generate")}
             </Button>
           </DialogFooter>
         </form>
@@ -135,6 +137,7 @@ function GenerateDialog({ open, onClose }: { open: boolean; onClose: () => void 
 }
 
 function EditDialog({ editing, onClose }: { editing: SshKey | null; onClose: () => void }) {
+  const t = useT();
   const qc = useQueryClient();
   const credentials = useCredentials();
   const [name, setName] = useState("");
@@ -157,14 +160,14 @@ function EditDialog({ editing, onClose }: { editing: SshKey | null; onClose: () 
   };
   return (
     <Dialog open={!!editing} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent title="Edit key" className="w-[440px]">
+      <DialogContent title={t("sshkeys.editTitle")} className="w-[440px]">
         <DialogBody className="space-y-3">
-          <Field label="Name" htmlFor="ke-name">
+          <Field label={t("sshkeys.name")} htmlFor="ke-name">
             <Input id="ke-name" value={name} onChange={(e) => setName(e.target.value)} />
           </Field>
-          <Field label="Passphrase credential" htmlFor="ke-cred" hint="Used when the key is encrypted; otherwise NexTerm asks at connect time">
+          <Field label={t("sshkeys.passphraseCred")} htmlFor="ke-cred" hint={t("sshkeys.passphraseCredHint")}>
             <Select id="ke-cred" value={cred} onChange={(e) => setCred(e.target.value)}>
-              <option value="">Ask when connecting</option>
+              <option value="">{t("sshkeys.askConnecting")}</option>
               {(credentials.data ?? []).map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
@@ -175,9 +178,9 @@ function EditDialog({ editing, onClose }: { editing: SshKey | null; onClose: () 
         </DialogBody>
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>
-            Cancel
+            {t("common.cancel")}
           </Button>
-          <Button onClick={save}>Save</Button>
+          <Button onClick={save}>{t("common.save")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -185,20 +188,21 @@ function EditDialog({ editing, onClose }: { editing: SshKey | null; onClose: () 
 }
 
 export function SshKeysView() {
+  const t = useT();
   const keys = useSshKeys();
   const qc = useQueryClient();
   const [generating, setGenerating] = useState(false);
   const [editing, setEditing] = useState<SshKey | null>(null);
 
   const importKey = async () => {
-    const path = await pickFile("Import a private key");
+    const path = await pickFile(t("sshkeys.importPick"));
     if (!path) return;
     const base = path.split(/[\\/]/).pop() ?? "key";
-    const name = await promptText({ title: "Import key", label: "Name", initial: base });
+    const name = await promptText({ title: t("sshkeys.importTitle"), label: t("sshkeys.name"), initial: base });
     if (!name) return;
     try {
       const key = await api.importSshKey(name, path);
-      toast.success(`Key "${key.name}" imported`);
+      toast.success(t("sshkeys.imported", { name: key.name }));
       qc.invalidateQueries({ queryKey: qk.sshKeys });
     } catch (e) {
       toast.error(toAppError(e).message);
@@ -207,13 +211,11 @@ export function SshKeysView() {
 
   const remove = async (k: SshKey) => {
     const usage = await api.sshKeyUsage(k.id).catch(() => []);
-    const used = usage.length ? `\n\nUsed by: ${usage.map(([, n]) => n).join(", ")} (they will fall back to their key file path).` : "";
+    const used = usage.length ? t("sshkeys.usedBy", { names: usage.map(([, n]) => n).join(", ") }) : "";
     const ok = await confirmDialog({
-      title: `Delete "${k.name}"?`,
-      message: k.managed
-        ? `The key file generated by NexTerm will be deleted permanently.${used}`
-        : `The key is removed from NexTerm; the file on disk is kept.${used}`,
-      confirmLabel: "Delete",
+      title: t("sshkeys.deleteTitle", { name: k.name }),
+      message: k.managed ? t("sshkeys.deleteManaged", { used }) : t("sshkeys.deleteUnmanaged", { used }),
+      confirmLabel: t("common.delete"),
       danger: true,
     });
     if (!ok) return;
@@ -222,11 +224,11 @@ export function SshKeysView() {
   };
 
   const exportPub = async (k: SshKey) => {
-    const path = await pickSavePath(`${k.name}.pub`, "Export public key");
+    const path = await pickSavePath(`${k.name}.pub`, t("sshkeys.exportTitle"));
     if (!path) return;
     await api
       .exportPublicKey(k.id, path)
-      .then(() => toast.success("Public key exported"))
+      .then(() => toast.success(t("sshkeys.exported")))
       .catch((e) => toast.error(toAppError(e).message));
   };
 
@@ -235,15 +237,15 @@ export function SshKeysView() {
     <div className="flex h-full flex-col">
       <PageHeader
         icon={<KeyRound />}
-        title="SSH keys"
-        description="Generate, import and assign keys. Private keys stay on disk; only public parts are shown."
+        title={t("sshkeys.title")}
+        description={t("sshkeys.subtitle")}
         actions={
           <>
             <Button variant="secondary" onClick={importKey}>
-              <Upload /> Import
+              <Upload /> {t("sshkeys.import")}
             </Button>
             <Button onClick={() => setGenerating(true)}>
-              <Plus /> Generate key
+              <Plus /> {t("sshkeys.generateKey")}
             </Button>
           </>
         }
@@ -252,8 +254,12 @@ export function SshKeysView() {
         <div className="mx-auto max-w-5xl space-y-3">
           {list.length === 0 ? (
             <Card>
-              <EmptyState icon={<FileKey2 />} title="No SSH keys yet" action={<Button onClick={() => setGenerating(true)}>Generate an Ed25519 key</Button>}>
-                Keys you generate or import here can be selected in any SSH session.
+              <EmptyState
+                icon={<FileKey2 />}
+                title={t("sshkeys.emptyTitle")}
+                action={<Button onClick={() => setGenerating(true)}>{t("sshkeys.generateEd")}</Button>}
+              >
+                {t("sshkeys.emptyDesc")}
               </EmptyState>
             </Card>
           ) : (
@@ -269,35 +275,41 @@ export function SshKeysView() {
                       <Badge color="var(--color-accent)">{k.keyType}</Badge>
                       {k.encrypted && (
                         <Badge color="var(--color-warning)">
-                          <Lock className="mr-1 size-3" /> encrypted
+                          <Lock className="mr-1 size-3" /> {t("sshkeys.encrypted")}
                         </Badge>
                       )}
-                      {k.managed && <Badge color="var(--color-success)">managed</Badge>}
+                      {k.managed && <Badge color="var(--color-success)">{t("sshkeys.managed")}</Badge>}
                     </div>
                     <div className="flex items-center gap-1.5 font-mono text-[0.8rem] text-fg-2">
-                      <Fingerprint className="size-3.5 shrink-0" /> <span className="truncate">{k.fingerprint ?? "unknown fingerprint"}</span>
+                      <Fingerprint className="size-3.5 shrink-0" />{" "}
+                      <span className="truncate">{k.fingerprint ?? t("sshkeys.unknownFingerprint")}</span>
                     </div>
                     <div className="truncate text-[0.8rem] text-muted">
-                      {k.privateKeyPath} · added {formatRelative(k.createdAt)}
+                      {k.privateKeyPath} · {t("sshkeys.addedRel", { rel: formatRelative(k.createdAt) })}
                     </div>
                   </div>
                   <div className="flex shrink-0 gap-1">
                     <Button
                       size="icon"
                       variant="ghost"
-                      aria-label="Copy public key"
+                      aria-label={t("sshkeys.copyPub")}
                       disabled={!k.publicKey}
-                      onClick={() => k.publicKey && writeClipboard(k.publicKey).then(() => toast.success("Public key copied"))}
+                      onClick={() => k.publicKey && writeClipboard(k.publicKey).then(() => toast.success(t("sshkeys.pubCopied")))}
                     >
                       <Copy />
                     </Button>
-                    <Button size="icon" variant="ghost" aria-label="Export public key" onClick={() => exportPub(k)}>
+                    <Button size="icon" variant="ghost" aria-label={t("sshkeys.exportPub")} onClick={() => exportPub(k)}>
                       <Download />
                     </Button>
-                    <Button size="icon" variant="ghost" aria-label={`Edit ${k.name}`} onClick={() => setEditing(k)}>
+                    <Button size="icon" variant="ghost" aria-label={t("sshkeys.editAria", { name: k.name })} onClick={() => setEditing(k)}>
                       <Pencil />
                     </Button>
-                    <Button size="icon" variant="ghost" aria-label={`Delete ${k.name}`} onClick={() => remove(k)}>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      aria-label={t("sshkeys.deleteAria", { name: k.name })}
+                      onClick={() => remove(k)}
+                    >
                       <Trash2 />
                     </Button>
                   </div>

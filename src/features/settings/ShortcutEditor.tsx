@@ -14,10 +14,13 @@ import {
   type ShortcutId,
 } from "@/lib/shortcuts";
 import { cn, shortcutLabel } from "@/lib/utils";
+import { useT, type MessageKey } from "@/lib/i18n";
 
 /** Settings section listing every shortcut, with "record a new combo", conflict
  *  checks and per-shortcut / global reset. */
 export function ShortcutEditor() {
+  const t = useT();
+  const shortcutName = (id: ShortcutId) => t(`shortcut.${id}` as MessageKey);
   const overrides = useSettings((s) => s.values["keyboard.shortcuts"]);
   const update = useSettings((s) => s.update);
   const [recording, setRecording] = useState<ShortcutId | null>(null);
@@ -40,12 +43,12 @@ export function ShortcutEditor() {
       const combo = comboFromEvent(e);
       if (!combo) return;
       if (!isValidCombo(combo)) {
-        setError(`${combo} would block normal typing: use Ctrl, Alt or a function key.`);
+        setError(t("shortcuts.invalid", { combo }));
         return;
       }
       const clash = conflictsFor(combo, recording);
       if (clash.length) {
-        setError(`${combo} is already used by “${SHORTCUTS[clash[0]].label}”.`);
+        setError(t("shortcuts.conflict", { combo, label: shortcutName(clash[0]) }));
         return;
       }
       const next = { ...overrides };
@@ -69,8 +72,7 @@ export function ShortcutEditor() {
   return (
     <div>
       <p className="mb-2 text-[0.85rem] text-muted">
-        Click a shortcut, then press the new key combination. Escape cancels. Shortcuts marked “outside terminals”
-        are left to the shell while a terminal has the focus.
+        {t("shortcuts.intro")}
       </p>
       <div className="divide-y divide-border/60">
         {(Object.keys(SHORTCUTS) as ShortcutId[]).map((id) => {
@@ -78,13 +80,14 @@ export function ShortcutEditor() {
           const keys = keysFor(id);
           const changed = keys !== s.keys;
           const isRec = recording === id;
+          const name = shortcutName(id);
           return (
             <div key={id} className="flex items-center gap-2 py-2">
-              <span className="flex-1 text-fg">{s.label}</span>
-              {!s.global && <span className="text-[0.78rem] text-muted">outside terminals</span>}
+              <span className="flex-1 text-fg">{name}</span>
+              {!s.global && <span className="text-[0.78rem] text-muted">{t("shortcuts.outsideTerminals")}</span>}
               <button
                 type="button"
-                aria-label={`Change shortcut for ${s.label}`}
+                aria-label={t("shortcuts.change", { label: name })}
                 onClick={() => {
                   setError(null);
                   setRecording(isRec ? null : id);
@@ -95,7 +98,7 @@ export function ShortcutEditor() {
                 )}
               >
                 {isRec ? (
-                  <span className="text-[0.82rem] text-accent">Press keys…</span>
+                  <span className="text-[0.82rem] text-accent">{t("shortcuts.pressKeys")}</span>
                 ) : (
                   <Kbd className={cn(changed && "border-accent/60 text-fg")}>{shortcutLabel(keys)}</Kbd>
                 )}
@@ -103,7 +106,7 @@ export function ShortcutEditor() {
               <Button
                 size="icon"
                 variant="ghost"
-                aria-label={`Reset ${s.label}`}
+                aria-label={t("shortcuts.reset", { label: name })}
                 className={cn(!changed && "invisible")}
                 onClick={() => {
                   const next = { ...overrides };
@@ -117,7 +120,7 @@ export function ShortcutEditor() {
           );
         })}
         <div className="flex items-center py-2">
-          <span className="flex-1 text-fg">Copy / paste in terminal</span>
+          <span className="flex-1 text-fg">{t("shortcuts.copyPaste")}</span>
           <Kbd>{shortcutLabel("Ctrl+Shift+C")}</Kbd>
           <span className="mx-1 text-muted">/</span>
           <Kbd>{shortcutLabel("Ctrl+Shift+V")}</Kbd>
@@ -131,7 +134,7 @@ export function ShortcutEditor() {
       )}
       <div className="mt-4">
         <Button variant="secondary" disabled={!customised} onClick={() => save({})}>
-          Restore default shortcuts
+          {t("shortcuts.restoreDefaults")}
         </Button>
       </div>
     </div>
