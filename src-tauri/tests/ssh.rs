@@ -228,7 +228,7 @@ async fn ssh_end_to_end() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn sftp_end_to_end() {
-    use nexterm_lib::sftp::SftpConn;
+    use nexterm_lib::sftp::{RemoteConn, SftpConn};
     use nexterm_lib::transfer::{ConflictPolicy, Direction, TransferManager, TransferStatus};
 
     let Some(server) = start_sshd() else {
@@ -240,6 +240,8 @@ async fn sftp_end_to_end() {
     let (h, _) = ssh::connect(&db, target(&server, "id_plain", None), None).await.unwrap();
     let conn = SftpConn::open("c1".into(), "s1".into(), "test".into(), h, None).await.unwrap();
     let conn = std::sync::Arc::new(conn);
+    // The transfer queue drives either protocol through `RemoteConn`.
+    let rconn = std::sync::Arc::new(RemoteConn::Sftp(conn.clone()));
 
     let remote = tempfile::tempdir().unwrap();
     let rdir = remote.path().to_string_lossy().into_owned();
@@ -314,7 +316,7 @@ async fn sftp_end_to_end() {
 
     let ids = tm
         .enqueue(
-            conn.clone(),
+            rconn.clone(),
             Direction::Upload,
             vec![src.to_string_lossy().into_owned()],
             rdir.clone(),
@@ -331,7 +333,7 @@ async fn sftp_end_to_end() {
     // Same upload with "skip": nothing is rewritten.
     let ids = tm
         .enqueue(
-            conn.clone(),
+            rconn.clone(),
             Direction::Upload,
             vec![src.to_string_lossy().into_owned()],
             rdir.clone(),
@@ -344,7 +346,7 @@ async fn sftp_end_to_end() {
     // "rename": a second copy appears next to the first.
     let ids = tm
         .enqueue(
-            conn.clone(),
+            rconn.clone(),
             Direction::Upload,
             vec![src.join("big.bin").to_string_lossy().into_owned()],
             format!("{rdir}/payload"),
@@ -359,7 +361,7 @@ async fn sftp_end_to_end() {
     let dl = tempfile::tempdir().unwrap();
     let ids = tm
         .enqueue(
-            conn.clone(),
+            rconn.clone(),
             Direction::Download,
             vec![format!("{rdir}/payload")],
             dl.path().to_string_lossy().into_owned(),

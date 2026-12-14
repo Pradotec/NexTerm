@@ -9,8 +9,9 @@ use tauri::State;
 use crate::commands::terminal::{open_ssh, OneTimeSecret};
 use crate::error::{AppError, AppResult};
 use crate::filesystem::{self, looks_binary, DirListing, FileEntry, Place, MAX_EDIT_BYTES};
-use crate::models::new_id;
-use crate::sftp::{SftpConn, SftpInfo};
+use crate::ftp::FtpConn;
+use crate::models::{new_id, Protocol};
+use crate::sftp::{RemoteConn, SftpConn, SftpInfo};
 use crate::state::AppState;
 use crate::transfer::{ConflictPolicy, Direction, TransferInfo};
 
@@ -91,11 +92,69 @@ pub async fn sftp_open(
     secret: Option<OneTimeSecret>,
 ) -> AppResult<SftpInfo> {
     let session = state.db.get_session(&session_id).await?;
+    if session.protocol == Protocol::Ftp {
+        return open_ftp(&state, &session, secret.as_ref()).await;
+    }
     let (handle, jump) = open_ssh(&state, &session, secret.as_ref()).await?;
     let conn = SftpConn::open(new_id(), session.id.clone(), session.name.clone(), handle, jump).await?;
-    let info = state.sftp.insert(conn).info();
+    let info = state.sftp.insert(RemoteConn::Sftp(std::sync::Arc::new(conn))).info();
     tracing::info!(sftp = %info.id, host = %session.host, "sftp session opened");
     Ok(info)
+}
+
+/// Opens an FTP/FTPS connection for a saved FTP session. The password is
+/// resolved from the credential vault (or a one-time prompt) and only held for
+/// the login; an FTP session with no username logs in anonymously.
+async fn open_ftp(
+    state: &AppState,
+    session: &crate::models::Session,
+    secret: Option<&OneTimeSecret>,
+) -> AppResult<SftpInfo> {
+    use std::time::Duration;
+    let _ = state.db.record_connection_event(session, "attempt", None).await;
+    let result = async {
+        let stored = match &session.credential_id {
+            Some(cid) => state.db.resolve_secret(cid, state.vault.as_ref()).await?,
+            None => None,
+        };
+        let password = secret.and_then(|s| s.password.clone()).or(stored);
+        // A named login needs a password; prompt for it (like SSH) instead of
+        // silently attempting an anonymous login. An empty username is anonymous.
+        let named = session.username.as_deref().is_some_and(|u| !u.is_empty());
+        if named && password.is_none() {
+            return Err(AppError::AuthRequired(format!(
+                "password required for {}@{}",
+                session.username.as_deref().unwrap_or_default(),
+                session.host
+            )));
+        }
+        let timeout = Duration::from_secs(session.options.connect_timeout_secs.unwrap_or(15) as u64);
+        FtpConn::open(
+            new_id(),
+            session.id.clone(),
+            session.name.clone(),
+            &session.host,
+            session.effective_port().unwrap_or(21),
+            session.username.as_deref(),
+            password.as_deref(),
+            session.options.ftps,
+            timeout,
+        )
+        .await
+    }
+    .await;
+    match result {
+        Ok(conn) => {
+            let info = state.sftp.insert(RemoteConn::Ftp(std::sync::Arc::new(conn))).info();
+            let _ = state.db.record_connection_event(session, "connected", None).await;
+            tracing::info!(ftp = %info.id, host = %session.host, ftps = session.options.ftps, "ftp session opened");
+            Ok(info)
+        }
+        Err(e) => {
+            let _ = state.db.record_connection_event(session, "failed", Some(&e.to_string())).await;
+            Err(e)
+        }
+    }
 }
 
 /// Opens an SFTP browser on the connection of an open SSH terminal: no new
@@ -104,7 +163,7 @@ pub async fn sftp_open(
 pub async fn sftp_attach_terminal(state: State<'_, AppState>, terminal_id: String) -> AppResult<SftpInfo> {
     let (handle, session_id, title) = state.terminals.ssh_connection(&terminal_id)?;
     let conn = SftpConn::open_shared(new_id(), session_id.unwrap_or_default(), title, handle).await?;
-    Ok(state.sftp.insert(conn).info())
+    Ok(state.sftp.insert(RemoteConn::Sftp(std::sync::Arc::new(conn))).info())
 }
 
 #[tauri::command]
@@ -112,9 +171,10 @@ pub async fn sftp_close(state: State<'_, AppState>, id: String) -> AppResult<()>
     state.transfers.cancel_for(&id);
     if let Some(conn) = state.sftp.remove(&id) {
         let owned = conn.owns_connection();
+        let session_id = conn.session_id().to_string();
         conn.close().await;
         if owned {
-            if let Ok(s) = state.db.get_session(&conn.session_id).await {
+            if let Ok(s) = state.db.get_session(&session_id).await {
                 let _ = state.db.record_connection_event(&s, "disconnected", None).await;
             }
         }
@@ -452,8 +512,11 @@ fn stage_rel(rel: &str) -> AppResult<String> {
 #[tauri::command]
 pub async fn drag_out_stage(state: State<'_, AppState>, sftp_id: String, paths: Vec<String>) -> AppResult<String> {
     let conn = state.sftp.get(&sftp_id)?;
+    let RemoteConn::Sftp(sftp) = &*conn else {
+        return Err(AppError::Validation("dragging files out is not supported over FTP — use Download instead".into()));
+    };
     let id = new_id();
-    crate::dragout::stage(&conn, &state.paths.drag_dir, &id, &paths).await?;
+    crate::dragout::stage(sftp.as_ref(), &state.paths.drag_dir, &id, &paths).await?;
     Ok(id)
 }
 

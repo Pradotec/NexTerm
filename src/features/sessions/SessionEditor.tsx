@@ -431,6 +431,56 @@ export function SessionEditor() {
               </Section>
             )}
 
+            {v.protocol === "ftp" && (
+              <Section title="FTP">
+                {!v.options.ftps && (
+                  <p className="rounded border border-warning/40 bg-warning/10 px-3 py-2 text-[0.85rem] text-warning">
+                    Plain FTP sends everything, passwords included, in clear text. Turn on FTPS below, or use SFTP, whenever the server supports it.
+                  </p>
+                )}
+                <label className="flex items-start gap-3 py-1">
+                  <Switch
+                    checked={!!v.options.ftps}
+                    onCheckedChange={(x) => setOpt({ ftps: x })}
+                    aria-label="Use FTPS (explicit TLS)"
+                  />
+                  <span>
+                    <span className="text-fg">Use FTPS (explicit TLS)</span>
+                    <span className="block text-[0.82rem] text-muted">
+                      Secures the connection with AUTH TLS before logging in. The server's certificate is verified against your system's trust store.
+                    </span>
+                  </span>
+                </label>
+                <Field
+                  label="Password (vault)"
+                  htmlFor="s-ftp-cred"
+                  hint="Leave the username empty for anonymous FTP. Without a saved credential NexTerm asks at connect time."
+                >
+                  <Select id="s-ftp-cred" value={v.credentialId ?? ""} onChange={(e) => set("credentialId", e.target.value || null)}>
+                    <option value="">Ask when connecting</option>
+                    {(credentials.data ?? []).map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                        {c.username ? ` (${c.username})` : ""}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label="Connection timeout (s)" htmlFor="s-ftp-timeout">
+                  <Input
+                    id="s-ftp-timeout"
+                    type="number"
+                    min={1}
+                    max={600}
+                    className="max-w-[160px]"
+                    value={v.options.connectTimeoutSecs ?? ""}
+                    placeholder="15"
+                    onChange={(e) => setOpt({ connectTimeoutSecs: e.target.value ? Number(e.target.value) : null })}
+                  />
+                </Field>
+              </Section>
+            )}
+
             {(v.protocol === "rdp" || v.protocol === "vnc") && (
               <Section title="Remote desktop">
                 <div className="grid grid-cols-2 gap-3">

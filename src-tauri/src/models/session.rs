@@ -7,6 +7,7 @@ use crate::error::{AppError, AppResult};
 pub enum Protocol {
     Ssh,
     Sftp,
+    Ftp,
     Rdp,
     Vnc,
     Telnet,
@@ -19,6 +20,7 @@ impl Protocol {
         match self {
             Protocol::Ssh => "ssh",
             Protocol::Sftp => "sftp",
+            Protocol::Ftp => "ftp",
             Protocol::Rdp => "rdp",
             Protocol::Vnc => "vnc",
             Protocol::Telnet => "telnet",
@@ -31,6 +33,7 @@ impl Protocol {
         Ok(match s {
             "ssh" => Protocol::Ssh,
             "sftp" => Protocol::Sftp,
+            "ftp" => Protocol::Ftp,
             "rdp" => Protocol::Rdp,
             "vnc" => Protocol::Vnc,
             "telnet" => Protocol::Telnet,
@@ -43,6 +46,7 @@ impl Protocol {
     pub fn default_port(&self) -> Option<u16> {
         match self {
             Protocol::Ssh | Protocol::Sftp => Some(22),
+            Protocol::Ftp => Some(21),
             Protocol::Rdp => Some(3389),
             Protocol::Vnc => Some(5900),
             Protocol::Telnet => Some(23),
@@ -157,6 +161,8 @@ pub struct SessionOptions {
     /// Serial
     pub serial_port: Option<String>,
     pub baud_rate: Option<u32>,
+    /// FTP: use explicit FTPS (AUTH TLS) instead of plain, unencrypted FTP.
+    pub ftps: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -427,11 +433,13 @@ mod tests {
 
     #[test]
     fn protocol_parse_roundtrip() {
-        for p in ["ssh", "sftp", "rdp", "vnc", "telnet", "serial", "local"] {
+        for p in ["ssh", "sftp", "ftp", "rdp", "vnc", "telnet", "serial", "local"] {
             assert_eq!(Protocol::parse(p).unwrap().as_str(), p);
         }
         assert!(Protocol::parse("gopher").is_err());
         assert_eq!(Protocol::Ssh.default_port(), Some(22));
+        assert_eq!(Protocol::Ftp.default_port(), Some(21));
         assert_eq!(Protocol::Rdp.default_port(), Some(3389));
+        assert!(Protocol::Ftp.needs_host());
     }
 }

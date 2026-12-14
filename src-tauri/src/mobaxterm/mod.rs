@@ -54,11 +54,12 @@ fn protocol_for(type_raw: u32) -> Option<Protocol> {
         1 => Some(Protocol::Telnet),
         4 => Some(Protocol::Rdp),
         5 => Some(Protocol::Vnc),
+        6 => Some(Protocol::Ftp),
         7 => Some(Protocol::Sftp),
         8 => Some(Protocol::Serial),
         12 => Some(Protocol::Ssh),            // Mosh runs over SSH
         9 | 10 | 14 => Some(Protocol::Local), // File / Shell / WSL
-        _ => None,                            // Rsh, Xdmcp, FTP, Browser, S3, …
+        _ => None,                            // Rsh, Xdmcp, Browser, S3, …
     }
 }
 
@@ -66,7 +67,6 @@ fn type_label(type_raw: u32) -> &'static str {
     match type_raw {
         2 => "Rsh",
         3 => "Xdmcp",
-        6 => "FTP",
         11 => "Browser",
         13 => "AWS S3",
         _ => "this session type",
@@ -182,6 +182,14 @@ mod tests {
     const SAMPLE: &str = "\u{feff}[Misc]\r\nSessionP=0000000000\r\n[Bookmarks]\r\nSubRep=\r\nImgNum=42\r\nWeb server= #91#0%192.0.2.10%22%deploy%%-1%-1%%%%%0#\r\n[Bookmarks_1]\r\nSubRep=Pro\\Infra\r\nImgNum=41\r\nGateway= #91#4%192.0.2.1%3389%administrator%\r\nLegacy= #91#6%ftp.example.com%21%anon%\r\n[Passwords]\r\ndeploy@192.0.2.10=PLACEHOLDER\r\n";
 
     #[test]
+    fn protocol_for_known_types() {
+        assert_eq!(protocol_for(0), Some(Protocol::Ssh));
+        assert_eq!(protocol_for(6), Some(Protocol::Ftp));
+        assert_eq!(protocol_for(7), Some(Protocol::Sftp));
+        assert_eq!(protocol_for(3), None); // Xdmcp still unsupported
+    }
+
+    #[test]
     fn parses_sessions_and_folders() {
         let cfg = parse(SAMPLE);
         assert_eq!(cfg.session_p.as_deref(), Some("0000000000"));
@@ -201,8 +209,11 @@ mod tests {
         assert_eq!(rdp.port, Some(3389));
 
         let ftp = &cfg.sessions[2];
-        assert_eq!(ftp.protocol, None);
-        assert!(ftp.unsupported[0].contains("FTP"));
+        assert_eq!(ftp.protocol, Some(Protocol::Ftp));
+        assert_eq!(ftp.host, "ftp.example.com");
+        assert_eq!(ftp.port, Some(21));
+        assert_eq!(ftp.username.as_deref(), Some("anon"));
+        assert!(ftp.unsupported.is_empty());
     }
 
     #[test]

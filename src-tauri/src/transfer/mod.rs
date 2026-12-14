@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use russh_sftp::protocol::{FileType, OpenFlags};
+use russh_sftp::protocol::OpenFlags;
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
@@ -18,7 +18,9 @@ use tokio::sync::{watch, Semaphore};
 
 use crate::database::Db;
 use crate::error::{AppError, AppResult};
-use crate::sftp::{rjoin, rname, SftpConn};
+use crate::filesystem::EntryKind;
+use crate::ftp::FtpConn;
+use crate::sftp::{rjoin, rname, RemoteConn, SftpConn};
 
 pub const PART_SUFFIX: &str = ".nxpart";
 const CHUNK: usize = 256 * 1024;
@@ -95,7 +97,7 @@ struct Item {
 struct Job {
     info: TransferInfo,
     ctl: watch::Sender<Control>,
-    conn: Arc<SftpConn>,
+    conn: Arc<RemoteConn>,
     policy: ConflictPolicy,
     plan: Option<Vec<Item>>,
     /// Index of the first item not yet completed (for retry/resume).
@@ -151,7 +153,7 @@ impl TransferManager {
     /// Queues one transfer per source. Returns the new transfer ids.
     pub fn enqueue(
         &self,
-        conn: Arc<SftpConn>,
+        conn: Arc<RemoteConn>,
         direction: Direction,
         sources: Vec<String>,
         dest_dir: String,
@@ -180,8 +182,8 @@ impl TransferManager {
             let (ctl, _) = watch::channel(Control::Run);
             let info = TransferInfo {
                 id: id.clone(),
-                sftp_id: conn.id.clone(),
-                session_id: conn.session_id.clone(),
+                sftp_id: conn.id().to_string(),
+                session_id: conn.session_id().to_string(),
                 direction,
                 name,
                 source: src,
@@ -473,7 +475,7 @@ pub fn numbered_name(name: &str, n: u32) -> String {
 }
 
 struct Endpoints {
-    conn: Arc<SftpConn>,
+    conn: Arc<RemoteConn>,
     direction: Direction,
 }
 
@@ -522,7 +524,7 @@ impl Endpoints {
         match self.direction {
             Direction::Upload => {
                 if !self.conn.exists(dst).await {
-                    self.conn.sftp.create_dir(dst).await?;
+                    self.conn.create_dir(dst).await?;
                 }
             }
             Direction::Download => {
@@ -559,25 +561,22 @@ impl Endpoints {
                     // Symlinks and special files are not followed.
                 }
                 Direction::Download => {
-                    let meta = self.conn.sftp.symlink_metadata(s.clone()).await?;
-                    match meta.file_type() {
-                        FileType::Dir => {
+                    // Uses the protocol-agnostic stat/list surface so the same
+                    // walk drives SFTP and FTP. Symlinks/other are not followed.
+                    let entry = self.conn.stat(&s).await?;
+                    match entry.kind {
+                        EntryKind::Dir => {
                             out.push(Item { src: s.clone(), dst: d.clone(), is_dir: true, size: 0 });
-                            for e in self.conn.sftp.read_dir(s.clone()).await? {
-                                let name = e.file_name();
-                                if name == "." || name == ".." {
+                            for child in self.conn.list(&s).await?.entries {
+                                if child.name == "." || child.name == ".." {
                                     continue;
                                 }
-                                crate::security::validation::validate_file_name(&name)?;
-                                stack.push((
-                                    rjoin(&s, &name)?,
-                                    Path::new(&d).join(&name).to_string_lossy().into_owned(),
-                                ));
+                                crate::security::validation::validate_file_name(&child.name)?;
+                                stack
+                                    .push((child.path, Path::new(&d).join(&child.name).to_string_lossy().into_owned()));
                             }
                         }
-                        FileType::File => {
-                            out.push(Item { src: s, dst: d, is_dir: false, size: meta.size.unwrap_or(0) })
-                        }
+                        EntryKind::File => out.push(Item { src: s, dst: d, is_dir: false, size: entry.size }),
                         _ => {}
                     }
                 }
@@ -595,13 +594,31 @@ impl Endpoints {
         size: u64,
         resume: bool,
         ctl: &mut watch::Receiver<Control>,
+        progress: impl FnMut(u64, u64),
+    ) -> AppResult<()> {
+        match &*self.conn {
+            RemoteConn::Sftp(conn) => self.copy_file_sftp(conn, src, dst, size, resume, ctl, progress).await,
+            RemoteConn::Ftp(conn) => self.copy_file_ftp(conn, src, dst, ctl, progress).await,
+        }
+    }
+
+    /// SFTP copy with `.nxpart` staging and resume (append / REST).
+    #[allow(clippy::too_many_arguments)]
+    async fn copy_file_sftp(
+        &self,
+        conn: &Arc<SftpConn>,
+        src: &str,
+        dst: &str,
+        size: u64,
+        resume: bool,
+        ctl: &mut watch::Receiver<Control>,
         mut progress: impl FnMut(u64, u64),
     ) -> AppResult<()> {
         let part = format!("{dst}{PART_SUFFIX}");
         let mut buf = vec![0u8; CHUNK];
         match self.direction {
             Direction::Upload => {
-                let sftp = &self.conn.sftp;
+                let sftp = &conn.sftp;
                 let offset = if resume {
                     sftp.metadata(part.clone()).await.ok().and_then(|m| m.size).filter(|s| *s <= size).unwrap_or(0)
                 } else {
@@ -650,14 +667,14 @@ impl Endpoints {
                 }
                 // Atomic replace when supported, otherwise remove then rename.
                 if !sftp.posix_rename(part.clone(), dst).await.unwrap_or(false) {
-                    if self.conn.exists(dst).await {
+                    if conn.exists(dst).await {
                         sftp.remove_file(dst).await?;
                     }
                     sftp.rename(part, dst).await?;
                 }
             }
             Direction::Download => {
-                let sftp = &self.conn.sftp;
+                let sftp = &conn.sftp;
                 let offset = if resume {
                     tokio::fs::metadata(&part).await.ok().map(|m| m.len()).filter(|s| *s <= size).unwrap_or(0)
                 } else {
@@ -694,6 +711,85 @@ impl Endpoints {
                 w.sync_all().await?;
                 drop(w);
                 // rename() replaces on Unix; on Windows the target must go first.
+                if tokio::fs::symlink_metadata(dst).await.is_ok() {
+                    tokio::fs::remove_file(dst).await?;
+                }
+                tokio::fs::rename(&part, dst).await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// FTP copy. One data transfer at a time over the shared control
+    /// connection, which is held for the whole copy. No resume (FTP `REST` is
+    /// not used here); an interrupted transfer restarts from the beginning. The
+    /// remote side still stages to `.nxpart` and renames into place.
+    async fn copy_file_ftp(
+        &self,
+        conn: &Arc<FtpConn>,
+        src: &str,
+        dst: &str,
+        ctl: &mut watch::Receiver<Control>,
+        mut progress: impl FnMut(u64, u64),
+    ) -> AppResult<()> {
+        let mut buf = vec![0u8; CHUNK];
+        let stream = conn.raw();
+        let mut ftp = stream.lock().await;
+        match self.direction {
+            Direction::Upload => {
+                let part = format!("{dst}{PART_SUFFIX}");
+                let mut r = tokio::fs::File::open(src).await?;
+                let mut data = ftp.put_with_stream(&part).await?;
+                let mut done = 0u64;
+                progress(0, 0);
+                loop {
+                    if let Err(e) = check_control(ctl).await {
+                        let _ = ftp.abort(data).await;
+                        if matches!(e, AppError::Cancelled) {
+                            let _ = ftp.rm(&part).await;
+                        }
+                        return Err(e);
+                    }
+                    let n = r.read(&mut buf).await?;
+                    if n == 0 {
+                        break;
+                    }
+                    data.write_all(&buf[..n]).await?;
+                    done += n as u64;
+                    progress(done, n as u64);
+                }
+                data.finish().await?;
+                // Move into place: drop any previous file first (ignored if absent).
+                let _ = ftp.rm(dst).await;
+                ftp.rename(part.as_str(), dst).await?;
+            }
+            Direction::Download => {
+                let part = format!("{dst}{PART_SUFFIX}");
+                let mut data = ftp.retr_as_stream(src).await?;
+                let mut w = tokio::fs::File::create(&part).await?;
+                let mut done = 0u64;
+                progress(0, 0);
+                loop {
+                    if let Err(e) = check_control(ctl).await {
+                        let _ = ftp.abort(data).await;
+                        drop(w);
+                        if matches!(e, AppError::Cancelled) {
+                            let _ = tokio::fs::remove_file(&part).await;
+                        }
+                        return Err(e);
+                    }
+                    let n = data.read(&mut buf).await?;
+                    if n == 0 {
+                        break;
+                    }
+                    w.write_all(&buf[..n]).await?;
+                    done += n as u64;
+                    progress(done, n as u64);
+                }
+                data.finish().await?;
+                w.flush().await?;
+                w.sync_all().await?;
+                drop(w);
                 if tokio::fs::symlink_metadata(dst).await.is_ok() {
                     tokio::fs::remove_file(dst).await?;
                 }

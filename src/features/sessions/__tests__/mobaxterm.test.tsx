@@ -26,16 +26,15 @@ describe("MobaXterm import", () => {
     const dialog = await screen.findByRole("dialog");
     await waitFor(() => expect(within(dialog).getByText("Web server")).toBeInTheDocument());
 
-    // SSH + RDP are importable (checked); the FTP row is unsupported (disabled, unchecked).
+    // SSH, RDP and FTP are all importable now (checked and enabled).
     expect(within(dialog).getByRole("checkbox", { name: "Import Web server" })).toBeChecked();
     expect(within(dialog).getByRole("checkbox", { name: "Import Gateway" })).toBeChecked();
     const ftp = within(dialog).getByRole("checkbox", { name: "Import Legacy FTP" });
-    expect(ftp).toBeDisabled();
-    expect(ftp).not.toBeChecked();
-    expect(within(dialog).getByText(/FTP is not supported/)).toBeInTheDocument();
+    expect(ftp).toBeEnabled();
+    expect(ftp).toBeChecked();
 
-    // The import button counts the two supported, non-existing sessions.
-    expect(within(dialog).getByRole("button", { name: /Import 2 sessions/ })).toBeEnabled();
+    // The import button counts the three supported, non-existing sessions.
+    expect(within(dialog).getByRole("button", { name: /Import 3 sessions/ })).toBeEnabled();
   });
 
   it("surfaces that a master password is needed when a saved password is selected", async () => {

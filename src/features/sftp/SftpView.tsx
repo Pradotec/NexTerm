@@ -182,7 +182,7 @@ export function SftpView({ tab }: { tab: Tab }) {
         <span className="size-2 rounded-full bg-success" aria-label="Connected" />
         <Server className="size-3.5 text-fg-2" />
         <span className="font-medium">{info.title}</span>
-        <span className="text-muted">SFTP</span>
+        <span className="text-muted uppercase">{info.protocol}</span>
         <div className="ml-auto flex items-center gap-0.5">
           <Tooltip content={singlePane ? "Dual-pane mode" : "Single-pane mode"}>
             <Button variant="ghost" size="icon-sm" aria-label="Toggle single-pane mode" onClick={() => setSinglePane((v) => !v)}>

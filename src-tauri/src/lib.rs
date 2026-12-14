@@ -10,6 +10,7 @@ pub mod dragout;
 mod dragout_win;
 pub mod error;
 pub mod filesystem;
+pub mod ftp;
 pub mod logging;
 pub mod mobaxterm;
 pub mod models;

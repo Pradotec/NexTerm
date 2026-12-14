@@ -52,6 +52,9 @@ aes = "0.8"
 async-trait = "0.1"
 which = "7"
 russh-sftp = "4.0.0"
+# FTP / FTPS client (MIT OR Apache-2.0). Tokio runtime + rustls(ring) TLS to
+# match the project's existing TLS stack (see `rustls`/`tokio-rustls` below).
+suppaftp = { version = "13", default-features = false, features = ["tokio", "tokio-rustls-ring"] }
 rand = { version = "0.10", features = ["thread_rng"] }
 regex = "1.13.2"
 des = "0.9"

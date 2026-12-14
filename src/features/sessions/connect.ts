@@ -15,9 +15,15 @@ function confirmProduction(session: Session): boolean {
   );
 }
 
-/** Opens the dual-pane SFTP explorer for an SSH or SFTP session. */
+/** Opens the dual-pane file explorer for an SSH, SFTP or FTP/FTPS session. */
 export function openSftp(session: Session): string | null {
   if (!confirmProduction(session)) return null;
+  // Plain FTP sends credentials and data in clear text; warn like Telnet.
+  if (session.protocol === "ftp" && !session.options.ftps) {
+    toast.warning("FTP is not encrypted", {
+      description: `Everything sent to "${session.name}", the password included, crosses the network in clear text. Turn on FTPS (explicit TLS) in the session, or use SFTP instead.`,
+    });
+  }
   return useWorkspace.getState().openSessionView("sftp", session.name, {
     sessionId: session.id,
     environment: session.environment,
@@ -40,6 +46,9 @@ export function sessionExtraActions(session: Session): MenuEntry[] {
   if (session.protocol === "ssh" || session.protocol === "sftp") {
     out.push({ label: "Open SFTP browser", icon: createElement(FolderTree), onSelect: () => openSftp(session) });
   }
+  if (session.protocol === "ftp") {
+    out.push({ label: "Open FTP browser", icon: createElement(FolderTree), onSelect: () => openSftp(session) });
+  }
   if (session.protocol === "ssh") {
     out.push({ label: "Monitor server", icon: createElement(Activity), onSelect: () => openMonitor(session) });
   }
@@ -48,7 +57,7 @@ export function sessionExtraActions(session: Session): MenuEntry[] {
 
 /** Opens a session in a new tab. Returns the tab id, or null if nothing was opened. */
 export function connectSession(session: Session): string | null {
-  if (session.protocol === "sftp") return openSftp(session);
+  if (session.protocol === "sftp" || session.protocol === "ftp") return openSftp(session);
   if (session.protocol === "rdp" || session.protocol === "vnc") {
     if (!confirmProduction(session)) return null;
     return useWorkspace.getState().openSessionView("remote-desktop", session.name, {

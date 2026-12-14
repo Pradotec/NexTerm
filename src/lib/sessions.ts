@@ -4,6 +4,7 @@ export const PROTOCOLS: { value: Protocol; label: string; defaultPort: number | 
   { value: "ssh", label: "SSH", defaultPort: 22, available: true },
   { value: "local", label: "Local Terminal", defaultPort: null, available: true },
   { value: "sftp", label: "SFTP", defaultPort: 22, available: true },
+  { value: "ftp", label: "FTP / FTPS", defaultPort: 21, available: true },
   { value: "rdp", label: "RDP", defaultPort: 3389, available: true },
   { value: "vnc", label: "VNC", defaultPort: 5900, available: true },
   { value: "telnet", label: "Telnet", defaultPort: 23, available: true },

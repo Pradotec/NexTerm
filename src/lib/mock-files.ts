@@ -259,7 +259,7 @@ export const fileHandlers: Record<string, Handler> = {
   },
   fs_stat: ({ path }) => entry(split(path).pop() ?? "/", path, lookup(local, path) ?? fail("not_found", path)),
 
-  sftp_open: ({ sessionId }) => ({ id: `sftp-${sessionId}`, sessionId, title: "web-01", home: "/home/deploy" }),
+  sftp_open: ({ sessionId }) => ({ id: `sftp-${sessionId}`, sessionId, title: "web-01", home: "/home/deploy", protocol: "sftp" }),
   sftp_close: () => undefined,
   sftp_attach_terminal: ({ terminalId }) => ({
     id: `sftp-term-${terminalId}`,

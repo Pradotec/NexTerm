@@ -65,6 +65,8 @@ pub struct SftpInfo {
     pub session_id: String,
     pub title: String,
     pub home: String,
+    /// "sftp" or "ftp": lets the explorer header name the protocol in use.
+    pub protocol: String,
 }
 
 impl SftpConn {
@@ -112,6 +114,7 @@ impl SftpConn {
             session_id: self.session_id.clone(),
             title: self.title.clone(),
             home: self.home.clone(),
+            protocol: "sftp".into(),
         }
     }
 
@@ -374,29 +377,160 @@ impl SftpConn {
     }
 }
 
-/// Registry of open SFTP connections.
+/// An open remote-filesystem connection: either SFTP (over SSH) or FTP/FTPS.
+/// Both expose the same command surface so the explorer, editor and transfer
+/// queue drive them identically.
+pub enum RemoteConn {
+    Sftp(Arc<SftpConn>),
+    Ftp(Arc<crate::ftp::FtpConn>),
+}
+
+impl RemoteConn {
+    pub fn id(&self) -> &str {
+        match self {
+            RemoteConn::Sftp(c) => &c.id,
+            RemoteConn::Ftp(c) => &c.id,
+        }
+    }
+
+    pub fn session_id(&self) -> &str {
+        match self {
+            RemoteConn::Sftp(c) => &c.session_id,
+            RemoteConn::Ftp(c) => &c.session_id,
+        }
+    }
+
+    pub fn info(&self) -> SftpInfo {
+        match self {
+            RemoteConn::Sftp(c) => c.info(),
+            RemoteConn::Ftp(c) => c.info(),
+        }
+    }
+
+    pub fn owns_connection(&self) -> bool {
+        match self {
+            RemoteConn::Sftp(c) => c.owns_connection(),
+            RemoteConn::Ftp(_) => true,
+        }
+    }
+
+    pub async fn close(&self) {
+        match self {
+            RemoteConn::Sftp(c) => c.close().await,
+            RemoteConn::Ftp(c) => c.close().await,
+        }
+    }
+
+    pub async fn list(&self, path: &str) -> AppResult<DirListing> {
+        match self {
+            RemoteConn::Sftp(c) => c.list(path).await,
+            RemoteConn::Ftp(c) => c.list(path).await,
+        }
+    }
+
+    pub async fn stat(&self, path: &str) -> AppResult<FileEntry> {
+        match self {
+            RemoteConn::Sftp(c) => c.stat(path).await,
+            RemoteConn::Ftp(c) => c.stat(path).await,
+        }
+    }
+
+    pub async fn exists(&self, path: &str) -> bool {
+        match self {
+            RemoteConn::Sftp(c) => c.exists(path).await,
+            RemoteConn::Ftp(c) => c.exists(path).await,
+        }
+    }
+
+    pub async fn mkdir(&self, dir: &str, name: &str) -> AppResult<FileEntry> {
+        match self {
+            RemoteConn::Sftp(c) => c.mkdir(dir, name).await,
+            RemoteConn::Ftp(c) => c.mkdir(dir, name).await,
+        }
+    }
+
+    pub async fn create_file(&self, dir: &str, name: &str) -> AppResult<FileEntry> {
+        match self {
+            RemoteConn::Sftp(c) => c.create_file(dir, name).await,
+            RemoteConn::Ftp(c) => c.create_file(dir, name).await,
+        }
+    }
+
+    pub async fn rename(&self, path: &str, new_dir: Option<&str>, new_name: &str) -> AppResult<FileEntry> {
+        match self {
+            RemoteConn::Sftp(c) => c.rename(path, new_dir, new_name).await,
+            RemoteConn::Ftp(c) => c.rename(path, new_dir, new_name).await,
+        }
+    }
+
+    pub async fn remove(&self, path: &str) -> AppResult<u64> {
+        match self {
+            RemoteConn::Sftp(c) => c.remove(path).await,
+            RemoteConn::Ftp(c) => c.remove(path).await,
+        }
+    }
+
+    pub async fn copy(&self, path: &str, dest_dir: &str) -> AppResult<FileEntry> {
+        match self {
+            RemoteConn::Sftp(c) => c.copy(path, dest_dir).await,
+            RemoteConn::Ftp(c) => c.copy(path, dest_dir).await,
+        }
+    }
+
+    pub async fn chmod(&self, path: &str, mode: u32, recursive: bool) -> AppResult<()> {
+        match self {
+            RemoteConn::Sftp(c) => c.chmod(path, mode, recursive).await,
+            RemoteConn::Ftp(c) => c.chmod(path, mode, recursive).await,
+        }
+    }
+
+    pub async fn read_text(&self, path: &str, max: u64) -> AppResult<(Vec<u8>, FileEntry)> {
+        match self {
+            RemoteConn::Sftp(c) => c.read_text(path, max).await,
+            RemoteConn::Ftp(c) => c.read_text(path, max).await,
+        }
+    }
+
+    pub async fn write_text(&self, path: &str, data: &[u8]) -> AppResult<FileEntry> {
+        match self {
+            RemoteConn::Sftp(c) => c.write_text(path, data).await,
+            RemoteConn::Ftp(c) => c.write_text(path, data).await,
+        }
+    }
+
+    /// Creates a directory at an absolute remote path (used by the transfer
+    /// engine, which checks for existence first).
+    pub async fn create_dir(&self, path: &str) -> AppResult<()> {
+        match self {
+            RemoteConn::Sftp(c) => Ok(c.sftp.create_dir(path).await?),
+            RemoteConn::Ftp(c) => c.mkdir_abs(path).await,
+        }
+    }
+}
+
+/// Registry of open remote-filesystem connections (SFTP and FTP).
 #[derive(Clone, Default)]
 pub struct SftpManager {
-    inner: Arc<Mutex<HashMap<String, Arc<SftpConn>>>>,
+    inner: Arc<Mutex<HashMap<String, Arc<RemoteConn>>>>,
 }
 
 impl SftpManager {
-    pub fn insert(&self, conn: SftpConn) -> Arc<SftpConn> {
+    pub fn insert(&self, conn: RemoteConn) -> Arc<RemoteConn> {
         let conn = Arc::new(conn);
-        self.inner.lock().unwrap().insert(conn.id.clone(), conn.clone());
+        self.inner.lock().unwrap().insert(conn.id().to_string(), conn.clone());
         conn
     }
 
-    pub fn get(&self, id: &str) -> AppResult<Arc<SftpConn>> {
+    pub fn get(&self, id: &str) -> AppResult<Arc<RemoteConn>> {
         self.inner
             .lock()
             .unwrap()
             .get(id)
             .cloned()
-            .ok_or_else(|| AppError::NotFound("the SFTP connection is closed — reconnect the tab".into()))
+            .ok_or_else(|| AppError::NotFound("the file connection is closed — reconnect the tab".into()))
     }
 
-    pub fn remove(&self, id: &str) -> Option<Arc<SftpConn>> {
+    pub fn remove(&self, id: &str) -> Option<Arc<RemoteConn>> {
         self.inner.lock().unwrap().remove(id)
     }
 
@@ -404,7 +538,7 @@ impl SftpManager {
         self.inner.lock().unwrap().values().map(|c| c.info()).collect()
     }
 
-    pub fn drain(&self) -> Vec<Arc<SftpConn>> {
+    pub fn drain(&self) -> Vec<Arc<RemoteConn>> {
         self.inner.lock().unwrap().drain().map(|(_, v)| v).collect()
     }
 }

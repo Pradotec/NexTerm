@@ -1,6 +1,6 @@
 // Types mirroring the Rust models (serde camelCase).
 
-export type Protocol = "ssh" | "sftp" | "rdp" | "vnc" | "telnet" | "serial" | "local";
+export type Protocol = "ssh" | "sftp" | "ftp" | "rdp" | "vnc" | "telnet" | "serial" | "local";
 export type AuthMethod = "password" | "key" | "agent" | "keyboard_interactive" | "none";
 export type Environment = "production" | "staging" | "development" | "test" | "local" | "other";
 
@@ -27,6 +27,8 @@ export interface SessionOptions {
   resolution?: string | null;
   serialPort?: string | null;
   baudRate?: number | null;
+  /** FTP: use explicit FTPS (AUTH TLS) instead of plain, unencrypted FTP. */
+  ftps?: boolean;
 }
 
 export interface Session {
@@ -286,6 +288,7 @@ export interface SftpInfo {
   sessionId: string;
   title: string;
   home: string;
+  protocol: string;
 }
 
 export type TransferDirection = "upload" | "download";

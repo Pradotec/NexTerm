@@ -164,7 +164,7 @@ const handlers: Record<string, Handler> = {
     hosts: [
       { key: "\nWeb server", name: "Web server", folder: "", protocol: "ssh", host: "192.168.1.10", port: 22, username: "deploy", hasPassword: true, existing: false, supported: true, unsupported: [] },
       { key: "Pro/Infra\nGateway", name: "Gateway", folder: "Pro/Infra", protocol: "rdp", host: "10.0.0.1", port: 3389, username: "administrator", hasPassword: true, existing: false, supported: true, unsupported: [] },
-      { key: "Pro/Infra\nLegacy FTP", name: "Legacy FTP", folder: "Pro/Infra", protocol: "unsupported", host: "ftp.example.com", port: 21, username: "anon", hasPassword: false, existing: false, supported: false, unsupported: ["FTP is not supported by NexTerm"] },
+      { key: "Pro/Infra\nLegacy FTP", name: "Legacy FTP", folder: "Pro/Infra", protocol: "ftp", host: "ftp.example.com", port: 21, username: "anon", hasPassword: false, existing: false, supported: true, unsupported: [] },
     ],
   }),
   mobaxterm_import: ({ keys }) => {

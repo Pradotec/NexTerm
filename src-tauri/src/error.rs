@@ -33,6 +33,8 @@ pub enum AppError {
     Cancelled,
     #[error("sftp error: {0}")]
     Sftp(String),
+    #[error("ftp error: {0}")]
+    Ftp(String),
     #[error("i/o error: {0}")]
     Io(#[from] std::io::Error),
     #[error("serialization error: {0}")]
@@ -58,6 +60,7 @@ impl AppError {
             AppError::Conflict(_) => "conflict",
             AppError::Cancelled => "cancelled",
             AppError::Sftp(_) => "sftp",
+            AppError::Ftp(_) => "ftp",
             AppError::Io(_) => "io",
             AppError::Json(_) => "serialization",
             AppError::RemoteDesktop(_) => "remote_desktop",
@@ -83,6 +86,12 @@ impl Serialize for AppError {
 impl From<russh_sftp::client::error::Error> for AppError {
     fn from(e: russh_sftp::client::error::Error) -> Self {
         AppError::Sftp(e.to_string())
+    }
+}
+
+impl From<suppaftp::FtpError> for AppError {
+    fn from(e: suppaftp::FtpError) -> Self {
+        AppError::Ftp(e.to_string())
     }
 }
 
