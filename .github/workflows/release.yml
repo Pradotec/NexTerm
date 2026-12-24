@@ -105,6 +105,10 @@ jobs:
           - os: macos-latest
             bundles: app,dmg
     runs-on: ${{ matrix.os }}
+    # GitHub-hosted macOS runners are sometimes unavailable and the leg is
+    # cancelled before it starts. Don't let that block a release: Windows and
+    # Linux still publish, and the macOS .dmg is attached on a later re-run.
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     env:
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
@@ -208,6 +212,9 @@ jobs:
   updater-manifest:
     name: Updater manifest (latest.json)
     needs: [prepare, build]
+    # Run even if the macOS build leg was cancelled/failed (infra flakiness),
+    # as long as the release was requested; see continue-on-error on build.
+    if: ${{ always() && needs.prepare.result == 'success' && needs.prepare.outputs.release == 'true' }}
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
@@ -234,6 +241,9 @@ jobs:
   publish:
     name: Publish the release
     needs: [prepare, build, updater-manifest]
+    # Publish on Windows+Linux even if the macOS leg was cancelled/failed; the
+    # asset check below still hard-requires the Windows installers.
+    if: ${{ always() && needs.prepare.result == 'success' && needs.prepare.outputs.release == 'true' }}
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
