@@ -10,7 +10,7 @@ import { Switch } from "@/components/ui/misc";
 import { ShortcutEditor } from "./ShortcutEditor";
 import { DesignPicker } from "./DesignPicker";
 import { LayoutPicker } from "./LayoutPicker";
-import { SessionIconPicker, HomePicker } from "./AppearanceExtras";
+import { SessionIconPicker, HomePicker, BlockStylePicker } from "./AppearanceExtras";
 import { cn } from "@/lib/utils";
 import { writeClipboard } from "@/lib/clipboard";
 import { BackupSettings, UpdateCheck } from "@/features/maintenance/Maintenance";
@@ -120,6 +120,9 @@ export function SettingsView() {
               <h3 className="mt-4 text-[0.95rem] font-semibold text-fg">{t("settings.appearance.sessionIcons")}</h3>
               <p className="text-[0.8rem] text-fg-2">{t("settings.appearance.sessionIconsHint")}</p>
               <SessionIconPicker />
+              <h3 className="mt-4 text-[0.95rem] font-semibold text-fg">{t("settings.appearance.blockStyle")}</h3>
+              <p className="text-[0.8rem] text-fg-2">{t("settings.appearance.blockStyleHint")}</p>
+              <BlockStylePicker />
               <h3 className="mt-4 text-[0.95rem] font-semibold text-fg">{t("settings.appearance.homeScreen")}</h3>
               <p className="text-[0.8rem] text-fg-2">{t("settings.appearance.homeScreenHint")}</p>
               <HomePicker />

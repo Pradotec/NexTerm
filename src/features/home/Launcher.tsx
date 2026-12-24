@@ -46,8 +46,8 @@ function SessionCard({ s, connected, primary, t }: { s: Session; connected: bool
       onClick={() => connectSession(s)}
       title={t("launcher.connectTo", { name: s.name })}
       className={cn(
-        "group flex flex-col overflow-hidden rounded-xl border border-border bg-panel text-left transition-colors hover:border-accent/60",
-        primary && "ring-1 ring-accent/30",
+        "nx-conn-card group flex flex-col overflow-hidden rounded-xl border border-border bg-panel text-left transition-colors hover:border-accent/60",
+        primary && "nx-conn-card--primary ring-1 ring-accent/30",
       )}
     >
       <span className="h-1 w-full" style={{ background: env.color }} />

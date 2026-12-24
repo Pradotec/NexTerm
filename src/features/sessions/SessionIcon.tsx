@@ -67,7 +67,7 @@ export function IconBadge({
       </span>
       {cornerColor && (
         <span
-          className="absolute -right-0.5 -bottom-0.5 rounded-full"
+          className="nx-env-dot absolute -right-0.5 -bottom-0.5 rounded-full"
           style={{ width: 7, height: 7, background: cornerColor, boxShadow: "0 0 0 1.5px var(--nx-sidebar)" }}
         />
       )}

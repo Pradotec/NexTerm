@@ -19,6 +19,11 @@ export interface Settings {
   "appearance.sessionIcons": "classic" | "vivid" | "gradient" | "duotone";
   /** Which home screen the empty workspace / Dashboard tab shows. */
   "appearance.home": "dashboard" | "launcher" | "zones";
+  /**
+   * How session rows and home cards are constructed (radius, borders, dividers,
+   * elevation, fill, density) — independent of colours. Layers on any design.
+   */
+  "appearance.blockStyle": "flat" | "elevated" | "outlined" | "pill" | "glass";
   /** Interface language. "system" follows navigator.language (fr* → French, else English). */
   "appearance.language": "system" | "en" | "fr";
   "appearance.density": "comfortable" | "compact";
@@ -63,6 +68,7 @@ export const DEFAULT_SETTINGS: Settings = {
   "appearance.accent": "#5B9CF5",
   "appearance.sessionIcons": "classic",
   "appearance.home": "dashboard",
+  "appearance.blockStyle": "flat",
   "appearance.language": "system",
   "appearance.density": "comfortable",
   "appearance.uiFontSize": 13,
@@ -146,6 +152,7 @@ export function applyAppearance(s: Settings, prefersDark: boolean) {
   for (const [k, v] of Object.entries(designVariables(design))) root.style.setProperty(k, v);
   root.dataset.density = s["appearance.density"];
   root.dataset.sessionIcons = s["appearance.sessionIcons"];
+  root.dataset.blockStyle = s["appearance.blockStyle"];
   root.style.setProperty("--nx-accent", s["appearance.accent"]);
   root.style.fontSize = `${s["appearance.uiFontSize"]}px`;
 }

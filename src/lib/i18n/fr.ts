@@ -316,6 +316,9 @@ export const fr: Record<MessageKey, string> = {
   "settings.appearance.sessionIcons": "Icônes de session",
   "settings.appearance.sessionIconsHint":
     "Tuiles de protocole colorées pour les lignes de session et les onglets. S’ajoutent à n’importe quel thème.",
+  "settings.appearance.blockStyle": "Style des blocs",
+  "settings.appearance.blockStyleHint":
+    "Construction des lignes de session et des cartes d’accueil — bords, séparateurs, relief et espacement. Les couleurs restent identiques.",
   "settings.appearance.homeScreen": "Écran d’accueil",
   "settings.appearance.homeScreenHint": "Ce qu’affiche l’espace de travail vide.",
   "settings.appearance.language": "Langue",
@@ -459,6 +462,20 @@ export const fr: Record<MessageKey, string> = {
   "home.launcherHint": "Cartes de session colorées par environnement",
   "home.zones": "Zones",
   "home.zonesHint": "Une colonne par environnement",
+
+  // --- Block style picker ---
+  "blocks.group": "Style des blocs",
+  "blocks.name": "Style des blocs {name}",
+  "blocks.flat": "Plat",
+  "blocks.flatHint": "Lignes sans bordure, fond discret, coins serrés 4px",
+  "blocks.elevated": "Relief",
+  "blocks.elevatedHint": "Panneaux sur ombres douces, aérés, arrondis",
+  "blocks.outlined": "Cerné",
+  "blocks.outlinedHint": "Cartes bordées, séparateurs fins, compact",
+  "blocks.pill": "Pastille",
+  "blocks.pillHint": "Lignes denses, pastille arrondie en sélection",
+  "blocks.glass": "Verre",
+  "blocks.glassHint": "Fonds translucides, anneau interne, espace aéré",
 
   // --- Shortcut editor ---
   "shortcuts.intro":

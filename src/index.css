@@ -128,6 +128,224 @@ textarea,
   background-color: transparent !important;
 }
 
+/* -------------------------------------------------------------------------
+ * Block style (appearance.blockStyle) — varies HOW session rows and home
+ * cards are constructed (radius, borders, dividers, elevation, fill, density),
+ * never their colours. Driven by root[data-block-style]; colours come from the
+ * design tokens (--nx-*) so every style works under every theme.
+ *
+ * `flat` is the default and deliberately adds no overrides: it is today's look.
+ * ---------------------------------------------------------------------------*/
+
+/* --- Elevated: panel fill, soft drop shadow, roomy, inner accent ring when selected --- */
+:root[data-block-style="elevated"] .nx-session-row {
+  height: auto;
+  padding-top: 7px;
+  padding-bottom: 7px;
+  margin: 3px 2px;
+  border-radius: 10px;
+  background: var(--nx-panel);
+  box-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.35),
+    0 1px 1px rgba(0, 0, 0, 0.25);
+  color: var(--nx-text);
+}
+:root[data-block-style="elevated"] .nx-session-row:hover {
+  background: var(--nx-panel);
+}
+:root[data-block-style="elevated"] .nx-session-row[aria-selected="true"] {
+  background: var(--nx-panel);
+  box-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.4),
+    inset 0 0 0 1.5px color-mix(in srgb, var(--nx-accent) 55%, transparent);
+}
+:root[data-block-style="elevated"] .nx-folder-row {
+  height: auto;
+  padding-top: 4px;
+  padding-bottom: 2px;
+  margin-top: 4px;
+}
+:root[data-block-style="elevated"] .nx-conn-card {
+  border-color: transparent;
+  border-radius: 14px;
+  box-shadow:
+    0 6px 18px rgba(0, 0, 0, 0.4),
+    0 1px 2px rgba(0, 0, 0, 0.3);
+}
+:root[data-block-style="elevated"] .nx-conn-card--primary {
+  box-shadow:
+    0 6px 18px rgba(0, 0, 0, 0.45),
+    inset 0 0 0 1.5px color-mix(in srgb, var(--nx-accent) 45%, transparent);
+}
+
+/* --- Outlined: hairline dividers, compact, 6px radius, accent left edge when selected --- */
+:root[data-block-style="outlined"] .nx-session-row {
+  border-radius: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--nx-border) 70%, transparent);
+}
+:root[data-block-style="outlined"] .nx-session-row[aria-selected="true"] {
+  box-shadow: inset 2px 0 0 var(--nx-accent);
+}
+:root[data-block-style="outlined"] .nx-folder-row {
+  border-radius: 0;
+  background: var(--nx-secondary);
+  border-bottom: 1px solid var(--nx-border);
+}
+:root[data-block-style="outlined"] .nx-conn-card {
+  border-radius: 6px;
+  border-color: var(--nx-border);
+  background: var(--nx-secondary);
+  box-shadow: none;
+}
+:root[data-block-style="outlined"] .nx-conn-card--primary {
+  border-color: color-mix(in srgb, var(--nx-accent) 60%, transparent);
+}
+
+/* --- Pill: dense rows, fully-rounded accent pill when selected, tight rhythm --- */
+:root[data-block-style="pill"] .nx-session-row {
+  height: 22px;
+  border-radius: 999px;
+}
+:root[data-block-style="pill"] .nx-folder-row {
+  height: 22px;
+  border-radius: 999px;
+}
+:root[data-block-style="pill"] .nx-session-row[aria-selected="true"] {
+  background: var(--nx-accent);
+  color: #fff;
+}
+/* Fix the mockup defect: keep the environment dot attached inside the round badge. */
+:root[data-block-style="pill"] .nx-env-dot {
+  right: 0;
+  bottom: 0;
+  width: 6px;
+  height: 6px;
+}
+:root[data-block-style="pill"] .nx-conn-card {
+  border-radius: 14px;
+  border-color: var(--nx-border);
+  background: var(--nx-secondary);
+  box-shadow: none;
+}
+:root[data-block-style="pill"] .nx-conn-card--primary {
+  border-color: color-mix(in srgb, var(--nx-accent) 55%, transparent);
+}
+
+/* --- Glass: translucent fills over bg, soft inner ring + subtle shadow, airy --- */
+:root[data-block-style="glass"] .nx-session-row {
+  height: auto;
+  padding-top: 7px;
+  padding-bottom: 7px;
+  margin: 2px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.035);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+  color: var(--nx-text);
+}
+:root[data-block-style="glass"] .nx-session-row:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+:root[data-block-style="glass"] .nx-session-row[aria-selected="true"] {
+  background: color-mix(in srgb, var(--nx-accent) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--nx-accent) 40%, transparent);
+}
+:root[data-block-style="glass"] .nx-folder-row {
+  height: auto;
+  padding-top: 5px;
+  padding-bottom: 5px;
+  margin-top: 3px;
+}
+:root[data-block-style="glass"] .nx-conn-card {
+  border-color: transparent;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.04);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.07),
+    0 8px 24px rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(6px);
+}
+:root[data-block-style="glass"] .nx-conn-card--primary {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--nx-accent) 45%, transparent),
+    0 8px 24px rgba(0, 0, 0, 0.3);
+}
+/* Light theme: tint the translucent glass with the foreground instead of white. */
+[data-theme="light"][data-block-style="glass"] .nx-session-row {
+  background: rgba(0, 0, 0, 0.03);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.05);
+}
+[data-theme="light"][data-block-style="glass"] .nx-conn-card {
+  background: rgba(0, 0, 0, 0.025);
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.07),
+    0 8px 24px rgba(0, 0, 0, 0.12);
+}
+
+/* --- Settings picker preview swatches (two stacked rows: idle + selected) --- */
+.nx-block-swatch {
+  display: block;
+  height: 13px;
+  border-radius: 4px;
+  background: var(--nx-panel);
+}
+.nx-block-swatch--sel {
+  background: var(--nx-selected);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--nx-accent) 45%, transparent);
+}
+[data-block-preview="flat"] .nx-block-swatch {
+  background: transparent;
+}
+[data-block-preview="flat"] .nx-block-swatch--sel {
+  background: var(--nx-selected);
+  box-shadow: none;
+}
+[data-block-preview="elevated"] .nx-block-swatch {
+  border-radius: 7px;
+  box-shadow:
+    0 2px 5px rgba(0, 0, 0, 0.4),
+    0 1px 1px rgba(0, 0, 0, 0.3);
+}
+[data-block-preview="elevated"] .nx-block-swatch--sel {
+  background: var(--nx-panel);
+  box-shadow:
+    0 2px 5px rgba(0, 0, 0, 0.4),
+    inset 0 0 0 1.5px color-mix(in srgb, var(--nx-accent) 55%, transparent);
+}
+[data-block-preview="outlined"] .nx-block-swatch {
+  border-radius: 3px;
+  background: var(--nx-secondary);
+  box-shadow: inset 0 0 0 1px var(--nx-border);
+}
+[data-block-preview="outlined"] .nx-block-swatch--sel {
+  background: var(--nx-secondary);
+  box-shadow:
+    inset 0 0 0 1px var(--nx-border),
+    inset 2px 0 0 var(--nx-accent);
+}
+[data-block-preview="pill"] .nx-block-swatch {
+  height: 11px;
+  border-radius: 999px;
+  background: var(--nx-secondary);
+}
+[data-block-preview="pill"] .nx-block-swatch--sel {
+  height: 11px;
+  border-radius: 999px;
+  background: var(--nx-accent);
+  box-shadow: none;
+}
+[data-block-preview="glass"] .nx-block-swatch {
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
+    0 4px 10px rgba(0, 0, 0, 0.25);
+}
+[data-block-preview="glass"] .nx-block-swatch--sel {
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--nx-accent) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--nx-accent) 45%, transparent);
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;

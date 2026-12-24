@@ -289,7 +289,7 @@ export function SessionTree({
           }}
           title={`${s.name}\n${sessionAddress(s)}${s.tags.length ? `\n${t("tree.tagsTitle", { tags: s.tags.join(", ") })}` : ""}`}
           className={cn(
-            "group flex h-[26px] cursor-default items-center gap-1.5 rounded pr-1.5 text-fg-2 hover:bg-hover hover:text-fg",
+            "nx-session-row group flex h-[26px] cursor-default items-center gap-1.5 rounded pr-1.5 text-fg-2 hover:bg-hover hover:text-fg",
             selected && "bg-selected text-fg",
           )}
           style={{ paddingLeft: 8 + depth * 14 }}
@@ -336,7 +336,7 @@ export function SessionTree({
             }}
             onKeyDown={(e) => e.key === "F2" && setRenaming(f.id)}
             className={cn(
-              "flex h-[26px] cursor-default items-center gap-1.5 rounded pr-1.5 text-fg hover:bg-hover",
+              "nx-folder-row flex h-[26px] cursor-default items-center gap-1.5 rounded pr-1.5 text-fg hover:bg-hover",
               dropTarget === dropKey && "bg-selected ring-1 ring-accent",
             )}
             style={{ paddingLeft: 8 + depth * 14 }}

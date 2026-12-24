@@ -57,6 +57,56 @@ export function SessionIconPicker() {
   );
 }
 
+type BlockStyle = "flat" | "elevated" | "outlined" | "pill" | "glass";
+
+const BLOCK_STYLES: { value: BlockStyle; labelKey: MessageKey; hintKey: MessageKey }[] = [
+  { value: "flat", labelKey: "blocks.flat", hintKey: "blocks.flatHint" },
+  { value: "elevated", labelKey: "blocks.elevated", hintKey: "blocks.elevatedHint" },
+  { value: "outlined", labelKey: "blocks.outlined", hintKey: "blocks.outlinedHint" },
+  { value: "pill", labelKey: "blocks.pill", hintKey: "blocks.pillHint" },
+  { value: "glass", labelKey: "blocks.glass", hintKey: "blocks.glassHint" },
+];
+
+/** Settings → Appearance: how session rows and home cards are constructed. */
+export function BlockStylePicker() {
+  const t = useT();
+  const value = useSettings((s) => s.values["appearance.blockStyle"]);
+  const update = useSettings((s) => s.update);
+  const save = (v: BlockStyle) =>
+    update({ "appearance.blockStyle": v }).catch((e) => toast.error(String(e?.message ?? e)));
+  return (
+    <div role="radiogroup" aria-label={t("blocks.group")} className="grid grid-cols-2 gap-3 py-3 sm:grid-cols-5">
+      {BLOCK_STYLES.map((o) => {
+        const selected = o.value === value;
+        return (
+          <button
+            key={o.value}
+            type="button"
+            role="radio"
+            aria-checked={selected}
+            aria-label={t("blocks.name", { name: t(o.labelKey) })}
+            onClick={() => save(o.value)}
+            className={cn(
+              "flex flex-col rounded-md border p-3 text-left transition-colors hover:border-accent/60",
+              selected ? "border-accent bg-selected" : "border-border bg-secondary",
+            )}
+          >
+            <div data-block-preview={o.value} className="mb-2 flex flex-col gap-1" aria-hidden>
+              <span className="nx-block-swatch" />
+              <span className="nx-block-swatch nx-block-swatch--sel" />
+            </div>
+            <div className="flex w-full items-center gap-1.5">
+              <span className="font-medium text-fg">{t(o.labelKey)}</span>
+              {selected && <Check className="ml-auto size-4 text-accent" />}
+            </div>
+            <p className="mt-0.5 text-[0.75rem] leading-snug text-muted">{t(o.hintKey)}</p>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 const HOME_SCREENS: { value: "dashboard" | "launcher" | "zones"; labelKey: MessageKey; hintKey: MessageKey }[] = [
   { value: "dashboard", labelKey: "home.dashboard", hintKey: "home.dashboardHint" },
   { value: "launcher", labelKey: "home.launcher", hintKey: "home.launcherHint" },

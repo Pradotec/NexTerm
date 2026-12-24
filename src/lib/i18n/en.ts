@@ -313,6 +313,9 @@ export const en = {
   "settings.appearance.sessionIcons": "Session icons",
   "settings.appearance.sessionIconsHint":
     "Colourful protocol tiles for session rows and tabs. Layers on top of any design.",
+  "settings.appearance.blockStyle": "Block style",
+  "settings.appearance.blockStyleHint":
+    "How session rows and home cards are built — edges, dividers, depth and spacing. Colours stay the same.",
   "settings.appearance.homeScreen": "Home screen",
   "settings.appearance.homeScreenHint": "What the empty workspace shows.",
   "settings.appearance.language": "Language",
@@ -451,6 +454,20 @@ export const en = {
   "home.launcherHint": "Colourful session cards by environment",
   "home.zones": "Zones",
   "home.zonesHint": "One column per environment",
+
+  // --- Block style picker ---
+  "blocks.group": "Block style",
+  "blocks.name": "Block style {name}",
+  "blocks.flat": "Flat",
+  "blocks.flatHint": "Borderless rows, faint fill, tight 4px corners",
+  "blocks.elevated": "Elevated",
+  "blocks.elevatedHint": "Panels on soft shadows, roomy, rounded",
+  "blocks.outlined": "Outlined",
+  "blocks.outlinedHint": "Bordered cards, hairline dividers, compact",
+  "blocks.pill": "Pill",
+  "blocks.pillHint": "Dense rows, fully-rounded selected pill",
+  "blocks.glass": "Glass",
+  "blocks.glassHint": "Translucent fills, inner ring, airy spacing",
 
   // --- Shortcut editor ---
   "shortcuts.intro":
