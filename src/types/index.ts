@@ -614,3 +614,13 @@ export interface CrashReport {
   createdAt: string | null;
   summary: string;
 }
+export interface FullBackupInfo {
+  appVersion: string;
+  createdAt: string;
+  schemaVersion: number;
+  sessions: number;
+  credentials: number;
+  sshKeys: number;
+  managedKeyFiles: number;
+  path: string;
+}

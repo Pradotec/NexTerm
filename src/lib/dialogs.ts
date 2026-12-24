@@ -63,6 +63,27 @@ export async function pickBackupOpen(): Promise<string | null> {
   return typeof r === "string" ? r : null;
 }
 
+export async function pickFullBackupSave(defaultName: string): Promise<string | null> {
+  if (!isTauri()) return null;
+  const { save } = await import("@tauri-apps/plugin-dialog");
+  return save({
+    defaultPath: defaultName,
+    title: "Save full NexTerm backup",
+    filters: [{ name: "NexTerm full backup", extensions: ["nxbackup"] }],
+  });
+}
+
+export async function pickFullBackupOpen(): Promise<string | null> {
+  if (!isTauri()) return null;
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const r = await open({
+    multiple: false,
+    title: "Restore full NexTerm backup",
+    filters: [{ name: "NexTerm full backup", extensions: ["nxbackup"] }],
+  });
+  return typeof r === "string" ? r : null;
+}
+
 export async function relaunchApp() {
   if (!isTauri()) return;
   const { relaunch } = await import("@tauri-apps/plugin-process");

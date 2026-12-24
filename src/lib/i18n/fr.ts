@@ -788,6 +788,30 @@ export const fr: Record<MessageKey, string> = {
     "Les autres onglets et connexions ne sont pas affectés. L’erreur a été inscrite dans le journal de NexTerm.",
   "maint.reloadView": "Recharger la vue",
 
+  // --- Sauvegarde complète (chiffrée) ---
+  "maint.fullBackupTitle": "Sauvegarde complète (chiffrée)",
+  "maint.fullBackupCreate": "Créer une sauvegarde complète…",
+  "maint.fullBackupRestore": "Restaurer une sauvegarde complète…",
+  "maint.fullBackupNote":
+    "Une sauvegarde complète est un fichier unique et portable qui contient aussi vos clés SSH privées gérées et les valeurs secrètes du coffre, le tout chiffré avec un mot de passe de sauvegarde distinct. Conservez ce fichier en lieu sûr : quiconque le possède avec le mot de passe peut lire vos clés et vos secrets.",
+  "maint.fullBackupPasswordTitle": "Mot de passe de sauvegarde",
+  "maint.fullBackupPasswordLabel": "Mot de passe de sauvegarde",
+  "maint.fullBackupPasswordNew":
+    "Choisissez un mot de passe pour chiffrer cette sauvegarde. Ce n’est PAS le mot de passe maître du coffre et il est irrécupérable : si vous le perdez, la sauvegarde devient illisible. Utilisez au moins 8 caractères.",
+  "maint.fullBackupPasswordEnter": "Saisissez le mot de passe utilisé pour chiffrer cette sauvegarde.",
+  "maint.fullBackupPasswordShort": "Utilisez au moins 8 caractères.",
+  "maint.fullBackupCreateConfirm": "Créer la sauvegarde",
+  "maint.fullBackupSaved": "Sauvegarde complète enregistrée",
+  "maint.fullBackupFailed": "Échec de la sauvegarde complète",
+  "maint.fullBackupCannotRestore": "Impossible de lire cette sauvegarde",
+  "maint.fullConfirmRestoreTitle": "Restaurer cette sauvegarde complète ?",
+  "maint.fullConfirmRestoreMessage":
+    "{counts}.\n\nNexTerm redémarre et remplace TOUTES les données actuelles — sessions, dossiers, paramètres, historique, clés SSH gérées et secrets du coffre — par cette sauvegarde. La base de données actuelle est conservée à côté (nexterm.pre-restore-….db).",
+  "maint.fullRestoreScheduled": "Restauration complète planifiée — redémarrage…",
+  "maint.fullRestoreFailed": "Échec de la restauration complète",
+  "maint.countCredentials": "{count} secret|{count} secrets",
+  "maint.countKeyFiles": "{count} fichier de clé|{count} fichiers de clé",
+
   // --- File explorer (SFTP / local) ---
   "files.title": "Fichiers",
   "files.opening": "Ouverture des fichiers…",

@@ -771,6 +771,30 @@ export const en = {
   "maint.viewStoppedDesc": "Other tabs and connections are not affected. The error was written to NexTerm's log.",
   "maint.reloadView": "Reload view",
 
+  // --- Full encrypted backup ---
+  "maint.fullBackupTitle": "Full encrypted backup",
+  "maint.fullBackupCreate": "Create full backup…",
+  "maint.fullBackupRestore": "Restore full backup…",
+  "maint.fullBackupNote":
+    "A full backup is a single, portable file that also contains your managed SSH private keys and the secret values from the vault, all encrypted with a separate backup password. Keep this file safe: anyone with it and the password can read your keys and secrets.",
+  "maint.fullBackupPasswordTitle": "Full backup password",
+  "maint.fullBackupPasswordLabel": "Backup password",
+  "maint.fullBackupPasswordNew":
+    "Choose a password to encrypt this backup. It is NOT your vault master password and cannot be recovered — if you lose it, the backup is unreadable. Use at least 8 characters.",
+  "maint.fullBackupPasswordEnter": "Enter the password this backup was encrypted with.",
+  "maint.fullBackupPasswordShort": "Use at least 8 characters.",
+  "maint.fullBackupCreateConfirm": "Create backup",
+  "maint.fullBackupSaved": "Full backup saved",
+  "maint.fullBackupFailed": "Full backup failed",
+  "maint.fullBackupCannotRestore": "Cannot read this backup",
+  "maint.fullConfirmRestoreTitle": "Restore this full backup?",
+  "maint.fullConfirmRestoreMessage":
+    "{counts}.\n\nNexTerm restarts and replaces ALL current data — sessions, folders, settings, history, managed SSH keys and vault secrets — with this backup. The current database is kept next to it (nexterm.pre-restore-….db).",
+  "maint.fullRestoreScheduled": "Full restore scheduled — restarting…",
+  "maint.fullRestoreFailed": "Full restore failed",
+  "maint.countCredentials": "{count} secret|{count} secrets",
+  "maint.countKeyFiles": "{count} key file|{count} key files",
+
   // --- File explorer (SFTP / local) ---
   "files.title": "Files",
   "files.opening": "Opening files…",

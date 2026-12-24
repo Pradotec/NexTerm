@@ -2,5 +2,6 @@
 
 pub mod dangerous;
 pub mod file_vault;
+pub mod full_backup;
 pub mod secrets;
 pub mod validation;

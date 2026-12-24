@@ -14,6 +14,8 @@ type Request =
       placeholder?: string;
       confirmLabel?: string;
       selectStem?: boolean;
+      password?: boolean;
+      message?: string;
       validate?: (v: string) => string | null;
       resolve: (v: string | null) => void;
     }
@@ -36,6 +38,8 @@ export function promptText(opts: {
   placeholder?: string;
   confirmLabel?: string;
   selectStem?: boolean;
+  password?: boolean;
+  message?: string;
   validate?: (v: string) => string | null;
 }): Promise<string | null> {
   return new Promise((resolve) =>
@@ -98,7 +102,7 @@ export function PromptHost() {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            const v = value.trim();
+            const v = req.password ? value : value.trim();
             const err = !v ? t("prompt.required", { label: req.label }) : (req.validate?.(v) ?? null);
             if (err) {
               setError(err);
@@ -108,10 +112,12 @@ export function PromptHost() {
           }}
         >
           <DialogBody>
+            {req.message && <p className="mb-2 whitespace-pre-line text-[0.85rem] text-fg-2">{req.message}</p>}
             <Label htmlFor="nx-prompt">{req.label}</Label>
             <Input
               id="nx-prompt"
               autoFocus
+              type={req.password ? "password" : "text"}
               className="mt-1.5"
               value={value}
               placeholder={req.placeholder}

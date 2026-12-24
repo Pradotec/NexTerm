@@ -5,6 +5,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.0] — 2026-12-24
+
+### Added
+- **Full encrypted backup:** a new "Full encrypted backup" option (Settings → Storage) that writes one portable `.nxbackup` file carrying everything a normal backup leaves out — the managed SSH private keys and the vault secret values (passwords, passphrases, tokens) — all encrypted under a backup password you choose (Argon2id + XChaCha20-Poly1305, the same scheme as the encrypted vault). Restoring asks for the password, confirms the contents, then replaces the current data on the next restart, puts the keys back (paths recomputed for this machine) and re-adds the secrets to the vault. The normal metadata-only backup is unchanged. Secrets are never written in clear, never logged; a wrong password, a tampered file or a backup from a newer version are all refused.
+
 ## [0.4.0] — 2026-12-24
 
 ### Added

@@ -13,7 +13,7 @@ import { LayoutPicker } from "./LayoutPicker";
 import { SessionIconPicker, HomePicker, BlockStylePicker } from "./AppearanceExtras";
 import { cn } from "@/lib/utils";
 import { writeClipboard } from "@/lib/clipboard";
-import { BackupSettings, UpdateCheck } from "@/features/maintenance/Maintenance";
+import { BackupSettings, FullBackupSettings, UpdateCheck } from "@/features/maintenance/Maintenance";
 import { useT, type MessageKey } from "@/lib/i18n";
 
 type SectionId = "appearance" | "terminal" | "connections" | "security" | "storage" | "shortcuts" | "advanced" | "about";
@@ -262,6 +262,7 @@ export function SettingsView() {
               <p className="pt-3 text-[0.82rem] text-muted">{t("settings.storage.importExportNote")}</p>
               <h3 className="pt-5 text-[0.95rem] font-semibold text-fg">{t("settings.storage.backupRestore")}</h3>
               <BackupSettings />
+              <FullBackupSettings />
             </>
           )}
 

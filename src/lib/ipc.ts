@@ -57,7 +57,7 @@ import type {
   SessionInput,
   ShellInfo,
   TerminalEvent,
-  TerminalInfo, BackupInfo, CrashReport, RdpViewInfo, RdpViewEvent, RdpInput } from "@/types";
+  TerminalInfo, BackupInfo, FullBackupInfo, CrashReport, RdpViewInfo, RdpViewEvent, RdpInput } from "@/types";
 
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   try {
@@ -378,6 +378,12 @@ export const api = {
   backupListAuto: () => call<BackupInfo[]>("backup_list_auto"),
   backupRestore: (path: string) => call<{ info: BackupInfo; restartRequired: boolean }>("backup_restore", { path }),
   backupCancelRestore: () => call<boolean>("backup_cancel_restore"),
+  fullBackupCreate: (password: string, destPath: string) =>
+    call<FullBackupInfo>("full_backup_create", { password, destPath }),
+  fullBackupInspect: (password: string, srcPath: string) =>
+    call<FullBackupInfo>("full_backup_inspect", { password, srcPath }),
+  fullBackupRestore: (password: string, srcPath: string) =>
+    call<{ info: FullBackupInfo; restartRequired: boolean }>("full_backup_restore", { password, srcPath }),
   crashReportsPending: () => call<CrashReport[]>("crash_reports_pending"),
   crashReportsDismiss: () => call<number>("crash_reports_dismiss"),
   logFrontendError: (message: string, stack: string | null) => call<void>("log_frontend_error", { message, stack }),

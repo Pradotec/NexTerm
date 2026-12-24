@@ -1,17 +1,23 @@
 import { Component, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { AlertTriangle, ArchiveRestore, DownloadCloud, HardDriveDownload, Loader2, RefreshCw } from "lucide-react";
+import { AlertTriangle, ArchiveRestore, DownloadCloud, HardDriveDownload, Loader2, Lock, RefreshCw } from "lucide-react";
 import { api } from "@/lib/ipc";
 import { toAppError } from "@/lib/errors";
 import { isTauri } from "@/lib/transport";
 import { writeClipboard } from "@/lib/clipboard";
-import { pickBackupOpen, pickBackupSave, relaunchApp } from "@/lib/dialogs";
+import {
+  pickBackupOpen,
+  pickBackupSave,
+  pickFullBackupOpen,
+  pickFullBackupSave,
+  relaunchApp,
+} from "@/lib/dialogs";
 import { Button } from "@/components/ui/button";
-import { confirmDialog } from "@/components/ui/prompt";
+import { confirmDialog, promptText } from "@/components/ui/prompt";
 import { formatBytes } from "@/features/sftp/fs";
 import { formatRelative } from "@/lib/utils";
-import type { BackupInfo } from "@/types";
+import type { BackupInfo, FullBackupInfo } from "@/types";
 import { useAppInfo } from "@/hooks/useData";
 import { t, useT } from "@/lib/i18n";
 
@@ -113,6 +119,103 @@ export function BackupSettings() {
           </ul>
         )}
       </div>
+    </div>
+  );
+}
+
+const fullCounts = (b: FullBackupInfo) =>
+  [
+    t("maint.countSessions", { count: b.sessions }),
+    t("maint.countCredentials", { count: b.credentials }),
+    t("maint.countSshKeys", { count: b.sshKeys }),
+    t("maint.countKeyFiles", { count: b.managedKeyFiles }),
+  ].join(", ");
+
+/** Asks for the backup password, inspects to confirm it, then restores + restarts. */
+export async function restoreFullFrom(path: string) {
+  const password = await promptText({
+    title: t("maint.fullBackupPasswordTitle"),
+    label: t("maint.fullBackupPasswordLabel"),
+    message: t("maint.fullBackupPasswordEnter"),
+    password: true,
+  });
+  if (!password) return false;
+  let info: FullBackupInfo;
+  try {
+    info = await api.fullBackupInspect(password, path);
+  } catch (e) {
+    toast.error(t("maint.fullBackupCannotRestore"), { description: toAppError(e).message });
+    return false;
+  }
+  const ok = await confirmDialog({
+    title: t("maint.fullConfirmRestoreTitle"),
+    message: t("maint.fullConfirmRestoreMessage", { counts: fullCounts(info) }),
+    confirmLabel: t("maint.restoreAndRestart"),
+    danger: true,
+  });
+  if (!ok) return false;
+  try {
+    await api.fullBackupRestore(password, path);
+    toast.success(t("maint.fullRestoreScheduled"));
+    await relaunchApp();
+    return true;
+  } catch (e) {
+    toast.error(t("maint.fullRestoreFailed"), { description: toAppError(e).message });
+    return false;
+  }
+}
+
+/** Full encrypted backup: one portable file carrying managed keys + vault secrets. */
+export function FullBackupSettings() {
+  const t = useT();
+  const [busy, setBusy] = useState(false);
+  const desktop = isTauri();
+
+  const createFull = async () => {
+    const path = await pickFullBackupSave(`nexterm-full-${new Date().toISOString().slice(0, 10)}.nxbackup`);
+    if (!path) return;
+    const password = await promptText({
+      title: t("maint.fullBackupPasswordTitle"),
+      label: t("maint.fullBackupPasswordLabel"),
+      message: t("maint.fullBackupPasswordNew"),
+      password: true,
+      confirmLabel: t("maint.fullBackupCreateConfirm"),
+      validate: (v) => (v.length < 8 ? t("maint.fullBackupPasswordShort") : null),
+    });
+    if (!password) return;
+    setBusy(true);
+    try {
+      const info = await api.fullBackupCreate(password, path);
+      toast.success(t("maint.fullBackupSaved"), { description: fullCounts(info) });
+    } catch (e) {
+      toast.error(t("maint.fullBackupFailed"), { description: toAppError(e).message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-3 py-3">
+      <h3 className="flex items-center gap-1.5 text-[0.95rem] font-semibold text-fg">
+        <Lock className="size-4" /> {t("maint.fullBackupTitle")}
+      </h3>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="secondary" size="sm" disabled={busy || !desktop} onClick={createFull}>
+          {busy ? <Loader2 className="animate-spin" /> : <HardDriveDownload />} {t("maint.fullBackupCreate")}
+        </Button>
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={!desktop}
+          onClick={async () => {
+            const p = await pickFullBackupOpen();
+            if (p) await restoreFullFrom(p);
+          }}
+        >
+          <ArchiveRestore /> {t("maint.fullBackupRestore")}
+        </Button>
+      </div>
+      <p className="text-[0.82rem] text-muted">{t("maint.fullBackupNote")}</p>
     </div>
   );
 }
