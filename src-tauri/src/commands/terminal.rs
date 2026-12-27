@@ -13,7 +13,7 @@ use crate::ssh::{self, ShellOptions, SshAuth, SshTarget};
 use crate::state::AppState;
 use crate::terminal::local::{spawn_local, LocalSpawn};
 use crate::terminal::shells::detect_shells;
-use crate::terminal::{serial, telnet};
+use crate::terminal::{rlogin, serial, telnet};
 use crate::terminal::{ConnectionStatus, OutputSink, TermInput, TerminalEvent, TerminalInfo, TerminalManager};
 
 const MAX_COLS: u16 = 1000;
@@ -552,6 +552,76 @@ pub async fn connect_telnet(
     };
     let info =
         TerminalInfo { id, kind: "telnet".into(), session_id: Some(session.id.clone()), title: session.name.clone() };
+    state.terminals.register(info.clone(), tx);
+    let _ = state.db.mark_session_connected(&session.id).await;
+    let _ = state.db.record_connection_event(&session, "connected", None).await;
+    Ok(info)
+}
+
+/// Opens an Rlogin session (directly, or through the session's SSH bastion).
+/// Rlogin is unencrypted: the UI warns before connecting without a bastion.
+/// The session username is used for both the local-user and remote-user fields
+/// of the rlogin startup record (see `terminal::rlogin`).
+#[tauri::command]
+pub async fn connect_rlogin(
+    state: State<'_, AppState>,
+    request: OpenSessionTerminalRequest,
+    on_event: Channel<TerminalEvent>,
+) -> AppResult<TerminalInfo> {
+    let (cols, rows) = clamp_size(request.cols, request.rows);
+    let session = state.db.get_session(&request.session_id).await?;
+    if session.protocol != Protocol::Rlogin {
+        return Err(AppError::Validation("session is not an Rlogin session".into()));
+    }
+    let port = session.port.unwrap_or(513);
+    let _ = on_event.send(TerminalEvent::Status {
+        status: ConnectionStatus::Connecting,
+        message: Some(format!("Connecting to {}:{port}…", session.host)),
+    });
+    let _ = state.db.record_connection_event(&session, "attempt", None).await;
+    let timeout = Duration::from_secs(session.options.connect_timeout_secs.unwrap_or(15) as u64);
+    let id = new_id();
+    let sink = make_sink(on_event, state.terminals.clone(), id.clone(), state.db.clone(), Some(session.clone()));
+    let term = session.options.terminal_type.clone().unwrap_or_else(|| "xterm-256color".into());
+    let user = session.username.clone().unwrap_or_default();
+    let result: AppResult<_> = async {
+        match resolve_jump(&state.db, state.vault.as_ref(), &session).await? {
+            Some(target) => {
+                let (h, _) = ssh::connect(&state.db, target, None).await?;
+                let ch = h
+                    .channel_open_direct_tcpip(session.host.clone(), port as u32, "127.0.0.1".to_string(), 0)
+                    .await
+                    .map_err(|e| AppError::Ssh(format!("the bastion could not reach {}:{port}: {e}", session.host)))?;
+                Ok(rlogin::start(
+                    Keep { stream: ch.into_stream(), _keep: Box::new(h) },
+                    user.clone(),
+                    user,
+                    term,
+                    cols,
+                    rows,
+                    sink,
+                ))
+            }
+            None => {
+                let sock = tokio::time::timeout(timeout, tokio::net::TcpStream::connect((session.host.as_str(), port)))
+                    .await
+                    .map_err(|_| AppError::Terminal(format!("connection to {}:{port} timed out", session.host)))?
+                    .map_err(|e| AppError::Terminal(format!("cannot connect to {}:{port}: {e}", session.host)))?;
+                let _ = sock.set_nodelay(true);
+                Ok(rlogin::start(sock, user.clone(), user, term, cols, rows, sink))
+            }
+        }
+    }
+    .await;
+    let tx = match result {
+        Ok(tx) => tx,
+        Err(e) => {
+            let _ = state.db.record_connection_event(&session, "error", Some(&e.to_string())).await;
+            return Err(e);
+        }
+    };
+    let info =
+        TerminalInfo { id, kind: "rlogin".into(), session_id: Some(session.id.clone()), title: session.name.clone() };
     state.terminals.register(info.clone(), tx);
     let _ = state.db.mark_session_connected(&session.id).await;
     let _ = state.db.record_connection_event(&session, "connected", None).await;

@@ -76,6 +76,23 @@ async fn invalid_sessions_are_rejected() {
 }
 
 #[tokio::test]
+async fn ftp_and_rlogin_sessions_persist() {
+    // Regression: the 0001 sessions.protocol CHECK omitted 'ftp' and 'rlogin',
+    // so saving either failed with a CHECK error on a fresh database until
+    // migration 0005 widened the constraint.
+    let db = Db::open_memory().await.unwrap();
+    for proto in [Protocol::Ftp, Protocol::Rlogin] {
+        let mut i = ssh_input(&format!("{proto:?}"), "10.0.0.9");
+        i.protocol = proto;
+        let s = db.create_session(i).await.expect("session with the new protocol should persist");
+        assert_eq!(s.protocol, proto);
+    }
+    let all = db.list_sessions().await.unwrap();
+    assert!(all.iter().any(|s| s.protocol == Protocol::Ftp), "ftp session persisted");
+    assert!(all.iter().any(|s| s.protocol == Protocol::Rlogin), "rlogin session persisted");
+}
+
+#[tokio::test]
 async fn sessions_persist_across_reopen() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("nexterm.db");

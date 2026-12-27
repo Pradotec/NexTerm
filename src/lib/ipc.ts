@@ -158,6 +158,10 @@ export const api = {
     const onEventChannel = await createChannel<TerminalEvent>(onEvent);
     return call<TerminalInfo>("connect_telnet", { request: req, onEvent: onEventChannel });
   },
+  async connectRlogin(req: { sessionId: string; cols: number; rows: number }, onEvent: (e: TerminalEvent) => void) {
+    const onEventChannel = await createChannel<TerminalEvent>(onEvent);
+    return call<TerminalInfo>("connect_rlogin", { request: req, onEvent: onEventChannel });
+  },
   async openSerial(req: { sessionId: string; cols: number; rows: number }, onEvent: (e: TerminalEvent) => void) {
     const onEventChannel = await createChannel<TerminalEvent>(onEvent);
     return call<TerminalInfo>("open_serial", { request: req, onEvent: onEventChannel });

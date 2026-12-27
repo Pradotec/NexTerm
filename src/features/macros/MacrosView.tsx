@@ -20,6 +20,7 @@ const PROTOCOLS = [
   { value: "ssh", label: "SSH" },
   { value: "local", label: "Local" },
   { value: "telnet", label: "Telnet" },
+  { value: "rlogin", label: "Rlogin" },
   { value: "serial", label: "Serial" },
 ];
 

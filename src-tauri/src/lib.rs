@@ -296,6 +296,7 @@ pub fn run() {
             commands::tools::list_activity,
             commands::tools::clear_activity,
             commands::terminal::connect_telnet,
+            commands::terminal::connect_rlogin,
             commands::terminal::open_serial,
             commands::terminal::list_serial_ports,
             commands::network::net_run_process,

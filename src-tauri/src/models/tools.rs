@@ -230,7 +230,7 @@ impl MacroInput {
             }
         }
         for p in &self.protocols {
-            if !["ssh", "local", "telnet", "serial"].contains(&p.as_str()) {
+            if !["ssh", "local", "telnet", "rlogin", "serial"].contains(&p.as_str()) {
                 return Err(AppError::Validation(format!("macros cannot target '{p}' sessions")));
             }
         }

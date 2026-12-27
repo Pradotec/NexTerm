@@ -5,6 +5,7 @@
 //! UTF-8 strings; input flows frontend → Rust through `terminal_write`.
 
 pub mod local;
+pub mod rlogin;
 pub mod serial;
 pub mod shells;
 pub mod telnet;

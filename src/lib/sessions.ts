@@ -8,6 +8,7 @@ export const PROTOCOLS: { value: Protocol; label: string; defaultPort: number | 
   { value: "rdp", label: "RDP", defaultPort: 3389, available: true },
   { value: "vnc", label: "VNC", defaultPort: 5900, available: true },
   { value: "telnet", label: "Telnet", defaultPort: 23, available: true },
+  { value: "rlogin", label: "Rlogin", defaultPort: 513, available: true },
   { value: "serial", label: "Serial", defaultPort: null, available: true },
 ];
 

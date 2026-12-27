@@ -1,4 +1,4 @@
-import { ArrowDownUp, Monitor, MonitorSmartphone, Network, Server, SquareTerminal, Usb, FolderSync } from "lucide-react";
+import { ArrowDownUp, Monitor, MonitorSmartphone, Network, Server, SquareTerminal, TerminalSquare, Usb, FolderSync } from "lucide-react";
 import type { Environment, Protocol } from "@/types";
 import { cn } from "@/lib/utils";
 import { useSettings } from "@/stores/settings";
@@ -18,9 +18,11 @@ export function ProtocolIcon({ protocol, className, color }: { protocol: Protoco
             ? MonitorSmartphone
             : protocol === "telnet"
               ? Network
-              : protocol === "serial"
-                ? Usb
-                : Server;
+              : protocol === "rlogin"
+                ? TerminalSquare
+                : protocol === "serial"
+                  ? Usb
+                  : Server;
   return <Icon className={cn("size-3.5 shrink-0", className)} style={color ? { color } : undefined} />;
 }
 

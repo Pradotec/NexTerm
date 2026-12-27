@@ -8,7 +8,7 @@ export type IconStyle = "classic" | "vivid" | "gradient" | "duotone";
 /**
  * Fixed brand hue per protocol. Anchored to the colour spec mockups
  * (viz-spec.html). SSH blue, Local green, SFTP cyan, FTP purple, RDP amber,
- * VNC red, Telnet orange, Serial slate.
+ * VNC red, Telnet orange, Rlogin teal-green, Serial slate.
  */
 export const PROTOCOL_HUES: Record<Protocol, string> = {
   ssh: "#5B9CF5",
@@ -18,6 +18,7 @@ export const PROTOCOL_HUES: Record<Protocol, string> = {
   rdp: "#E5AD4E",
   vnc: "#E45C68",
   telnet: "#E07A4E",
+  rlogin: "#4FB49A",
   serial: "#8B93A3",
 };
 

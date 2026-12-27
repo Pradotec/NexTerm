@@ -1,6 +1,6 @@
 // Types mirroring the Rust models (serde camelCase).
 
-export type Protocol = "ssh" | "sftp" | "ftp" | "rdp" | "vnc" | "telnet" | "serial" | "local";
+export type Protocol = "ssh" | "sftp" | "ftp" | "rdp" | "vnc" | "telnet" | "rlogin" | "serial" | "local";
 export type AuthMethod = "password" | "key" | "agent" | "keyboard_interactive" | "none";
 export type Environment = "production" | "staging" | "development" | "test" | "local" | "other";
 

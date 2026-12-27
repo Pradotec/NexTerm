@@ -74,12 +74,15 @@ export function connectSession(session: Session): string | null {
   if (session.protocol === "telnet" && !session.options.jumpHost?.sessionId) {
     toast.warning(t("connect.telnetNotEncrypted"), { description: t("connect.telnetNotEncryptedDesc", { name: session.name }) });
   }
+  if (session.protocol === "rlogin" && !session.options.jumpHost?.sessionId) {
+    toast.warning(t("connect.rloginNotEncrypted"), { description: t("connect.rloginNotEncryptedDesc", { name: session.name }) });
+  }
   const ws = useWorkspace.getState();
   const meta = { sessionId: session.id, environment: session.environment, protocol: session.protocol, color: session.color };
   if (session.protocol === "local") {
     return ws.openTerminal({ kind: "local", sessionId: session.id }, session.name, meta);
   }
-  if (session.protocol === "telnet" || session.protocol === "serial")
+  if (session.protocol === "telnet" || session.protocol === "rlogin" || session.protocol === "serial")
     return ws.openTerminal({ kind: session.protocol, sessionId: session.id }, session.name, meta);
   return ws.openTerminal({ kind: "ssh", sessionId: session.id }, session.name, meta);
 }

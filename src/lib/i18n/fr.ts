@@ -535,6 +535,7 @@ export const fr: Record<MessageKey, string> = {
   "editor.sectionAuth": "Authentification",
   "editor.sectionSerial": "Liaison série",
   "editor.sectionTelnet": "Telnet",
+  "editor.sectionRlogin": "Rlogin",
   "editor.sectionFtp": "FTP",
   "editor.sectionRemoteDesktop": "Bureau à distance",
   "editor.sectionEnv": "Variables d’environnement",
@@ -587,6 +588,8 @@ export const fr: Record<MessageKey, string> = {
   "editor.baudRate": "Débit en bauds",
   "editor.telnetWarning":
     "Telnet envoie tout en clair, mots de passe compris. Faites-le passer par un bastion SSH lorsque l’appareil se trouve sur un autre réseau.",
+  "editor.rloginWarning":
+    "Rlogin envoie tout en clair, mots de passe compris. Faites-le passer par un bastion SSH lorsque l’appareil se trouve sur un autre réseau.",
   "editor.throughBastion": "Via un bastion SSH",
   "editor.ftpWarning":
     "Le FTP simple envoie tout en clair, mots de passe compris. Activez FTPS ci-dessous, ou utilisez SFTP, dès que le serveur le permet.",
@@ -645,6 +648,9 @@ export const fr: Record<MessageKey, string> = {
     "Tout ce qui est envoyé à « {name} », mot de passe compris, traverse le réseau en clair. Activez FTPS (TLS explicite) dans la session, ou utilisez plutôt SFTP.",
   "connect.telnetNotEncrypted": "Telnet n’est pas chiffré",
   "connect.telnetNotEncryptedDesc":
+    "Tout ce qui est saisi dans « {name} », mots de passe compris, traverse le réseau en clair. Préférez SSH, ou faites-le passer par un bastion SSH.",
+  "connect.rloginNotEncrypted": "Rlogin n’est pas chiffré",
+  "connect.rloginNotEncryptedDesc":
     "Tout ce qui est saisi dans « {name} », mots de passe compris, traverse le réseau en clair. Préférez SSH, ou faites-le passer par un bastion SSH.",
   "connect.openSftp": "Ouvrir l’explorateur SFTP",
   "connect.openFtp": "Ouvrir l’explorateur FTP",

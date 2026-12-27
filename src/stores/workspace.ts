@@ -6,6 +6,7 @@ export type TerminalSpec =
   | { kind: "local"; shellId?: string | null; sessionId?: string | null }
   | { kind: "ssh"; sessionId: string }
   | { kind: "telnet"; sessionId: string }
+  | { kind: "rlogin"; sessionId: string }
   | { kind: "serial"; sessionId: string };
 
 export type PaneNode =

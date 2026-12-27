@@ -525,6 +525,7 @@ export const en = {
   "editor.sectionAuth": "Authentication",
   "editor.sectionSerial": "Serial line",
   "editor.sectionTelnet": "Telnet",
+  "editor.sectionRlogin": "Rlogin",
   "editor.sectionFtp": "FTP",
   "editor.sectionRemoteDesktop": "Remote desktop",
   "editor.sectionEnv": "Environment variables",
@@ -577,6 +578,8 @@ export const en = {
   "editor.baudRate": "Baud rate",
   "editor.telnetWarning":
     "Telnet sends everything in clear text, passwords included. Route it through an SSH bastion when the device sits on another network.",
+  "editor.rloginWarning":
+    "Rlogin sends everything in clear text, passwords included. Route it through an SSH bastion when the device sits on another network.",
   "editor.throughBastion": "Through SSH bastion",
   "editor.ftpWarning":
     "Plain FTP sends everything, passwords included, in clear text. Turn on FTPS below, or use SFTP, whenever the server supports it.",
@@ -633,6 +636,9 @@ export const en = {
     'Everything sent to "{name}", the password included, crosses the network in clear text. Turn on FTPS (explicit TLS) in the session, or use SFTP instead.',
   "connect.telnetNotEncrypted": "Telnet is not encrypted",
   "connect.telnetNotEncryptedDesc":
+    'Everything typed in "{name}", passwords included, crosses the network in clear text. Prefer SSH, or route it through an SSH bastion.',
+  "connect.rloginNotEncrypted": "Rlogin is not encrypted",
+  "connect.rloginNotEncryptedDesc":
     'Everything typed in "{name}", passwords included, crosses the network in clear text. Prefer SSH, or route it through an SSH bastion.',
   "connect.openSftp": "Open SFTP browser",
   "connect.openFtp": "Open FTP browser",

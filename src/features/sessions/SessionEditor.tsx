@@ -430,6 +430,29 @@ export function SessionEditor() {
               </Section>
             )}
 
+            {v.protocol === "rlogin" && (
+              <Section title={t("editor.sectionRlogin")}>
+                <p className="rounded border border-warning/40 bg-warning/10 px-3 py-2 text-[0.85rem] text-warning">
+                  {t("editor.rloginWarning")}
+                </p>
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label={t("editor.throughBastion")} htmlFor="s-rl-jump">
+                    <Select id="s-rl-jump" value={v.options.jumpHost?.sessionId ?? ""} onChange={(e) => setOpt({ jumpHost: e.target.value ? { sessionId: e.target.value } : null })}>
+                      <option value="">{t("editor.directConnection")}</option>
+                      {jumpCandidates.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <Field label={t("editor.terminalType")} htmlFor="s-rl-term">
+                    <Input id="s-rl-term" value={v.options.terminalType ?? ""} placeholder="xterm-256color" onChange={(e) => setOpt({ terminalType: e.target.value || null })} />
+                  </Field>
+                </div>
+              </Section>
+            )}
+
             {v.protocol === "ftp" && (
               <Section title={t("editor.sectionFtp")}>
                 {!v.options.ftps && (

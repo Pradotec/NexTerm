@@ -59,7 +59,15 @@ fn protocol_for(type_raw: u32) -> Option<Protocol> {
         8 => Some(Protocol::Serial),
         12 => Some(Protocol::Ssh),            // Mosh runs over SSH
         9 | 10 | 14 => Some(Protocol::Local), // File / Shell / WSL
-        _ => None,                            // Rsh, Xdmcp, Browser, S3, …
+        // Rlogin is intentionally left unmapped: NexTerm supports the protocol
+        // (Protocol::Rlogin), but MobaXterm's numeric session-type code for it
+        // could not be verified. The reverse-engineered `.mxtsessions` format
+        // (see the type order 0=SSH, 1=Telnet, 2=Rsh, 3=Xdmcp, 4=RDP, 5=VNC,
+        // 6=FTP, 7=SFTP, 8=Serial, 9=File, 10=Shell, 11=Browser, 12=Mosh,
+        // 13=Aws S3, 14=WSL) has no slot for Rlogin, so guessing a code risks
+        // mis-importing another session type. Rlogin sessions are therefore
+        // listed-but-skipped (like Rsh/Xdmcp) until a real value is confirmed.
+        _ => None, // Rsh, Rlogin, Xdmcp, Browser, S3, …
     }
 }
 

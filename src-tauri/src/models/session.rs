@@ -11,6 +11,7 @@ pub enum Protocol {
     Rdp,
     Vnc,
     Telnet,
+    Rlogin,
     Serial,
     Local,
 }
@@ -24,6 +25,7 @@ impl Protocol {
             Protocol::Rdp => "rdp",
             Protocol::Vnc => "vnc",
             Protocol::Telnet => "telnet",
+            Protocol::Rlogin => "rlogin",
             Protocol::Serial => "serial",
             Protocol::Local => "local",
         }
@@ -37,6 +39,7 @@ impl Protocol {
             "rdp" => Protocol::Rdp,
             "vnc" => Protocol::Vnc,
             "telnet" => Protocol::Telnet,
+            "rlogin" => Protocol::Rlogin,
             "serial" => Protocol::Serial,
             "local" => Protocol::Local,
             other => return Err(AppError::Validation(format!("unknown protocol '{other}'"))),
@@ -50,6 +53,7 @@ impl Protocol {
             Protocol::Rdp => Some(3389),
             Protocol::Vnc => Some(5900),
             Protocol::Telnet => Some(23),
+            Protocol::Rlogin => Some(513),
             Protocol::Serial | Protocol::Local => None,
         }
     }
@@ -433,7 +437,7 @@ mod tests {
 
     #[test]
     fn protocol_parse_roundtrip() {
-        for p in ["ssh", "sftp", "ftp", "rdp", "vnc", "telnet", "serial", "local"] {
+        for p in ["ssh", "sftp", "ftp", "rdp", "vnc", "telnet", "rlogin", "serial", "local"] {
             assert_eq!(Protocol::parse(p).unwrap().as_str(), p);
         }
         assert!(Protocol::parse("gopher").is_err());

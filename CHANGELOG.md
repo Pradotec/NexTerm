@@ -6,10 +6,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Rlogin:** connect to legacy rlogin servers (BSD rlogin, RFC 1282), wired like Telnet with the same clear-text warning. Rlogin is unencrypted; connect through an SSH bastion where possible. Note: it connects from an ordinary (non-privileged) local port, so servers that require a privileged source port will refuse it, and it has not been tested against a real rlogin server.
 - **Connected-session colour cue:** a connected remote terminal now shows a thin accent strip across the top, and its server status bar is tinted to match, coloured by the session's environment (production red, staging amber, development blue, …) or its custom colour when set — so you can tell at a glance which server, and especially which environment, a terminal is on. Local shells are unaffected.
 - **Connection status indicator:** a small colour-coded pill in each terminal shows the connection state (amber connecting, green connected then auto-hides, red on failure), and a failed connection shows a red banner with a Reconnect button.
 - **Output keyword highlighting (opt-in):** an optional setting (Settings → Terminal, off by default) tints plain log lines that mention errors (red), warnings (amber) or success (green). It is deliberately conservative — lines already carrying colour/escape codes (vim, htop, `ls --color`, coloured prompts) are left untouched, and output is never altered byte-for-byte beyond the inserted colours.
 - **Browser tab:** an in-app browser tab (New browser tab in the + menu or command palette) with a back/forward/reload toolbar, an address bar and an "Open in system browser" button. It uses a sandboxed frame; some sites refuse to embed, which the external-browser button handles.
+
+### Fixed
+- **FTP (and Rlogin) sessions could not be saved:** the database constraint from the first release only allowed ssh/sftp/rdp/vnc/telnet/serial/local, so saving an FTP session — a feature shipped in 0.3.0 — failed on a fresh database with a CHECK error. A migration widens the constraint to include `ftp` and `rlogin`; existing sessions, tags, tunnels and history are preserved by the rebuild.
 
 ## [0.5.0] — 2026-12-24
 
