@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.0] — 2026-12-27
+
 ### Added
 - **Rlogin:** connect to legacy rlogin servers (BSD rlogin, RFC 1282), wired like Telnet with the same clear-text warning. Rlogin is unencrypted; connect through an SSH bastion where possible. Note: it connects from an ordinary (non-privileged) local port, so servers that require a privileged source port will refuse it, and it has not been tested against a real rlogin server.
 - **Connected-session colour cue:** a connected remote terminal now shows a thin accent strip across the top, and its server status bar is tinted to match, coloured by the session's environment (production red, staging amber, development blue, …) or its custom colour when set — so you can tell at a glance which server, and especially which environment, a terminal is on. Local shells are unaffected.
