@@ -5,6 +5,7 @@ export const PROTOCOLS: { value: Protocol; label: string; defaultPort: number | 
   { value: "local", label: "Local Terminal", defaultPort: null, available: true },
   { value: "sftp", label: "SFTP", defaultPort: 22, available: true },
   { value: "ftp", label: "FTP / FTPS", defaultPort: 21, available: true },
+  { value: "s3", label: "S3 (object storage)", defaultPort: null, available: true },
   { value: "rdp", label: "RDP", defaultPort: 3389, available: true },
   { value: "vnc", label: "VNC", defaultPort: 5900, available: true },
   { value: "telnet", label: "Telnet", defaultPort: 23, available: true },
@@ -57,6 +58,10 @@ export function sessionToInput(s: Session): SessionInput {
 export function sessionAddress(s: Pick<Session, "protocol" | "host" | "port" | "username" | "options">): string {
   if (s.protocol === "local") return s.options.shell ? `Local · ${s.options.shell}` : "Local terminal";
   if (s.protocol === "serial") return s.options.serialPort ?? "Serial";
+  if (s.protocol === "s3") {
+    const where = s.options.endpoint?.replace(/^https?:\/\//, "") || "AWS S3";
+    return s.options.bucket ? `${where} / ${s.options.bucket}` : where;
+  }
   const port = s.port && s.port !== defaultPort(s.protocol) ? `:${s.port}` : "";
   return `${s.username ? `${s.username}@` : ""}${s.host}${port}`;
 }

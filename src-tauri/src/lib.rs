@@ -17,6 +17,7 @@ pub mod models;
 pub mod monitoring;
 pub mod network;
 pub mod rdp;
+pub mod s3;
 pub mod security;
 pub mod sftp;
 pub mod ssh;

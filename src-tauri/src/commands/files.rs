@@ -11,6 +11,7 @@ use crate::error::{AppError, AppResult};
 use crate::filesystem::{self, looks_binary, DirListing, FileEntry, Place, MAX_EDIT_BYTES};
 use crate::ftp::FtpConn;
 use crate::models::{new_id, Protocol};
+use crate::s3::S3Conn;
 use crate::sftp::{RemoteConn, SftpConn, SftpInfo};
 use crate::state::AppState;
 use crate::transfer::{ConflictPolicy, Direction, TransferInfo};
@@ -95,6 +96,9 @@ pub async fn sftp_open(
     if session.protocol == Protocol::Ftp {
         return open_ftp(&state, &session, secret.as_ref()).await;
     }
+    if session.protocol == Protocol::S3 {
+        return open_s3(&state, &session, secret.as_ref()).await;
+    }
     let (handle, jump) = open_ssh(&state, &session, secret.as_ref()).await?;
     let conn = SftpConn::open(new_id(), session.id.clone(), session.name.clone(), handle, jump).await?;
     let info = state.sftp.insert(RemoteConn::Sftp(std::sync::Arc::new(conn))).info();
@@ -148,6 +152,61 @@ async fn open_ftp(
             let info = state.sftp.insert(RemoteConn::Ftp(std::sync::Arc::new(conn))).info();
             let _ = state.db.record_connection_event(session, "connected", None).await;
             tracing::info!(ftp = %info.id, host = %session.host, ftps = session.options.ftps, "ftp session opened");
+            Ok(info)
+        }
+        Err(e) => {
+            let _ = state.db.record_connection_event(session, "failed", Some(&e.to_string())).await;
+            Err(e)
+        }
+    }
+}
+
+/// Opens an S3-compatible connection for a saved S3 session. The access key id
+/// is the session username; the secret access key is resolved from the vault (or
+/// a one-time prompt) and only held to build the client. Endpoint, region,
+/// bucket and path-style come from the session options; no AWS environment
+/// variables or profiles are consulted.
+async fn open_s3(
+    state: &AppState,
+    session: &crate::models::Session,
+    secret: Option<&OneTimeSecret>,
+) -> AppResult<SftpInfo> {
+    use std::time::Duration;
+    let _ = state.db.record_connection_event(session, "attempt", None).await;
+    let result = async {
+        let stored = match &session.credential_id {
+            Some(cid) => state.db.resolve_secret(cid, state.vault.as_ref()).await?,
+            None => None,
+        };
+        let secret_key = secret.and_then(|s| s.password.clone()).or(stored);
+        let access_key = session.username.as_deref().unwrap_or_default();
+        if access_key.is_empty() {
+            return Err(AppError::Validation("an S3 access key id is required (set it as the username)".into()));
+        }
+        let secret_key = match secret_key {
+            Some(s) => s,
+            None => return Err(AppError::AuthRequired(format!("secret access key required for {access_key}"))),
+        };
+        let timeout = Duration::from_secs(session.options.connect_timeout_secs.unwrap_or(15) as u64);
+        S3Conn::open(
+            new_id(),
+            session.id.clone(),
+            session.name.clone(),
+            session.options.endpoint.as_deref(),
+            session.options.region.as_deref(),
+            session.options.bucket.as_deref(),
+            session.options.path_style,
+            access_key,
+            &secret_key,
+            timeout,
+        )
+    }
+    .await;
+    match result {
+        Ok(conn) => {
+            let info = state.sftp.insert(RemoteConn::S3(std::sync::Arc::new(conn))).info();
+            let _ = state.db.record_connection_event(session, "connected", None).await;
+            tracing::info!(s3 = %info.id, "s3 session opened");
             Ok(info)
         }
         Err(e) => {
@@ -513,7 +572,9 @@ fn stage_rel(rel: &str) -> AppResult<String> {
 pub async fn drag_out_stage(state: State<'_, AppState>, sftp_id: String, paths: Vec<String>) -> AppResult<String> {
     let conn = state.sftp.get(&sftp_id)?;
     let RemoteConn::Sftp(sftp) = &*conn else {
-        return Err(AppError::Validation("dragging files out is not supported over FTP — use Download instead".into()));
+        return Err(AppError::Validation(
+            "dragging files out is only supported over SFTP — use Download instead".into(),
+        ));
     };
     let id = new_id();
     crate::dragout::stage(sftp.as_ref(), &state.paths.drag_dir, &id, &paths).await?;

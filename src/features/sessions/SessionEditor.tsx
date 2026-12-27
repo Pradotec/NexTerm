@@ -90,16 +90,24 @@ export function SessionEditor() {
   const setOpt = (patch: Partial<SessionInput["options"]>) => setV((p) => ({ ...p, options: { ...p.options, ...patch } }));
 
   const serialPorts = useQuery({ queryKey: ["serial-ports"], queryFn: api.listSerialPorts, enabled: v.protocol === "serial", staleTime: 10_000 });
-  const isNet = v.protocol !== "local" && v.protocol !== "serial";
+  const isNet = v.protocol !== "local" && v.protocol !== "serial" && v.protocol !== "s3";
   const isSsh = v.protocol === "ssh" || v.protocol === "sftp";
   const protoMeta = PROTOCOLS.find((p) => p.value === v.protocol);
   const env = v.options.env ?? [];
 
-  const buildInput = (): SessionInput => ({
-    ...v,
-    tags: tagText.split(",").map((t) => t.trim()).filter(Boolean),
-    port: v.port === defaultPort(v.protocol) ? null : v.port,
-  });
+  const buildInput = (): SessionInput => {
+    const input: SessionInput = {
+      ...v,
+      tags: tagText.split(",").map((t) => t.trim()).filter(Boolean),
+      port: v.port === defaultPort(v.protocol) ? null : v.port,
+    };
+    // Path-style addressing defaults ON for S3 (needed by most non-AWS providers);
+    // persist that default so a saved session matches what the editor shows.
+    if (input.protocol === "s3" && input.options.pathStyle === undefined) {
+      input.options = { ...input.options, pathStyle: true };
+    }
+    return input;
+  };
 
   const save = async () => {
     const input = buildInput();
@@ -491,6 +499,82 @@ export function SessionEditor() {
                 <Field label={t("editor.connectTimeout")} htmlFor="s-ftp-timeout">
                   <Input
                     id="s-ftp-timeout"
+                    type="number"
+                    min={1}
+                    max={600}
+                    className="max-w-[160px]"
+                    value={v.options.connectTimeoutSecs ?? ""}
+                    placeholder="15"
+                    onChange={(e) => setOpt({ connectTimeoutSecs: e.target.value ? Number(e.target.value) : null })}
+                  />
+                </Field>
+              </Section>
+            )}
+
+            {v.protocol === "s3" && (
+              <Section title={t("editor.sectionS3")}>
+                <div className="grid grid-cols-[1fr_180px] gap-3">
+                  <Field label={t("editor.s3Endpoint")} htmlFor="s-s3-endpoint" hint={t("editor.s3EndpointHint")}>
+                    <Input
+                      id="s-s3-endpoint"
+                      value={v.options.endpoint ?? ""}
+                      onChange={(e) => setOpt({ endpoint: e.target.value || null })}
+                      placeholder="https://s3.amazonaws.com or your provider"
+                    />
+                  </Field>
+                  <Field label={t("editor.s3Region")} htmlFor="s-s3-region">
+                    <Input
+                      id="s-s3-region"
+                      value={v.options.region ?? ""}
+                      onChange={(e) => setOpt({ region: e.target.value || null })}
+                      placeholder="us-east-1"
+                    />
+                  </Field>
+                </div>
+                <Field label={t("editor.s3Bucket")} htmlFor="s-s3-bucket" hint={t("editor.s3BucketHint")}>
+                  <Input
+                    id="s-s3-bucket"
+                    value={v.options.bucket ?? ""}
+                    onChange={(e) => setOpt({ bucket: e.target.value || null })}
+                    placeholder={t("editor.s3BucketPlaceholder")}
+                  />
+                </Field>
+                <label className="flex items-start gap-3 py-1">
+                  <Switch
+                    checked={v.options.pathStyle ?? true}
+                    onCheckedChange={(x) => setOpt({ pathStyle: x })}
+                    aria-label={t("editor.s3PathStyle")}
+                  />
+                  <span>
+                    <span className="text-fg">{t("editor.s3PathStyle")}</span>
+                    <span className="block text-[0.82rem] text-muted">{t("editor.s3PathStyleDesc")}</span>
+                  </span>
+                </label>
+                <div className="grid grid-cols-2 gap-3">
+                  <Field label={t("editor.s3AccessKey")} htmlFor="s-s3-user" error={errors.username}>
+                    <Input
+                      id="s-s3-user"
+                      className="font-mono"
+                      value={v.username ?? ""}
+                      onChange={(e) => set("username", e.target.value)}
+                      placeholder="AKIA…"
+                    />
+                  </Field>
+                  <Field label={t("editor.s3SecretKey")} htmlFor="s-s3-cred" hint={t("editor.s3SecretHint")}>
+                    <Select id="s-s3-cred" value={v.credentialId ?? ""} onChange={(e) => set("credentialId", e.target.value || null)}>
+                      <option value="">{t("editor.askWhenConnecting")}</option>
+                      {(credentials.data ?? []).map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                          {c.username ? ` (${c.username})` : ""}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                </div>
+                <Field label={t("editor.connectTimeout")} htmlFor="s-s3-timeout">
+                  <Input
+                    id="s-s3-timeout"
                     type="number"
                     min={1}
                     max={600}

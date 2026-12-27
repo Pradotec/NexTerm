@@ -48,7 +48,7 @@ function validate(input: Record<string, unknown>) {
   if (!name) fail("validation", "session name is required");
   const protocol = input.protocol as string;
   const host = String(input.host ?? "").trim();
-  if (protocol !== "local" && protocol !== "serial") {
+  if (protocol !== "local" && protocol !== "serial" && protocol !== "s3") {
     if (!host) fail("validation", "host is required");
     if (!/^[A-Za-z0-9._:\-[\]]+$/.test(host)) fail("validation", `'${host}' is not a valid host name or IP address`);
   }

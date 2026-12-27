@@ -14,6 +14,7 @@ pub enum Protocol {
     Rlogin,
     Serial,
     Local,
+    S3,
 }
 
 impl Protocol {
@@ -28,6 +29,7 @@ impl Protocol {
             Protocol::Rlogin => "rlogin",
             Protocol::Serial => "serial",
             Protocol::Local => "local",
+            Protocol::S3 => "s3",
         }
     }
 
@@ -42,6 +44,7 @@ impl Protocol {
             "rlogin" => Protocol::Rlogin,
             "serial" => Protocol::Serial,
             "local" => Protocol::Local,
+            "s3" => Protocol::S3,
             other => return Err(AppError::Validation(format!("unknown protocol '{other}'"))),
         })
     }
@@ -54,12 +57,13 @@ impl Protocol {
             Protocol::Vnc => Some(5900),
             Protocol::Telnet => Some(23),
             Protocol::Rlogin => Some(513),
-            Protocol::Serial | Protocol::Local => None,
+            Protocol::Serial | Protocol::Local | Protocol::S3 => None,
         }
     }
 
     pub fn needs_host(&self) -> bool {
-        !matches!(self, Protocol::Local | Protocol::Serial)
+        // S3 locates the service by endpoint/region (stored in options), not a host.
+        !matches!(self, Protocol::Local | Protocol::Serial | Protocol::S3)
     }
 }
 
@@ -167,6 +171,15 @@ pub struct SessionOptions {
     pub baud_rate: Option<u32>,
     /// FTP: use explicit FTPS (AUTH TLS) instead of plain, unencrypted FTP.
     pub ftps: bool,
+    /// S3: custom endpoint URL (empty for AWS S3, e.g. https://minio.example.com).
+    pub endpoint: Option<String>,
+    /// S3: region (defaults to "us-east-1" when empty).
+    pub region: Option<String>,
+    /// S3: default bucket to open at; empty lists all buckets at the root.
+    pub bucket: Option<String>,
+    /// S3: path-style addressing (host/bucket) instead of virtual-hosted
+    /// (bucket.host). Required by MinIO and most non-AWS providers.
+    pub path_style: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -353,6 +366,24 @@ impl SessionInput {
                 ));
             }
         }
+        o.endpoint = trim_opt(o.endpoint.take());
+        if let Some(e) = &o.endpoint {
+            if e.len() > 2048 || e.chars().any(|c| c.is_control() || c.is_whitespace()) {
+                return Err(AppError::Validation("invalid S3 endpoint".into()));
+            }
+        }
+        o.region = trim_opt(o.region.take());
+        if let Some(r) = &o.region {
+            if r.len() > 64 || !r.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+                return Err(AppError::Validation("invalid S3 region".into()));
+            }
+        }
+        o.bucket = trim_opt(o.bucket.take());
+        if let Some(b) = &o.bucket {
+            if b.len() > 255 || b.contains('/') || b.chars().any(|c| c.is_control() || c.is_whitespace()) {
+                return Err(AppError::Validation("invalid S3 bucket name".into()));
+            }
+        }
         o.shell = trim_opt(o.shell.take());
         o.working_directory = trim_opt(o.working_directory.take());
         if self.protocol == Protocol::Local {
@@ -437,7 +468,7 @@ mod tests {
 
     #[test]
     fn protocol_parse_roundtrip() {
-        for p in ["ssh", "sftp", "ftp", "rdp", "vnc", "telnet", "rlogin", "serial", "local"] {
+        for p in ["ssh", "sftp", "ftp", "rdp", "vnc", "telnet", "rlogin", "serial", "local", "s3"] {
             assert_eq!(Protocol::parse(p).unwrap().as_str(), p);
         }
         assert!(Protocol::parse("gopher").is_err());
@@ -445,5 +476,7 @@ mod tests {
         assert_eq!(Protocol::Ftp.default_port(), Some(21));
         assert_eq!(Protocol::Rdp.default_port(), Some(3389));
         assert!(Protocol::Ftp.needs_host());
+        assert_eq!(Protocol::S3.default_port(), None);
+        assert!(!Protocol::S3.needs_host());
     }
 }

@@ -1,4 +1,4 @@
-import { ArrowDownUp, Monitor, MonitorSmartphone, Network, Server, SquareTerminal, TerminalSquare, Usb, FolderSync } from "lucide-react";
+import { ArrowDownUp, Database, Monitor, MonitorSmartphone, Network, Server, SquareTerminal, TerminalSquare, Usb, FolderSync } from "lucide-react";
 import type { Environment, Protocol } from "@/types";
 import { cn } from "@/lib/utils";
 import { useSettings } from "@/stores/settings";
@@ -12,6 +12,8 @@ export function ProtocolIcon({ protocol, className, color }: { protocol: Protoco
         ? FolderSync
         : protocol === "ftp"
           ? ArrowDownUp
+          : protocol === "s3"
+          ? Database
           : protocol === "rdp"
           ? Monitor
           : protocol === "vnc"

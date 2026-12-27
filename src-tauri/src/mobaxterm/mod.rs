@@ -58,6 +58,7 @@ fn protocol_for(type_raw: u32) -> Option<Protocol> {
         7 => Some(Protocol::Sftp),
         8 => Some(Protocol::Serial),
         12 => Some(Protocol::Ssh),            // Mosh runs over SSH
+        13 => Some(Protocol::S3),             // AWS S3 (and S3-compatible)
         9 | 10 | 14 => Some(Protocol::Local), // File / Shell / WSL
         // Rlogin is intentionally left unmapped: NexTerm supports the protocol
         // (Protocol::Rlogin), but MobaXterm's numeric session-type code for it
@@ -67,7 +68,7 @@ fn protocol_for(type_raw: u32) -> Option<Protocol> {
         // 13=Aws S3, 14=WSL) has no slot for Rlogin, so guessing a code risks
         // mis-importing another session type. Rlogin sessions are therefore
         // listed-but-skipped (like Rsh/Xdmcp) until a real value is confirmed.
-        _ => None, // Rsh, Rlogin, Xdmcp, Browser, S3, …
+        _ => None, // Rsh, Rlogin, Xdmcp, Browser, …
     }
 }
 
@@ -76,7 +77,6 @@ fn type_label(type_raw: u32) -> &'static str {
         2 => "Rsh",
         3 => "Xdmcp",
         11 => "Browser",
-        13 => "AWS S3",
         _ => "this session type",
     }
 }
@@ -194,6 +194,7 @@ mod tests {
         assert_eq!(protocol_for(0), Some(Protocol::Ssh));
         assert_eq!(protocol_for(6), Some(Protocol::Ftp));
         assert_eq!(protocol_for(7), Some(Protocol::Sftp));
+        assert_eq!(protocol_for(13), Some(Protocol::S3)); // AWS S3
         assert_eq!(protocol_for(3), None); // Xdmcp still unsupported
     }
 

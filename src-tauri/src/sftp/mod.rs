@@ -377,12 +377,13 @@ impl SftpConn {
     }
 }
 
-/// An open remote-filesystem connection: either SFTP (over SSH) or FTP/FTPS.
-/// Both expose the same command surface so the explorer, editor and transfer
-/// queue drive them identically.
+/// An open remote-filesystem connection: SFTP (over SSH), FTP/FTPS, or an
+/// S3-compatible object store. All expose the same command surface so the
+/// explorer, editor and transfer queue drive them identically.
 pub enum RemoteConn {
     Sftp(Arc<SftpConn>),
     Ftp(Arc<crate::ftp::FtpConn>),
+    S3(Arc<crate::s3::S3Conn>),
 }
 
 impl RemoteConn {
@@ -390,6 +391,7 @@ impl RemoteConn {
         match self {
             RemoteConn::Sftp(c) => &c.id,
             RemoteConn::Ftp(c) => &c.id,
+            RemoteConn::S3(c) => &c.id,
         }
     }
 
@@ -397,6 +399,7 @@ impl RemoteConn {
         match self {
             RemoteConn::Sftp(c) => &c.session_id,
             RemoteConn::Ftp(c) => &c.session_id,
+            RemoteConn::S3(c) => &c.session_id,
         }
     }
 
@@ -404,13 +407,14 @@ impl RemoteConn {
         match self {
             RemoteConn::Sftp(c) => c.info(),
             RemoteConn::Ftp(c) => c.info(),
+            RemoteConn::S3(c) => c.info(),
         }
     }
 
     pub fn owns_connection(&self) -> bool {
         match self {
             RemoteConn::Sftp(c) => c.owns_connection(),
-            RemoteConn::Ftp(_) => true,
+            RemoteConn::Ftp(_) | RemoteConn::S3(_) => true,
         }
     }
 
@@ -418,6 +422,7 @@ impl RemoteConn {
         match self {
             RemoteConn::Sftp(c) => c.close().await,
             RemoteConn::Ftp(c) => c.close().await,
+            RemoteConn::S3(c) => c.close().await,
         }
     }
 
@@ -425,6 +430,7 @@ impl RemoteConn {
         match self {
             RemoteConn::Sftp(c) => c.list(path).await,
             RemoteConn::Ftp(c) => c.list(path).await,
+            RemoteConn::S3(c) => c.list(path).await,
         }
     }
 
@@ -432,6 +438,7 @@ impl RemoteConn {
         match self {
             RemoteConn::Sftp(c) => c.stat(path).await,
             RemoteConn::Ftp(c) => c.stat(path).await,
+            RemoteConn::S3(c) => c.stat(path).await,
         }
     }
 
@@ -439,6 +446,7 @@ impl RemoteConn {
         match self {
             RemoteConn::Sftp(c) => c.exists(path).await,
             RemoteConn::Ftp(c) => c.exists(path).await,
+            RemoteConn::S3(c) => c.exists(path).await,
         }
     }
 
@@ -446,6 +454,7 @@ impl RemoteConn {
         match self {
             RemoteConn::Sftp(c) => c.mkdir(dir, name).await,
             RemoteConn::Ftp(c) => c.mkdir(dir, name).await,
+            RemoteConn::S3(c) => c.mkdir(dir, name).await,
         }
     }
 
@@ -453,6 +462,7 @@ impl RemoteConn {
         match self {
             RemoteConn::Sftp(c) => c.create_file(dir, name).await,
             RemoteConn::Ftp(c) => c.create_file(dir, name).await,
+            RemoteConn::S3(c) => c.create_file(dir, name).await,
         }
     }
 
@@ -460,6 +470,7 @@ impl RemoteConn {
         match self {
             RemoteConn::Sftp(c) => c.rename(path, new_dir, new_name).await,
             RemoteConn::Ftp(c) => c.rename(path, new_dir, new_name).await,
+            RemoteConn::S3(c) => c.rename(path, new_dir, new_name).await,
         }
     }
 
@@ -467,6 +478,7 @@ impl RemoteConn {
         match self {
             RemoteConn::Sftp(c) => c.remove(path).await,
             RemoteConn::Ftp(c) => c.remove(path).await,
+            RemoteConn::S3(c) => c.remove(path).await,
         }
     }
 
@@ -474,6 +486,7 @@ impl RemoteConn {
         match self {
             RemoteConn::Sftp(c) => c.copy(path, dest_dir).await,
             RemoteConn::Ftp(c) => c.copy(path, dest_dir).await,
+            RemoteConn::S3(c) => c.copy(path, dest_dir).await,
         }
     }
 
@@ -481,6 +494,7 @@ impl RemoteConn {
         match self {
             RemoteConn::Sftp(c) => c.chmod(path, mode, recursive).await,
             RemoteConn::Ftp(c) => c.chmod(path, mode, recursive).await,
+            RemoteConn::S3(c) => c.chmod(path, mode, recursive).await,
         }
     }
 
@@ -488,6 +502,7 @@ impl RemoteConn {
         match self {
             RemoteConn::Sftp(c) => c.read_text(path, max).await,
             RemoteConn::Ftp(c) => c.read_text(path, max).await,
+            RemoteConn::S3(c) => c.read_text(path, max).await,
         }
     }
 
@@ -495,6 +510,7 @@ impl RemoteConn {
         match self {
             RemoteConn::Sftp(c) => c.write_text(path, data).await,
             RemoteConn::Ftp(c) => c.write_text(path, data).await,
+            RemoteConn::S3(c) => c.write_text(path, data).await,
         }
     }
 
@@ -504,6 +520,7 @@ impl RemoteConn {
         match self {
             RemoteConn::Sftp(c) => Ok(c.sftp.create_dir(path).await?),
             RemoteConn::Ftp(c) => c.mkdir_abs(path).await,
+            RemoteConn::S3(c) => c.create_dir(path).await,
         }
     }
 }

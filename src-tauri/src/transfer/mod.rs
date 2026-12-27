@@ -7,19 +7,22 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
 use russh_sftp::protocol::OpenFlags;
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
-use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWriteExt, ReadBuf};
 use tokio::sync::{watch, Semaphore};
 
 use crate::database::Db;
 use crate::error::{AppError, AppResult};
 use crate::filesystem::EntryKind;
 use crate::ftp::FtpConn;
+use crate::s3::S3Conn;
 use crate::sftp::{rjoin, rname, RemoteConn, SftpConn};
 
 pub const PART_SUFFIX: &str = ".nxpart";
@@ -599,6 +602,7 @@ impl Endpoints {
         match &*self.conn {
             RemoteConn::Sftp(conn) => self.copy_file_sftp(conn, src, dst, size, resume, ctl, progress).await,
             RemoteConn::Ftp(conn) => self.copy_file_ftp(conn, src, dst, ctl, progress).await,
+            RemoteConn::S3(conn) => self.copy_file_s3(conn, src, dst, ctl, progress).await,
         }
     }
 
@@ -797,6 +801,106 @@ impl Endpoints {
             }
         }
         Ok(())
+    }
+
+    /// S3 copy. Uploads stream straight to the object (which appears atomically
+    /// only once complete, so no `.nxpart` is needed); downloads stage to
+    /// `.nxpart` and rename into place. S3 PUT has no resume, so a retried
+    /// upload restarts from the beginning; pausing mid-upload is not possible
+    /// (the check runs between read chunks, which S3 drives internally), so a
+    /// pause takes effect only once the current object finishes.
+    async fn copy_file_s3(
+        &self,
+        conn: &Arc<S3Conn>,
+        src: &str,
+        dst: &str,
+        ctl: &mut watch::Receiver<Control>,
+        mut progress: impl FnMut(u64, u64),
+    ) -> AppResult<()> {
+        match self.direction {
+            Direction::Upload => {
+                check_control(ctl).await?;
+                let file = tokio::fs::File::open(src).await?;
+                progress(0, 0);
+                let mut reader = ProgressReader { inner: file, ctl: ctl.clone(), done: 0, progress: &mut progress };
+                if let Err(e) = conn.put_object_stream(dst, &mut reader).await {
+                    if *ctl.borrow() == Control::Cancel {
+                        conn.delete_quiet(dst).await;
+                        return Err(AppError::Cancelled);
+                    }
+                    return Err(e);
+                }
+            }
+            Direction::Download => {
+                use futures_util::StreamExt;
+                let part = format!("{dst}{PART_SUFFIX}");
+                let mut stream = conn.get_object_stream(src).await?;
+                let mut w = tokio::fs::File::create(&part).await?;
+                let mut done = 0u64;
+                progress(0, 0);
+                loop {
+                    if let Err(e) = check_control(ctl).await {
+                        drop(w);
+                        if matches!(e, AppError::Cancelled) {
+                            let _ = tokio::fs::remove_file(&part).await;
+                        }
+                        return Err(e);
+                    }
+                    match stream.next().await {
+                        Some(Ok(chunk)) => {
+                            w.write_all(&chunk).await?;
+                            done += chunk.len() as u64;
+                            progress(done, chunk.len() as u64);
+                        }
+                        Some(Err(e)) => {
+                            drop(w);
+                            let _ = tokio::fs::remove_file(&part).await;
+                            return Err(e.into());
+                        }
+                        None => break,
+                    }
+                }
+                w.flush().await?;
+                w.sync_all().await?;
+                drop(w);
+                if tokio::fs::symlink_metadata(dst).await.is_ok() {
+                    tokio::fs::remove_file(dst).await?;
+                }
+                tokio::fs::rename(&part, dst).await?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Wraps a reader so an S3 upload reports progress and aborts on cancellation.
+/// The cancel check is synchronous (no `await`), so it fits S3's internally
+/// driven multipart read loop.
+struct ProgressReader<R, F> {
+    inner: R,
+    ctl: watch::Receiver<Control>,
+    progress: F,
+    done: u64,
+}
+
+impl<R: AsyncRead + Unpin, F: FnMut(u64, u64) + Unpin> AsyncRead for ProgressReader<R, F> {
+    fn poll_read(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<std::io::Result<()>> {
+        let this = self.get_mut();
+        if *this.ctl.borrow() == Control::Cancel {
+            return Poll::Ready(Err(std::io::Error::other("transfer cancelled")));
+        }
+        let before = buf.filled().len();
+        match Pin::new(&mut this.inner).poll_read(cx, buf) {
+            Poll::Ready(Ok(())) => {
+                let n = (buf.filled().len() - before) as u64;
+                if n > 0 {
+                    this.done += n;
+                    (this.progress)(this.done, n);
+                }
+                Poll::Ready(Ok(()))
+            }
+            other => other,
+        }
     }
 }
 

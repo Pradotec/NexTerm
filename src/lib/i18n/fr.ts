@@ -598,6 +598,19 @@ export const fr: Record<MessageKey, string> = {
     "Sécurise la connexion avec AUTH TLS avant l’identification. Le certificat du serveur est vérifié par rapport au magasin de confiance de votre système.",
   "editor.ftpCredHint":
     "Laissez le nom d’utilisateur vide pour un FTP anonyme. Sans identifiant enregistré, NexTerm le demande à la connexion.",
+  "editor.sectionS3": "Stockage objet S3",
+  "editor.s3Endpoint": "Point de terminaison",
+  "editor.s3EndpointHint": "Laissez vide pour AWS S3. Pour MinIO, R2, B2, Wasabi, Spaces… saisissez l’URL du service.",
+  "editor.s3Region": "Région",
+  "editor.s3Bucket": "Bucket",
+  "editor.s3BucketHint": "Facultatif — laissez vide pour parcourir tous les buckets et en choisir un.",
+  "editor.s3BucketPlaceholder": "Tous les buckets",
+  "editor.s3PathStyle": "Adressage par chemin (path-style)",
+  "editor.s3PathStyleDesc":
+    "Utilise hôte/bucket au lieu de bucket.hôte. Gardez-le activé pour MinIO et la plupart des services compatibles S3 ; AWS S3 fonctionne dans les deux cas.",
+  "editor.s3AccessKey": "Identifiant de clé d’accès",
+  "editor.s3SecretKey": "Clé d’accès secrète (coffre)",
+  "editor.s3SecretHint": "Sans identifiant enregistré, NexTerm le demande à la connexion.",
   "editor.rdpBastionHint": "Fait passer la connexion par un tunnel SSH",
   "editor.domain": "Domaine",
   "editor.resolution": "Résolution",
@@ -654,6 +667,7 @@ export const fr: Record<MessageKey, string> = {
     "Tout ce qui est saisi dans « {name} », mots de passe compris, traverse le réseau en clair. Préférez SSH, ou faites-le passer par un bastion SSH.",
   "connect.openSftp": "Ouvrir l’explorateur SFTP",
   "connect.openFtp": "Ouvrir l’explorateur FTP",
+  "connect.openS3": "Ouvrir l’explorateur S3",
   "connect.monitorServer": "Superviser le serveur",
   "connect.monitorSuffix": "{name} · supervision",
 

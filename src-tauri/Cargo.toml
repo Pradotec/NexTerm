@@ -72,6 +72,11 @@ futures-util = "0.3"
 argon2 = "0.5"
 chacha20poly1305 = "0.10"
 zeroize = "1"
+# Generic S3-compatible object storage (AWS S3, MinIO, R2, B2, Wasabi, Spaces…).
+# MIT. Tokio runtime + rustls(ring) TLS to match the project's TLS stack; no
+# native-tls / OpenSSL and no AWS-SDK bloat. Supports custom endpoints and
+# path-style addressing, and builds the client from explicit credentials only.
+rust-s3 = { version = "0.39.2", default-features = false, features = ["tokio-rustls-tls-ring"] }
 
 [dev-dependencies]
 tempfile = "3"

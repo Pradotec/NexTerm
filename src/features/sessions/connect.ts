@@ -16,7 +16,7 @@ function confirmProduction(session: Session): boolean {
   );
 }
 
-/** Opens the dual-pane file explorer for an SSH, SFTP or FTP/FTPS session. */
+/** Opens the dual-pane file explorer for an SSH, SFTP, FTP/FTPS or S3 session. */
 export function openSftp(session: Session): string | null {
   if (!confirmProduction(session)) return null;
   // Plain FTP sends credentials and data in clear text; warn like Telnet.
@@ -52,6 +52,9 @@ export function sessionExtraActions(session: Session): MenuEntry[] {
   if (session.protocol === "ftp") {
     out.push({ label: t("connect.openFtp"), icon: createElement(FolderTree), onSelect: () => openSftp(session) });
   }
+  if (session.protocol === "s3") {
+    out.push({ label: t("connect.openS3"), icon: createElement(FolderTree), onSelect: () => openSftp(session) });
+  }
   if (session.protocol === "ssh") {
     out.push({ label: t("connect.monitorServer"), icon: createElement(Activity), onSelect: () => openMonitor(session) });
   }
@@ -60,7 +63,7 @@ export function sessionExtraActions(session: Session): MenuEntry[] {
 
 /** Opens a session in a new tab. Returns the tab id, or null if nothing was opened. */
 export function connectSession(session: Session): string | null {
-  if (session.protocol === "sftp" || session.protocol === "ftp") return openSftp(session);
+  if (session.protocol === "sftp" || session.protocol === "ftp" || session.protocol === "s3") return openSftp(session);
   if (session.protocol === "rdp" || session.protocol === "vnc") {
     if (!confirmProduction(session)) return null;
     return useWorkspace.getState().openSessionView("remote-desktop", session.name, {

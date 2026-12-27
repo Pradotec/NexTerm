@@ -1,6 +1,6 @@
 // Types mirroring the Rust models (serde camelCase).
 
-export type Protocol = "ssh" | "sftp" | "ftp" | "rdp" | "vnc" | "telnet" | "rlogin" | "serial" | "local";
+export type Protocol = "ssh" | "sftp" | "ftp" | "rdp" | "vnc" | "telnet" | "rlogin" | "serial" | "local" | "s3";
 export type AuthMethod = "password" | "key" | "agent" | "keyboard_interactive" | "none";
 export type Environment = "production" | "staging" | "development" | "test" | "local" | "other";
 
@@ -29,6 +29,14 @@ export interface SessionOptions {
   baudRate?: number | null;
   /** FTP: use explicit FTPS (AUTH TLS) instead of plain, unencrypted FTP. */
   ftps?: boolean;
+  /** S3: custom endpoint URL (empty for AWS S3, e.g. https://minio.example.com). */
+  endpoint?: string | null;
+  /** S3: region (defaults to "us-east-1" when empty). */
+  region?: string | null;
+  /** S3: default bucket to open at; empty lists all buckets. */
+  bucket?: string | null;
+  /** S3: path-style addressing (needed by MinIO and most non-AWS providers). */
+  pathStyle?: boolean;
 }
 
 export interface Session {

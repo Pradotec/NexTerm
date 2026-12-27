@@ -588,6 +588,19 @@ export const en = {
     "Secures the connection with AUTH TLS before logging in. The server's certificate is verified against your system's trust store.",
   "editor.ftpCredHint":
     "Leave the username empty for anonymous FTP. Without a saved credential NexTerm asks at connect time.",
+  "editor.sectionS3": "S3 object storage",
+  "editor.s3Endpoint": "Endpoint",
+  "editor.s3EndpointHint": "Leave empty for AWS S3. For MinIO, R2, B2, Wasabi, Spaces… enter the service URL.",
+  "editor.s3Region": "Region",
+  "editor.s3Bucket": "Bucket",
+  "editor.s3BucketHint": "Optional — leave empty to browse all buckets and pick one.",
+  "editor.s3BucketPlaceholder": "All buckets",
+  "editor.s3PathStyle": "Path-style addressing",
+  "editor.s3PathStyleDesc":
+    "Uses host/bucket instead of bucket.host. Keep it on for MinIO and most S3-compatible services; AWS S3 works either way.",
+  "editor.s3AccessKey": "Access key ID",
+  "editor.s3SecretKey": "Secret access key (vault)",
+  "editor.s3SecretHint": "Without a saved credential NexTerm asks at connect time.",
   "editor.rdpBastionHint": "Tunnels the connection over SSH",
   "editor.domain": "Domain",
   "editor.resolution": "Resolution",
@@ -642,6 +655,7 @@ export const en = {
     'Everything typed in "{name}", passwords included, crosses the network in clear text. Prefer SSH, or route it through an SSH bastion.',
   "connect.openSftp": "Open SFTP browser",
   "connect.openFtp": "Open FTP browser",
+  "connect.openS3": "Open S3 browser",
   "connect.monitorServer": "Monitor server",
   "connect.monitorSuffix": "{name} · monitor",
 

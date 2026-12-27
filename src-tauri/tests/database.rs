@@ -93,6 +93,35 @@ async fn ftp_and_rlogin_sessions_persist() {
 }
 
 #[tokio::test]
+async fn s3_sessions_persist_with_options() {
+    // Regression: adding Protocol::S3 means the sessions.protocol CHECK must
+    // allow 's3' (migration 0006). An S3 session needs no host; its endpoint,
+    // region, bucket and path-style round-trip through the options JSON.
+    let db = Db::open_memory().await.unwrap();
+    let mut i = ssh_input("objects", "");
+    i.protocol = Protocol::S3;
+    i.host = String::new();
+    i.username = Some("AKIAEXAMPLE".into());
+    i.options = SessionOptions {
+        endpoint: Some("https://minio.example.com".into()),
+        region: Some("us-east-1".into()),
+        bucket: Some("backups".into()),
+        path_style: true,
+        ..Default::default()
+    };
+    let s = db.create_session(i).await.expect("s3 session should persist");
+    assert_eq!(s.protocol, Protocol::S3);
+    assert_eq!(s.host, "");
+    assert_eq!(s.username.as_deref(), Some("AKIAEXAMPLE"));
+
+    let got = db.get_session(&s.id).await.unwrap();
+    assert_eq!(got.options.endpoint.as_deref(), Some("https://minio.example.com"));
+    assert_eq!(got.options.region.as_deref(), Some("us-east-1"));
+    assert_eq!(got.options.bucket.as_deref(), Some("backups"));
+    assert!(got.options.path_style);
+}
+
+#[tokio::test]
 async fn sessions_persist_across_reopen() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("nexterm.db");
