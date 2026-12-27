@@ -7,6 +7,7 @@ import { leaves } from "@/stores/workspace";
 import { cn } from "@/lib/utils";
 import { TerminalView } from "./TerminalView";
 import { useSshTarget } from "./sshTarget";
+import { useSessionAccent } from "./sessionColor";
 import { findPanel, useDock } from "@/stores/dock";
 import { ServerStatusBar } from "./ServerStatusBar";
 import { useSettings } from "@/stores/settings";
@@ -48,6 +49,7 @@ export function TerminalWorkspace({ tab, visible }: { tab: Tab; visible: boolean
   const t = useT();
   const syncInput = useTerminals((s) => s.syncInput);
   const target = useSshTarget(tab);
+  const accent = useSessionAccent(target?.sessionId ?? null);
   const statusBar = useSettings((s) => s.values["terminal.serverStatusBar"]);
   const filesHidden = useDock((s) => s.docks.hidden.includes("files"));
   const filesSide = useDock((s) => findPanel(s.docks, "files")?.side ?? "left");
@@ -85,7 +87,9 @@ export function TerminalWorkspace({ tab, visible }: { tab: Tab; visible: boolean
         </div>
         {!reopenLeft && reopen}
       </div>
-      {target && statusBar && visible && <ServerStatusBar key={target.terminalId} terminalId={target.terminalId} />}
+      {target && statusBar && visible && (
+        <ServerStatusBar key={target.terminalId} terminalId={target.terminalId} accent={accent} />
+      )}
     </div>
   );
 }

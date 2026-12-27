@@ -97,7 +97,7 @@ function Cell({ title, children, className }: { title?: string; children: React.
  * uptime, user and disks of the server, sampled over the terminal's own SSH
  * connection with one fixed read-only command per refresh.
  */
-export function ServerStatusBar({ terminalId }: { terminalId: string }) {
+export function ServerStatusBar({ terminalId, accent }: { terminalId: string; accent?: string | null }) {
   const tr = useT();
   const interval = useSettings((s) => s.values["terminal.serverStatusIntervalSecs"]);
   const update = useSettings((s) => s.update);
@@ -152,10 +152,16 @@ export function ServerStatusBar({ terminalId }: { terminalId: string }) {
   );
 
   const bar = "flex h-[26px] shrink-0 items-center gap-[3px] overflow-hidden border-t border-border bg-sidebar px-[3px] text-[12px] whitespace-nowrap text-fg";
+  // Tint the bar with the session's environment / custom colour, matching the
+  // accent strip on the terminal above it, so the bar reads as part of the
+  // same connection.
+  const barStyle = accent
+    ? { borderLeft: `3px solid ${accent}`, background: `color-mix(in srgb, ${accent} 10%, var(--nx-sidebar))` }
+    : undefined;
 
   if (!sample) {
     return (
-      <div role="status" aria-label={tr("srvbar.status")} className={bar}>
+      <div role="status" aria-label={tr("srvbar.status")} className={bar} style={barStyle}>
         <Cell className="text-muted">
           <Server />
           {error

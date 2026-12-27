@@ -5,6 +5,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Connected-session colour cue:** a connected remote terminal now shows a thin accent strip across the top, and its server status bar is tinted to match, coloured by the session's environment (production red, staging amber, development blue, …) or its custom colour when set — so you can tell at a glance which server, and especially which environment, a terminal is on. Local shells are unaffected.
+
 ## [0.5.0] — 2026-12-24
 
 ### Added

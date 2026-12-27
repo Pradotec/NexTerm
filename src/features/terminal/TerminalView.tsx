@@ -8,6 +8,7 @@ import { ContextMenu } from "@/components/ui/menu";
 import { Button } from "@/components/ui/button";
 import { getPaneSession } from "./session";
 import { HostKeyDialog, SecretPrompt } from "./prompts";
+import { useSessionAccent } from "./sessionColor";
 import { keysFor } from "@/lib/shortcuts";
 import { useT } from "@/lib/i18n";
 
@@ -82,6 +83,12 @@ export function TerminalView({
 
   const status = runtime?.status ?? "idle";
   const prompt = runtime?.prompt ?? null;
+  // A thin accent strip across the top of a connected remote terminal, coloured
+  // by the session's environment (or its custom colour) — so production stands
+  // out from staging and dev at a glance. Local shells have no accent.
+  const sessionId = "sessionId" in spec ? (spec.sessionId ?? null) : null;
+  const accent = useSessionAccent(sessionId);
+  const showAccent = status === "connected" && spec.kind !== "local" && !!accent;
   const runSearch = (dir: 1 | -1) => {
     if (!query) return;
     if (dir === 1) session.search.findNext(query);
@@ -109,8 +116,20 @@ export function TerminalView({
         { label: t("term.closePane"), icon: <X />, danger: true, onSelect: () => ws.closePane(tabId, paneId) },
       ]}
     >
-      <div className="relative h-full w-full bg-bg" onMouseDown={() => ws.focusPane(tabId, paneId)} data-testid="terminal-pane">
-        <div ref={host} className="h-full w-full" />
+      <div
+        className="relative flex h-full w-full flex-col bg-bg"
+        onMouseDown={() => ws.focusPane(tabId, paneId)}
+        data-testid="terminal-pane"
+      >
+        {showAccent && (
+          <div
+            className="h-[3px] w-full shrink-0"
+            style={{ backgroundColor: accent! }}
+            aria-hidden
+            data-testid="terminal-accent"
+          />
+        )}
+        <div ref={host} className="min-h-0 w-full flex-1" />
 
         {status === "connecting" && (
           <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center pt-6">
