@@ -347,6 +347,9 @@ export const en = {
   "settings.terminal.webglHint": "Falls back to the standard renderer automatically. Applies to new terminals.",
   "settings.terminal.bell": "Visual bell",
   "settings.terminal.copyOnSelect": "Copy on select",
+  "settings.terminal.highlightOutput": "Highlight output keywords",
+  "settings.terminal.highlightOutputHint":
+    "Tints error, warning and success keywords in plain text output. Skipped for coloured or interactive programs (vim, htop, ls --color).",
   "settings.terminal.serverStatusBar": "Server status bar",
   "settings.terminal.serverStatusBarHint":
     "Shows CPU, memory, network, uptime and disks under connected SSH terminals. Uses the terminal's connection: one small read-only command per refresh.",
@@ -1500,6 +1503,11 @@ export const en = {
   "term.reconnect": "Reconnect",
   "term.closePane": "Close pane",
   "term.connecting": "Connecting…",
+  "term.statusConnected": "Connected",
+  "term.statusConnecting": "Connecting…",
+  "term.statusError": "Connection failed",
+  "term.statusDisconnected": "Disconnected",
+  "term.connectionStatus": "Connection status",
   "term.waitingHostKey": "Waiting for host key verification",
   "term.pressEnterRetry": "[press Enter to retry]",
   "term.findInTerminal": "Find in terminal",

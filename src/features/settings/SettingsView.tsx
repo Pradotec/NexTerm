@@ -183,6 +183,9 @@ export function SettingsView() {
               <Row label={t("settings.terminal.copyOnSelect")}>
                 <BoolSetting k="terminal.copyOnSelect" />
               </Row>
+              <Row label={t("settings.terminal.highlightOutput")} hint={t("settings.terminal.highlightOutputHint")}>
+                <BoolSetting k="terminal.highlightOutput" />
+              </Row>
               <Row
                 label={t("settings.terminal.serverStatusBar")}
                 hint={t("settings.terminal.serverStatusBarHint")}

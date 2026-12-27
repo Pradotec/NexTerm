@@ -7,6 +7,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 - **Connected-session colour cue:** a connected remote terminal now shows a thin accent strip across the top, and its server status bar is tinted to match, coloured by the session's environment (production red, staging amber, development blue, …) or its custom colour when set — so you can tell at a glance which server, and especially which environment, a terminal is on. Local shells are unaffected.
+- **Connection status indicator:** a small colour-coded pill in each terminal shows the connection state (amber connecting, green connected then auto-hides, red on failure), and a failed connection shows a red banner with a Reconnect button.
+- **Output keyword highlighting (opt-in):** an optional setting (Settings → Terminal, off by default) tints plain log lines that mention errors (red), warnings (amber) or success (green). It is deliberately conservative — lines already carrying colour/escape codes (vim, htop, `ls --color`, coloured prompts) are left untouched, and output is never altered byte-for-byte beyond the inserted colours.
 
 ## [0.5.0] — 2026-12-24
 

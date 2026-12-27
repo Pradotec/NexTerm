@@ -37,6 +37,8 @@ export interface Settings {
   "terminal.webgl": boolean;
   "terminal.bell": boolean;
   "terminal.copyOnSelect": boolean;
+  /** Tint error/warning/success keywords in plain output (skipped for coloured/interactive programs). */
+  "terminal.highlightOutput": boolean;
   "terminal.defaultShell": string;
   "terminal.defaultTerminalType": string;
   /** Server status bar (CPU, RAM, network, disks) under connected SSH terminals. */
@@ -81,6 +83,7 @@ export const DEFAULT_SETTINGS: Settings = {
   "terminal.webgl": true,
   "terminal.bell": false,
   "terminal.copyOnSelect": false,
+  "terminal.highlightOutput": false,
   "terminal.defaultShell": "",
   "terminal.defaultTerminalType": "xterm-256color",
   "terminal.serverStatusBar": true,

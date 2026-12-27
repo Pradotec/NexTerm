@@ -15,6 +15,7 @@ import { readClipboard, writeClipboard } from "@/lib/clipboard";
 import { findShortcut } from "@/lib/shortcuts";
 import { t } from "@/lib/i18n";
 import { parseOsc7, useTerminalCwd } from "./cwd";
+import { highlightChunk, initialHighlightState, type HighlightState } from "./highlight";
 import { useSettings, type Settings } from "@/stores/settings";
 import { useTerminals } from "@/stores/terminals";
 import { leaves, useWorkspace, type TerminalSpec } from "@/stores/workspace";
@@ -53,6 +54,8 @@ export class PaneSession {
   private secret: { password?: string; passphrase?: string } | null = null;
   private onSearchRequest: Listener | null = null;
   private onChanged: Listener | null = null;
+  // Carry-over state for opt-in output keyword highlighting (see highlight.ts).
+  private hlState: HighlightState = initialHighlightState();
 
   constructor(
     readonly paneId: string,
@@ -155,6 +158,16 @@ export class PaneSession {
       .catch(() => {});
   }
 
+  /** Writes incoming backend output, optionally recolouring log keywords. The
+   *  setting is read live so toggling applies to new output; when it is off the
+   *  data is written unchanged. */
+  private writeData(data: string) {
+    const enabled = useSettings.getState().values["terminal.highlightOutput"];
+    const { output, state } = highlightChunk(data, this.hlState, enabled);
+    this.hlState = state;
+    this.term.write(output);
+  }
+
   private setPane(patch: Parameters<ReturnType<typeof useTerminals.getState>["setPane"]>[1]) {
     if (!this.disposed) useTerminals.getState().setPane(this.paneId, patch);
   }
@@ -163,7 +176,7 @@ export class PaneSession {
     if (this.disposed) return;
     switch (e.type) {
       case "data":
-        this.term.write(e.data);
+        this.writeData(e.data);
         break;
       case "status":
         this.setPane({ status: e.status, message: e.message });
@@ -184,6 +197,7 @@ export class PaneSession {
     if (this.disposed || this.terminalId) return;
     const status = useTerminals.getState().panes[this.paneId]?.status;
     if (status === "connecting") return;
+    this.hlState = initialHighlightState();
     this.refit();
     this.setPane({ status: "connecting", message: null, prompt: null });
     const size = { cols: this.term.cols, rows: this.term.rows };

@@ -352,6 +352,9 @@ export const fr: Record<MessageKey, string> = {
     "Revient automatiquement au moteur de rendu standard en cas de besoin. S’applique aux nouveaux terminaux.",
   "settings.terminal.bell": "Sonnerie visuelle",
   "settings.terminal.copyOnSelect": "Copier à la sélection",
+  "settings.terminal.highlightOutput": "Colorer les mots-clés de la sortie",
+  "settings.terminal.highlightOutputHint":
+    "Colore les mots-clés d’erreur, d’avertissement et de succès dans la sortie en texte brut. Ignoré pour les programmes colorés ou interactifs (vim, htop, ls --color).",
   "settings.terminal.serverStatusBar": "Barre d’état du serveur",
   "settings.terminal.serverStatusBarHint":
     "Affiche le processeur, la mémoire, le réseau, la disponibilité et les disques sous les terminaux SSH connectés. Utilise la connexion du terminal : une petite commande en lecture seule par rafraîchissement.",
@@ -1524,6 +1527,11 @@ export const fr: Record<MessageKey, string> = {
   "term.reconnect": "Reconnecter",
   "term.closePane": "Fermer le volet",
   "term.connecting": "Connexion…",
+  "term.statusConnected": "Connecté",
+  "term.statusConnecting": "Connexion…",
+  "term.statusError": "Échec de connexion",
+  "term.statusDisconnected": "Déconnecté",
+  "term.connectionStatus": "État de la connexion",
   "term.waitingHostKey": "En attente de la vérification de la clé d'hôte",
   "term.pressEnterRetry": "[appuyez sur Entrée pour réessayer]",
   "term.findInTerminal": "Rechercher dans le terminal",

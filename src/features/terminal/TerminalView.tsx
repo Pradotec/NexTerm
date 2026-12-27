@@ -83,6 +83,33 @@ export function TerminalView({
 
   const status = runtime?.status ?? "idle";
   const prompt = runtime?.prompt ?? null;
+  // A connection-status cue inside the pane (distinct from the environment accent
+  // strip, which signals identity): amber while connecting, green briefly on
+  // connect, red and persistent on error / disconnect.
+  const [connectedPillVisible, setConnectedPillVisible] = useState(false);
+  useEffect(() => {
+    if (status !== "connected") {
+      setConnectedPillVisible(false);
+      return;
+    }
+    setConnectedPillVisible(true);
+    const id = setTimeout(() => setConnectedPillVisible(false), 2000);
+    return () => clearTimeout(id);
+  }, [status]);
+  const errored = status === "error" || status === "disconnected";
+  const pill =
+    status === "connecting"
+      ? { label: t("term.statusConnecting"), cls: "border-warning/40 bg-warning/15 text-warning", spin: true }
+      : status === "connected" && connectedPillVisible
+        ? { label: t("term.statusConnected"), cls: "border-success/40 bg-success/15 text-success", spin: false }
+        : errored
+          ? {
+              label: status === "error" ? t("term.statusError") : t("term.statusDisconnected"),
+              cls: "border-error/40 bg-error/15 text-error",
+              spin: false,
+            }
+          : null;
+  const bannerMsg = runtime?.message ?? (status === "error" ? t("term.statusError") : t("term.statusDisconnected"));
   // A thin accent strip across the top of a connected remote terminal, coloured
   // by the session's environment (or its custom colour) — so production stands
   // out from staging and dev at a glance. Local shells have no accent.
@@ -137,6 +164,36 @@ export function TerminalView({
               <Loader2 className="size-4 animate-spin text-accent" />
               {runtime?.message ?? t("term.connecting")}
             </div>
+          </div>
+        )}
+
+        {errored && (
+          <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-center pt-6">
+            <div
+              className="pointer-events-auto flex max-w-[90%] items-center gap-2 rounded-md border border-error/50 bg-panel px-3 py-1.5 text-error shadow-lg"
+              role="alert"
+            >
+              <span className="truncate">{bannerMsg}</span>
+              <Button size="sm" variant="ghost" className="text-error hover:text-error" onClick={() => session.connect()}>
+                <RotateCw />
+                {t("term.reconnect")}
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {pill && (
+          <div
+            role="status"
+            aria-label={t("term.connectionStatus")}
+            className={`pointer-events-none absolute right-3 bottom-2 z-10 flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[0.72rem] font-medium shadow-sm ${pill.cls}`}
+          >
+            {pill.spin ? (
+              <Loader2 className="size-3 animate-spin" />
+            ) : (
+              <span className="size-2 rounded-full bg-current" aria-hidden />
+            )}
+            {pill.label}
           </div>
         )}
 
