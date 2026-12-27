@@ -38,6 +38,7 @@ export const en = {
   "view.network-tools": "Network Tools",
   "view.multi-exec": "Multi-Execution",
   "view.sessions": "Sessions",
+  "view.browser": "Browser",
 
   // --- Environment labels (enum values stay as-is; these are the visible labels) ---
   "env.production": "Production",
@@ -154,8 +155,21 @@ export const en = {
   "tabs.newTerminal": "New terminal",
   "tabs.chooseShell": "Choose shell",
   "tabs.newSshSession": "New SSH session…",
+  "tabs.newBrowser": "New browser tab",
   "tabs.closeTab": "Close {title}",
   "tabs.status": "status {status}",
+
+  // --- In-app browser ---
+  "browser.back": "Back",
+  "browser.forward": "Forward",
+  "browser.reload": "Reload",
+  "browser.address": "Address",
+  "browser.go": "Go",
+  "browser.openSystem": "Open in system browser",
+  "browser.frameTitle": "Embedded web page",
+  "browser.frameHint": "Some sites refuse to load in an embedded frame; use ‘Open in system browser’.",
+  "browser.dismissHint": "Dismiss",
+  "browser.emptyHint": "Type an address above and press Enter.",
 
   // --- Ribbon (Classic layout) ---
   "ribbon.name": "Ribbon",
@@ -185,6 +199,7 @@ export const en = {
   "palette.groupActions": "Actions",
   "palette.newSsh": "New SSH session",
   "palette.newLocalSaved": "New local terminal session (saved)",
+  "palette.newBrowser": "New browser tab",
   "palette.openTerminal": "Open terminal: {name}",
   "palette.reopenTab": "Reopen closed tab",
   "palette.toggleSync": "Toggle synchronized input",

@@ -26,6 +26,7 @@ import { MacroShortcutHost } from "@/features/macros/MacroShortcuts";
 import { RemoteDesktopView } from "@/features/remote-desktop/RemoteDesktopView";
 import { MonitorView } from "@/features/monitoring/MonitorView";
 import { NetworkToolsView } from "@/features/network/NetworkToolsView";
+import { BrowserView } from "@/features/browser/BrowserView";
 import { PromptHost } from "@/components/ui/prompt";
 import { SshPromptHost } from "@/features/connect/auth";
 import { EmptyState } from "@/components/ui/misc";
@@ -72,6 +73,8 @@ function TabContent({ tab, visible }: { tab: Tab; visible: boolean }) {
       return <MonitorView tab={tab} />;
     case "network-tools":
       return <NetworkToolsView />;
+    case "browser":
+      return <BrowserView tab={tab} />;
     default:
       return null;
   }

@@ -27,10 +27,14 @@ export type ViewKind =
   | "sftp"
   | "editor"
   | "remote-desktop"
-  | "monitor";
+  | "monitor"
+  | "browser";
 
 /** Views opened at most once (no connection attached). */
-export type SingletonKind = Exclude<ViewKind, "terminal" | "sftp" | "editor" | "remote-desktop" | "monitor">;
+export type SingletonKind = Exclude<
+  ViewKind,
+  "terminal" | "sftp" | "editor" | "remote-desktop" | "monitor" | "browser"
+>;
 
 /** A file opened in the editor: remote (sftpId) or local (sftpId null). */
 export interface EditorTarget {
@@ -55,6 +59,8 @@ export interface Tab {
   file?: EditorTarget;
   /** Unsaved changes (editor). */
   dirty?: boolean;
+  /** Browser tabs only: the currently displayed address. */
+  url?: string;
 }
 
 export const SINGLETON_TITLES: Partial<Record<ViewKind, string>> = {
@@ -121,6 +127,10 @@ interface WorkspaceState {
   /** Opens a session-bound view (SFTP, remote desktop, monitor). */
   openSessionView: (kind: "sftp" | "remote-desktop" | "monitor", title: string, meta: Partial<Tab>) => string;
   openEditor: (file: EditorTarget) => string;
+  /** Opens a new in-app browser tab (never a singleton). */
+  openBrowser: (url?: string) => string;
+  /** Persists the current browser address so switching tabs keeps it. */
+  setTabUrl: (id: string, url: string) => void;
   setTabDirty: (id: string, dirty: boolean) => void;
   openTerminal: (spec: TerminalSpec, title: string, meta?: Partial<Tab>) => string;
   closeTab: (id: string) => void;
@@ -169,6 +179,16 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const tab: Tab = { id: newId("editor"), kind: "editor", title: file.name, file };
     set((s) => ({ tabs: [...s.tabs, tab], activeTabId: tab.id }));
     return tab.id;
+  },
+
+  openBrowser(url) {
+    const tab: Tab = { id: newId("browser"), kind: "browser", title: "Browser", url: url ?? "" };
+    set((s) => ({ tabs: [...s.tabs, tab], activeTabId: tab.id }));
+    return tab.id;
+  },
+
+  setTabUrl(id, url) {
+    set((s) => ({ tabs: s.tabs.map((t) => (t.id === id && t.url !== url ? { ...t, url } : t)) }));
   },
 
   setTabDirty(id, dirty) {

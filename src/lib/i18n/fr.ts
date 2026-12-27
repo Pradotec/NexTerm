@@ -40,6 +40,7 @@ export const fr: Record<MessageKey, string> = {
   "view.network-tools": "Outils réseau",
   "view.multi-exec": "Multi-exécution",
   "view.sessions": "Sessions",
+  "view.browser": "Navigateur",
 
   // --- Environment labels ---
   "env.production": "Production",
@@ -156,8 +157,22 @@ export const fr: Record<MessageKey, string> = {
   "tabs.newTerminal": "Nouveau terminal",
   "tabs.chooseShell": "Choisir le shell",
   "tabs.newSshSession": "Nouvelle session SSH…",
+  "tabs.newBrowser": "Nouvel onglet navigateur",
   "tabs.closeTab": "Fermer {title}",
   "tabs.status": "état {status}",
+
+  // --- In-app browser ---
+  "browser.back": "Précédent",
+  "browser.forward": "Suivant",
+  "browser.reload": "Recharger",
+  "browser.address": "Adresse",
+  "browser.go": "Aller",
+  "browser.openSystem": "Ouvrir dans le navigateur système",
+  "browser.frameTitle": "Page web intégrée",
+  "browser.frameHint":
+    "Certains sites refusent de s'afficher dans un cadre intégré ; utilisez « Ouvrir dans le navigateur système ».",
+  "browser.dismissHint": "Ignorer",
+  "browser.emptyHint": "Saisissez une adresse ci-dessus puis appuyez sur Entrée.",
 
   // --- Ribbon ---
   "ribbon.name": "Ruban",
@@ -187,6 +202,7 @@ export const fr: Record<MessageKey, string> = {
   "palette.groupActions": "Actions",
   "palette.newSsh": "Nouvelle session SSH",
   "palette.newLocalSaved": "Nouvelle session de terminal local (enregistrée)",
+  "palette.newBrowser": "Nouvel onglet navigateur",
   "palette.openTerminal": "Ouvrir un terminal : {name}",
   "palette.reopenTab": "Rouvrir l’onglet fermé",
   "palette.toggleSync": "Activer/désactiver la saisie synchronisée",

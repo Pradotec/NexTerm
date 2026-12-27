@@ -4,6 +4,7 @@ import {
   FileCode2,
   FolderTree,
   Gauge,
+  Globe,
   Monitor,
   Rows3,
   Columns2,
@@ -53,6 +54,7 @@ const VIEW_ICONS: Record<string, React.ReactNode> = {
   "remote-desktop": <Monitor />,
   monitor: <Gauge />,
   "multi-exec": <Rows3 />,
+  browser: <Globe />,
 };
 
 const STATUS_COLOR: Record<string, string> = {
@@ -84,7 +86,9 @@ export function TabItem({
   const env = tab.environment && tab.environment !== "other" ? envMeta(tab.environment as Environment) : null;
   // Singleton views keep their default English title in the store; translate it for display
   // unless the user has renamed the tab.
-  const displayTitle = SINGLETON_TITLES[tab.kind] === tab.title ? t(`view.${tab.kind}` as MessageKey) : tab.title;
+  // Browser tabs aren't singletons but keep a fixed default title we still translate.
+  const defaultTitle = SINGLETON_TITLES[tab.kind] ?? (tab.kind === "browser" ? "Browser" : undefined);
+  const displayTitle = defaultTitle === tab.title ? t(`view.${tab.kind}` as MessageKey) : tab.title;
 
   return (
     <ContextMenu
@@ -249,6 +253,7 @@ export function TabBar({ position = "top", slim = false }: { position?: "top" | 
 export function NewTabButtons() {
   const t = useT();
   const openEditor = useUi((s) => s.openEditor);
+  const openBrowser = useWorkspace((s) => s.openBrowser);
   const shells = useShells();
   return (
       <div className="flex items-center px-1">
@@ -271,6 +276,7 @@ export function NewTabButtons() {
             })),
             { separator: true },
             { label: t("tabs.newSshSession"), icon: <Server />, shortcut: keysFor("newSsh"), onSelect: () => openEditor({ mode: "new" }) },
+            { label: t("tabs.newBrowser"), icon: <Globe />, onSelect: () => openBrowser() },
           ]}
         >
           <button aria-label={t("tabs.chooseShell")} className="rounded p-1 text-fg-2 hover:bg-hover hover:text-fg">

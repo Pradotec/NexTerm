@@ -3,6 +3,7 @@ import { useDock } from "@/stores/dock";
 import { Dialog as D } from "radix-ui";
 import {
   Folder,
+  Globe,
   History,
   LayoutDashboard,
   Plus,
@@ -114,6 +115,7 @@ export function CommandPalette() {
                 {(shells.data ?? []).map((sh) => (
                   <Action key={sh.id} icon={<SquareTerminal />} label={t("palette.openTerminal", { name: sh.name })} shortcut={sh.isDefault ? "Ctrl+T" : undefined} onSelect={() => run(() => openLocalShell(sh.id, sh.name))} />
                 ))}
+                <Action icon={<Globe />} label={t("palette.newBrowser")} onSelect={() => run(() => ws.openBrowser())} />
                 <Action icon={<RotateCcw />} label={t("palette.reopenTab")} shortcut={keysFor("reopenTab")} onSelect={() => run(ws.reopenClosedTab)} />
                 <Action icon={<Radio />} label={t("palette.toggleSync")} shortcut={keysFor("syncInput")} onSelect={() => run(toggleSync)} />
                 <Action
