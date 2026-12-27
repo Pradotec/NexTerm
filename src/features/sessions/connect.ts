@@ -1,5 +1,5 @@
 import { createElement } from "react";
-import { Activity, FolderTree } from "lucide-react";
+import { Activity, FolderTree, HardDrive } from "lucide-react";
 import { toast } from "sonner";
 import type { Session } from "@/types";
 import { useWorkspace } from "@/stores/workspace";
@@ -54,6 +54,15 @@ export function sessionExtraActions(session: Session): MenuEntry[] {
   }
   if (session.protocol === "s3") {
     out.push({ label: t("connect.openS3"), icon: createElement(FolderTree), onSelect: () => openSftp(session) });
+  }
+  // "Mount as drive" is available for the protocols rclone can mount: SFTP
+  // (SSH/SFTP sessions) and S3. Loaded lazily to avoid a static import cycle.
+  if (session.protocol === "ssh" || session.protocol === "sftp" || session.protocol === "s3") {
+    out.push({
+      label: t("connect.mountDrive"),
+      icon: createElement(HardDrive),
+      onSelect: () => void import("@/features/mounts/mount").then((m) => m.mountSessionAsDrive(session)),
+    });
   }
   if (session.protocol === "ssh") {
     out.push({ label: t("connect.monitorServer"), icon: createElement(Activity), onSelect: () => openMonitor(session) });

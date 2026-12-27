@@ -1,0 +1,100 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { mockState, resetMockBackend } from "@/lib/mock-backend";
+import { toolState } from "@/lib/mock-tools";
+import { emptySessionInput } from "@/lib/sessions";
+import { PromptHost } from "@/components/ui/prompt";
+import { TooltipProvider } from "@/components/ui/misc";
+import { MountsView } from "@/features/mounts/MountsView";
+import { mountOptionsFromSettings, mountSessionAsDrive } from "@/features/mounts/mount";
+import { useMountStatus } from "@/stores/mounts";
+import { useSettings, DEFAULT_SETTINGS } from "@/stores/settings";
+import { useWorkspace } from "@/stores/workspace";
+import type { Session } from "@/types";
+
+function wrap(ui: React.ReactNode) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={qc}>
+      <TooltipProvider>
+        {ui}
+        <PromptHost />
+      </TooltipProvider>
+    </QueryClientProvider>,
+  );
+}
+
+const session = (id: string, name: string, p: Partial<Session> = {}): Session =>
+  ({
+    ...emptySessionInput({ host: `${name}.lan`, username: "ops", authMethod: "agent" }),
+    id,
+    name,
+    sortOrder: 0,
+    lastConnectedAt: null,
+    createdAt: "",
+    updatedAt: "",
+    ...p,
+  }) as Session;
+
+beforeEach(() => {
+  resetMockBackend();
+  mockState.sessions = [
+    session("s1", "sftp-box", { protocol: "sftp" }),
+    session("s2", "aws", { protocol: "s3", username: "AKIA" }),
+  ];
+  useMountStatus.setState({ statuses: {}, subscribed: false });
+  useSettings.setState({ values: { ...DEFAULT_SETTINGS }, loaded: true });
+  useWorkspace.setState({
+    tabs: [{ id: "dashboard", kind: "dashboard", title: "Dashboard" }],
+    activeTabId: "dashboard",
+    closedTabs: [],
+  });
+});
+
+describe("mountOptionsFromSettings", () => {
+  it("maps the VFS settings to the backend override shape", () => {
+    useSettings.setState({
+      values: {
+        ...DEFAULT_SETTINGS,
+        "mount.cacheMode": "writes",
+        "mount.cacheMaxSize": "20G",
+        "mount.readAhead": "256M",
+      },
+      loaded: true,
+    });
+    expect(mountOptionsFromSettings()).toEqual({ cacheMode: "writes", cacheMaxSize: "20G", readAhead: "256M" });
+  });
+});
+
+describe("MountsView", () => {
+  it("shows the empty state when nothing is mounted", async () => {
+    wrap(<MountsView />);
+    expect(await screen.findByText("No drives mounted")).toBeInTheDocument();
+  });
+
+  it("mounts a session and lists it as mounted", async () => {
+    await mountSessionAsDrive(mockState.sessions[0]);
+    // Opened the Mounts view.
+    expect(useWorkspace.getState().tabs.some((t) => t.kind === "mounts")).toBe(true);
+    wrap(<MountsView />);
+    await waitFor(() => expect(screen.getByTestId("mount-row")).toBeInTheDocument());
+    expect(screen.getByText("sftp-box")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText("Mounted")).toBeInTheDocument());
+    // The mount is tracked in the mock backend.
+    expect(Object.values(toolState.mounts)).toHaveLength(1);
+  });
+
+  it("unmounts a mounted drive", async () => {
+    await mountSessionAsDrive(mockState.sessions[1]);
+    wrap(<MountsView />);
+    await waitFor(() => expect(screen.getByTestId("mount-row")).toBeInTheDocument());
+    const unmount = await screen.findByLabelText(/Unmount aws/);
+    await userEvent.click(unmount);
+    // confirmDialog -> confirm
+    const confirm = await screen.findByRole("button", { name: "Unmount" });
+    await userEvent.click(confirm);
+    await waitFor(() => expect(screen.queryByTestId("mount-row")).not.toBeInTheDocument());
+  });
+});

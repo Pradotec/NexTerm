@@ -13,6 +13,20 @@ pub enum HostKeyStatus {
 }
 
 impl Db {
+    /// The trusted host keys stored for a host:port, each as an OpenSSH
+    /// `"<keytype> <base64>"` string (the form a known_hosts line ends with).
+    /// Empty when the host has never been trusted. Used to hand rclone a
+    /// known_hosts file so a mounted SFTP drive verifies the host like the
+    /// terminal and file explorer do, instead of trusting it blindly.
+    pub async fn trusted_host_keys(&self, host: &str, port: u16) -> AppResult<Vec<String>> {
+        let rows = sqlx::query("SELECT public_key FROM known_hosts WHERE host = ? AND port = ?")
+            .bind(host.to_lowercase())
+            .bind(port as i64)
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(rows.iter().map(|r| r.get::<String, _>("public_key")).collect())
+    }
+
     pub async fn check_host_key(
         &self,
         host: &str,

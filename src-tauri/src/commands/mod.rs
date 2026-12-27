@@ -7,6 +7,7 @@ pub mod folders;
 pub mod history;
 pub mod maintenance;
 pub mod mobaxterm;
+pub mod mounts;
 pub mod network;
 pub mod remote;
 pub mod sessions;

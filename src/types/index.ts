@@ -399,6 +399,49 @@ export interface TunnelStatus {
   boundPort: number | null;
 }
 
+// --- Mount as drive (rclone-backed virtual drives) ---
+
+export interface RcloneInfo {
+  path: string;
+  version: string | null;
+  source: "path" | "managed";
+}
+
+export interface MountDependencies {
+  rclone: RcloneInfo | null;
+  driverPresent: boolean;
+  /** The driver this OS needs: "winfsp" | "macfuse" | "fuse". */
+  driverName: string;
+  ready: boolean;
+}
+
+export type MountState = "mounting" | "mounted" | "error" | "unmounted";
+
+export interface MountStatus {
+  id: string;
+  sessionId: string;
+  sessionName: string;
+  state: MountState;
+  /** The drive letter ("Z:") or mountpoint path. */
+  target: string;
+  pid: number | null;
+  startedAt: string | null;
+  error: string | null;
+}
+
+/** VFS cache tuning overrides sent to the backend (all optional). */
+export interface MountOptions {
+  cacheMode?: string;
+  cacheMaxSize?: string;
+  cacheMaxAge?: string;
+  dirCacheTime?: string;
+  readAhead?: string;
+  bufferSize?: string;
+  transfers?: number;
+  checkers?: number;
+  writeBack?: string;
+}
+
 /** When a command step runs, judged on the previous command's exit status.
  *  Only runs on servers (background exec) know exit codes. */
 export type StepCondition = "always" | "if_succeeded" | "if_failed";

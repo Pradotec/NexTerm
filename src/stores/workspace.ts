@@ -21,6 +21,7 @@ export type ViewKind =
   | "vault"
   | "ssh-keys"
   | "tunnels"
+  | "mounts"
   | "macros"
   | "network-tools"
   | "multi-exec"
@@ -71,6 +72,7 @@ export const SINGLETON_TITLES: Partial<Record<ViewKind, string>> = {
   vault: "Credential Vault",
   "ssh-keys": "SSH Keys",
   tunnels: "Tunnels",
+  mounts: "Mounted Drives",
   macros: "Macros",
   "network-tools": "Network Tools",
   sessions: "Sessions",

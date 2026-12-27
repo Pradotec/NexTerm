@@ -20,6 +20,7 @@ import { SftpView } from "@/features/sftp/SftpView";
 import { EditorView } from "@/features/editor/EditorView";
 import { SshKeysView } from "@/features/ssh-keys/SshKeysView";
 import { TunnelsView } from "@/features/tunnels/TunnelsView";
+import { MountsView } from "@/features/mounts/MountsView";
 import { MultiExecView } from "@/features/multi-exec/MultiExecView";
 import { MacrosView } from "@/features/macros/MacrosView";
 import { MacroShortcutHost } from "@/features/macros/MacroShortcuts";
@@ -63,6 +64,8 @@ function TabContent({ tab, visible }: { tab: Tab; visible: boolean }) {
       return <SshKeysView />;
     case "tunnels":
       return <TunnelsView />;
+    case "mounts":
+      return <MountsView />;
     case "multi-exec":
       return <MultiExecView />;
     case "macros":

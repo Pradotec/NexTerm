@@ -1,0 +1,375 @@
+//! "Mount as drive" IPC commands: detect dependencies, (optionally) download a
+//! verified rclone binary, and mount/unmount SFTP and S3 sessions as real OS
+//! drives via [`crate::mount`].
+//!
+//! Secrets are resolved from the vault exactly like `sftp_open`/`open_s3` and
+//! handed to the rclone child through its environment only (see
+//! [`crate::mount`] for the argv/secret rationale).
+
+use std::time::Duration;
+
+use tauri::ipc::Channel;
+use tauri::State;
+
+use crate::commands::terminal::OneTimeSecret;
+use crate::error::{AppError, AppResult};
+use crate::models::{new_id, AuthMethod, Protocol, Session};
+use crate::mount::{
+    self, Backend, Dependencies, MountSpec, MountStatus, MountTarget, RcloneInfo, VfsOptions, VfsOverrides,
+};
+use crate::state::AppState;
+
+/// rclone's official download host. Only this host is contacted, over HTTPS
+/// with certificate verification (see [`crate::network::http_client`]).
+const RCLONE_DOWNLOAD_BASE: &str = "https://downloads.rclone.org";
+
+// ------------------------------------------------------- dependency check ---
+
+#[tauri::command]
+pub async fn mount_dependencies(state: State<'_, AppState>) -> AppResult<Dependencies> {
+    let data_dir = state.paths.data_dir.clone();
+    tokio::task::spawn_blocking(move || {
+        let rclone = mount::find_rclone(&data_dir).map(|(path, source)| {
+            let version = std::process::Command::new(&path)
+                .arg("version")
+                .output()
+                .ok()
+                .and_then(|o| mount::parse_rclone_version(&String::from_utf8_lossy(&o.stdout)));
+            RcloneInfo { path: path.to_string_lossy().into_owned(), version, source }
+        });
+        let driver_present = mount::driver_present();
+        let ready = rclone.is_some() && driver_present;
+        Dependencies { rclone, driver_present, driver_name: mount::driver_name().into(), ready }
+    })
+    .await
+    .map_err(|e| AppError::Other(e.to_string()))
+}
+
+// ---------------------------------------------- optional verified download ---
+
+/// Downloads the official rclone release for this OS/arch into
+/// `{data_dir}/bin`, verifying its SHA256 against rclone's published checksum
+/// file before the binary is extracted. Refuses on any mismatch so an
+/// unverified binary is never written or run.
+#[tauri::command]
+pub async fn download_rclone(state: State<'_, AppState>) -> AppResult<RcloneInfo> {
+    let (os, arch) = mount::rclone_os_arch()
+        .ok_or_else(|| AppError::Validation("automatic rclone download is not supported on this platform".into()))?;
+    let data_dir = state.paths.data_dir.clone();
+
+    let client = crate::network::http_client(Duration::from_secs(120))?;
+
+    // 1) Resolve the current version.
+    let version_txt = client
+        .get(format!("{RCLONE_DOWNLOAD_BASE}/version.txt"))
+        .send()
+        .await
+        .map_err(|e| AppError::Other(format!("could not reach the rclone download server: {e}")))?
+        .error_for_status()
+        .map_err(|e| AppError::Other(format!("rclone download server error: {e}")))?
+        .text()
+        .await
+        .map_err(|e| AppError::Other(e.to_string()))?;
+    let version = mount::parse_rclone_version(&version_txt)
+        .ok_or_else(|| AppError::Other("could not read the current rclone version".into()))?;
+
+    let zip_name = mount::rclone_zip_name(&version, os, arch);
+
+    // 2) Fetch the published checksums for this version.
+    let sums = client
+        .get(format!("{RCLONE_DOWNLOAD_BASE}/{version}/SHA256SUMS"))
+        .send()
+        .await
+        .map_err(|e| AppError::Other(format!("could not fetch rclone checksums: {e}")))?
+        .error_for_status()
+        .map_err(|e| AppError::Other(format!("rclone checksum fetch failed: {e}")))?
+        .text()
+        .await
+        .map_err(|e| AppError::Other(e.to_string()))?;
+    let expected = mount::checksum_for(&sums, &zip_name)
+        .ok_or_else(|| AppError::Other(format!("no published checksum for {zip_name}")))?;
+
+    // 3) Download the release archive.
+    let bytes = client
+        .get(format!("{RCLONE_DOWNLOAD_BASE}/{version}/{zip_name}"))
+        .send()
+        .await
+        .map_err(|e| AppError::Other(format!("could not download rclone: {e}")))?
+        .error_for_status()
+        .map_err(|e| AppError::Other(format!("rclone download failed: {e}")))?
+        .bytes()
+        .await
+        .map_err(|e| AppError::Other(e.to_string()))?;
+
+    // 4) Verify BEFORE writing or extracting anything. Refuse on mismatch.
+    let actual = mount::sha256_hex(&bytes);
+    if actual != expected {
+        return Err(AppError::Other("rclone download failed SHA256 verification and was discarded".into()));
+    }
+
+    // 5) Extract the single rclone binary from the verified archive.
+    let dest = mount::managed_rclone_path(&data_dir);
+    tokio::task::spawn_blocking(move || extract_rclone(&bytes, &dest))
+        .await
+        .map_err(|e| AppError::Other(e.to_string()))??;
+
+    mount_dependencies(state)
+        .await?
+        .rclone
+        .ok_or_else(|| AppError::Other("rclone was downloaded but could not be located afterwards".into()))
+}
+
+/// Extracts the `rclone[.exe]` entry from a verified release zip to `dest`.
+fn extract_rclone(zip_bytes: &[u8], dest: &std::path::Path) -> AppResult<()> {
+    use std::io::Read;
+    let reader = std::io::Cursor::new(zip_bytes);
+    let mut archive =
+        zip::ZipArchive::new(reader).map_err(|e| AppError::Other(format!("invalid rclone archive: {e}")))?;
+    let want = if cfg!(windows) { "rclone.exe" } else { "rclone" };
+    for i in 0..archive.len() {
+        let mut file = archive.by_index(i).map_err(|e| AppError::Other(e.to_string()))?;
+        let name = file.enclosed_name().map(|p| p.file_name().map(|f| f.to_string_lossy().into_owned()));
+        if name.flatten().as_deref() != Some(want) {
+            continue;
+        }
+        let mut buf = Vec::with_capacity(file.size() as usize);
+        file.read_to_end(&mut buf).map_err(AppError::Io)?;
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(dest, &buf)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(dest, std::fs::Permissions::from_mode(0o755))?;
+        }
+        return Ok(());
+    }
+    Err(AppError::Other("the rclone archive did not contain the rclone binary".into()))
+}
+
+// ----------------------------------------------------------- mount / list ---
+
+#[tauri::command]
+pub fn list_mounts(state: State<'_, AppState>) -> Vec<MountStatus> {
+    state.mounts.statuses()
+}
+
+#[tauri::command]
+pub fn mounts_subscribe(state: State<'_, AppState>, on_event: Channel<MountStatus>) -> Vec<MountStatus> {
+    state.mounts.subscribe(on_event);
+    state.mounts.statuses()
+}
+
+#[tauri::command]
+pub async fn unmount(state: State<'_, AppState>, mount_id: String) -> AppResult<()> {
+    state.mounts.unmount(&mount_id).await
+}
+
+/// Opens a mounted drive in the OS file manager.
+#[tauri::command]
+pub fn mount_reveal(state: State<'_, AppState>, mount_id: String) -> AppResult<()> {
+    let target = state
+        .mounts
+        .statuses()
+        .into_iter()
+        .find(|s| s.id == mount_id)
+        .map(|s| s.target)
+        .ok_or_else(|| AppError::NotFound(format!("no mount '{mount_id}'")))?;
+    // On Windows a drive mount is shown as "Z:\".
+    let path = if target.ends_with(':') { format!("{target}\\") } else { target };
+    let (program, args): (&str, Vec<&str>) = if cfg!(windows) {
+        ("explorer", vec![])
+    } else if cfg!(target_os = "macos") {
+        ("open", vec![])
+    } else {
+        ("xdg-open", vec![])
+    };
+    std::process::Command::new(program)
+        .args(args)
+        .arg(&path)
+        .spawn()
+        .map_err(|e| AppError::Other(format!("could not open the file manager: {e}")))?;
+    Ok(())
+}
+
+/// Mounts a saved SFTP or S3 session as a real OS drive.
+#[tauri::command]
+pub async fn mount_session(
+    state: State<'_, AppState>,
+    session_id: String,
+    secret: Option<OneTimeSecret>,
+    options: Option<VfsOverrides>,
+) -> AppResult<MountStatus> {
+    let session = state.db.get_session(&session_id).await?;
+    if !matches!(session.protocol, Protocol::Ssh | Protocol::Sftp | Protocol::S3) {
+        return Err(AppError::Validation(format!("'{}' cannot be mounted (only SFTP and S3 sessions)", session.name)));
+    }
+
+    // Dependencies must be present; never attempt a mount otherwise.
+    let deps = mount_dependencies(state.clone()).await?;
+    let Some(rclone) = deps.rclone.as_ref() else {
+        return Err(AppError::Validation(
+            "rclone is required to mount a drive — install it or use the Download rclone button".into(),
+        ));
+    };
+    if !deps.driver_present {
+        return Err(AppError::Validation(format!(
+            "the {} filesystem driver is required to mount a drive",
+            deps.driver_name
+        )));
+    }
+
+    let backend = resolve_backend(&state, &session, secret.as_ref()).await?;
+    let options = VfsOptions::default().with_overrides(&options.unwrap_or_default())?;
+
+    // Pick a target that is not already in use by another mount.
+    let target = choose_target(&state, &session)?;
+    let cache_dir = state.paths.data_dir.join("cache").join("mounts");
+
+    let spec = MountSpec {
+        id: new_id(),
+        session_id: session.id.clone(),
+        session_name: session.name.clone(),
+        backend,
+        target,
+        options,
+        cache_dir,
+    };
+
+    let rclone_path = std::path::PathBuf::from(&rclone.path);
+    let status = state.mounts.mount(&rclone_path, spec)?;
+    tracing::info!(mount = %status.id, target = %status.target, source = ?rclone.source, "mount started");
+    let _ = state
+        .db
+        .log_activity(
+            "system",
+            Some(&session.id),
+            &format!("Mounted '{}' at {}", session.name, status.target),
+            None,
+            "info",
+        )
+        .await;
+    Ok(status)
+}
+
+/// Picks a drive letter (Windows) or mountpoint (Unix) not used by any active
+/// mount tracked by this app.
+fn choose_target(state: &AppState, session: &Session) -> AppResult<MountTarget> {
+    let active = state.mounts.statuses();
+    if cfg!(windows) {
+        let used: Vec<char> = active
+            .iter()
+            .filter(|s| matches!(s.state, mount::MountState::Mounting | mount::MountState::Mounted))
+            .filter_map(|s| s.target.chars().next())
+            .collect();
+        let letter = mount::free_drive_letter(&used)
+            .ok_or_else(|| AppError::Conflict("no free drive letter is available".into()))?;
+        Ok(MountTarget::DriveLetter(letter))
+    } else {
+        Ok(MountTarget::Path(mount::mountpoint_path(&state.paths.data_dir, &session.name)))
+    }
+}
+
+/// Resolves a session into a ready-to-mount [`Backend`], pulling secrets from
+/// the vault (or a one-time prompt) the same way the explorer does. Returns
+/// `AuthRequired` when a needed secret is missing, so the UI can prompt.
+async fn resolve_backend(state: &AppState, session: &Session, secret: Option<&OneTimeSecret>) -> AppResult<Backend> {
+    let stored = match &session.credential_id {
+        Some(cid) => state.db.resolve_secret(cid, state.vault.as_ref()).await?,
+        None => None,
+    };
+
+    match session.protocol {
+        Protocol::S3 => {
+            let access_key = session.username.as_deref().unwrap_or_default().to_string();
+            if access_key.is_empty() {
+                return Err(AppError::Validation("an S3 access key id is required (set it as the username)".into()));
+            }
+            let secret_key = secret
+                .and_then(|s| s.password.clone())
+                .or(stored)
+                .ok_or_else(|| AppError::AuthRequired(format!("secret access key required for {access_key}")))?;
+            let endpoint = session.options.endpoint.clone().filter(|e| !e.trim().is_empty());
+            let region =
+                session.options.region.clone().filter(|r| !r.trim().is_empty()).unwrap_or_else(|| "us-east-1".into());
+            let provider = if endpoint.is_some() { "Other" } else { "AWS" }.to_string();
+            Ok(Backend::S3 {
+                provider,
+                access_key,
+                secret_key,
+                endpoint,
+                region,
+                force_path_style: session.options.path_style,
+                bucket: session.options.bucket.clone().filter(|b| !b.trim().is_empty()),
+            })
+        }
+        // SSH and SFTP both mount over SFTP.
+        _ => {
+            let user = session
+                .username
+                .clone()
+                .filter(|u| !u.is_empty())
+                .ok_or_else(|| AppError::Validation(format!("session '{}' has no username", session.name)))?;
+            let host = session.host.clone();
+            let port = session.effective_port().unwrap_or(22);
+
+            // Verify the server's host key like the terminal and explorer do:
+            // mount only a host the user has already trusted, and hand rclone a
+            // known_hosts file so it refuses an unknown or changed key.
+            let trusted = state.db.trusted_host_keys(&host, port).await?;
+            if trusted.is_empty() {
+                return Err(AppError::Validation(format!(
+                    "the host key for {host}:{port} is not trusted yet — connect to this server once over SSH or SFTP and accept its key, then mount it"
+                )));
+            }
+            let kh_dir = state.paths.data_dir.join("mounts").join("known_hosts");
+            std::fs::create_dir_all(&kh_dir)
+                .map_err(|e| AppError::Other(format!("cannot prepare the known_hosts file: {e}")))?;
+            let safe_host = host.to_lowercase().replace([':', '/', '\\', ' '], "_");
+            let kh_path = kh_dir.join(format!("{safe_host}_{port}"));
+            std::fs::write(&kh_path, mount::known_hosts_content(&host, port, &trusted))
+                .map_err(|e| AppError::Other(format!("cannot write the known_hosts file: {e}")))?;
+            let known_hosts_file = Some(kh_path.to_string_lossy().into_owned());
+
+            match session.auth_method {
+                AuthMethod::Key => {
+                    let managed = match &session.ssh_key_id {
+                        Some(kid) => state.db.get_ssh_key(kid).await.ok(),
+                        None => None,
+                    };
+                    let key_file = managed
+                        .as_ref()
+                        .and_then(|k| k.private_key_path.clone())
+                        .or_else(|| session.private_key_path.clone())
+                        .ok_or_else(|| {
+                            AppError::Validation(format!("session '{}' has no private key", session.name))
+                        })?;
+                    Ok(Backend::Sftp {
+                        host,
+                        port,
+                        user,
+                        pass_obscured: None,
+                        key_file: Some(key_file),
+                        known_hosts_file,
+                    })
+                }
+                _ => {
+                    // Password / keyboard-interactive: rclone logs in with a password.
+                    let password = secret
+                        .and_then(|s| s.password.clone())
+                        .or(stored)
+                        .ok_or_else(|| AppError::AuthRequired(format!("password required for {user}@{host}")))?;
+                    Ok(Backend::Sftp {
+                        host,
+                        port,
+                        user,
+                        pass_obscured: Some(mount::obscure(&password)),
+                        key_file: None,
+                        known_hosts_file,
+                    })
+                }
+            }
+        }
+    }
+}

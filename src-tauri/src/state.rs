@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::database::Db;
+use crate::mount::MountManager;
 use crate::rdp::RdpManager;
 use crate::security::secrets::SecretStore;
 use crate::sftp::SftpManager;
@@ -29,6 +30,7 @@ pub struct AppState {
     pub sftp: SftpManager,
     pub transfers: TransferManager,
     pub tunnels: TunnelManager,
+    pub mounts: MountManager,
     pub vnc: VncManager,
     pub rdp: RdpManager,
     pub rdp_view: crate::rdp::embedded::RdpViewManager,

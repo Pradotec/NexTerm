@@ -33,6 +33,10 @@ import type {
   Tunnel,
   TunnelInput,
   TunnelStatus,
+  MountDependencies,
+  MountOptions,
+  MountStatus,
+  RcloneInfo,
   ConnectionEvent,
   DirListing,
   EditorFile,
@@ -280,6 +284,22 @@ export const api = {
   startTunnel: (id: string, secret: { password?: string; passphrase?: string } | null) =>
     call<void>("start_tunnel", { id, secret }),
   stopTunnel: (id: string) => call<void>("stop_tunnel", { id }),
+
+  // Mount as drive (rclone)
+  mountDependencies: () => call<MountDependencies>("mount_dependencies"),
+  downloadRclone: () => call<RcloneInfo>("download_rclone"),
+  listMounts: () => call<MountStatus[]>("list_mounts"),
+  mountSession: (
+    sessionId: string,
+    secret: { password?: string; passphrase?: string } | null,
+    options: MountOptions | null,
+  ) => call<MountStatus>("mount_session", { sessionId, secret, options }),
+  unmount: (mountId: string) => call<void>("unmount", { mountId }),
+  mountReveal: (mountId: string) => call<void>("mount_reveal", { mountId }),
+  async mountsSubscribe(onEvent: (s: MountStatus) => void) {
+    const onEventChannel = await createChannel<MountStatus>(onEvent);
+    return call<MountStatus[]>("mounts_subscribe", { onEvent: onEventChannel });
+  },
 
   // Multi-execution & macros
   checkDangerous: (commands: string[]) => call<string | null>("check_dangerous", { commands }),

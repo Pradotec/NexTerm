@@ -15,6 +15,7 @@ pub mod logging;
 pub mod mobaxterm;
 pub mod models;
 pub mod monitoring;
+pub mod mount;
 pub mod network;
 pub mod rdp;
 pub mod s3;
@@ -140,6 +141,7 @@ pub fn run() {
                 terminals: terminal::TerminalManager::default(),
                 sftp: sftp::SftpManager::default(),
                 tunnels: tunnels::TunnelManager::default(),
+                mounts: mount::MountManager::default(),
                 vnc: vnc::VncManager::default(),
                 rdp_view: rdp::embedded::RdpViewManager::default(),
                 rdp: rdp::RdpManager::default(),
@@ -155,6 +157,7 @@ pub fn run() {
                     if let Some(state) = window.try_state::<AppState>() {
                         state.terminals.close_all();
                         state.tunnels.stop_all();
+                        state.mounts.unmount_all();
                         state.vnc.close_all();
                         state.rdp_view.close_all();
                         state.rdp.stop_all();
@@ -325,6 +328,13 @@ pub fn run() {
             commands::remote::rdp_client_info,
             commands::remote::rdp_launch,
             commands::remote::rdp_stop,
+            commands::mounts::mount_dependencies,
+            commands::mounts::download_rclone,
+            commands::mounts::mount_session,
+            commands::mounts::unmount,
+            commands::mounts::mount_reveal,
+            commands::mounts::list_mounts,
+            commands::mounts::mounts_subscribe,
         ])
         .run(tauri::generate_context!())
         .expect("error while running NexTerm");

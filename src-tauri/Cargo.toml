@@ -49,6 +49,13 @@ portable-pty = "0.9"
 russh = "0.66"
 base64 = "0.22"
 aes = "0.8"
+# AES-256-CTR, used only to reproduce rclone's reversible password "obscure"
+# format in-process, so SFTP passwords never reach rclone's argv (ps) nor a
+# persisted config file. Pinned to the `cipher 0.4` line to match `aes = 0.8`.
+ctr = "0.9"
+# Extracting the single rclone binary from the official release .zip during the
+# optional, checksum-verified "Download rclone" flow. Deflate only (no C deps).
+zip = { version = "9", default-features = false, features = ["deflate"] }
 async-trait = "0.1"
 which = "7"
 russh-sftp = "4.0.0"

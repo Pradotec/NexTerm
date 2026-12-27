@@ -54,6 +54,10 @@ export interface Settings {
   "security.clipboardClearSecs": number;
   /** Text copied on a remote desktop (RDP in a tab) lands in the local clipboard and back. */
   "remoteDesktop.clipboardSync": boolean;
+  /** Mount-as-drive VFS cache tuning (rclone). */
+  "mount.cacheMode": "off" | "minimal" | "writes" | "full";
+  "mount.cacheMaxSize": string;
+  "mount.readAhead": string;
   "history.retentionDays": number;
   "history.commandHistory": boolean;
   "advanced.debugLogs": boolean;
@@ -96,6 +100,9 @@ export const DEFAULT_SETTINGS: Settings = {
   "security.confirmProductionConnect": true,
   "security.clipboardClearSecs": 0,
   "remoteDesktop.clipboardSync": true,
+  "mount.cacheMode": "full",
+  "mount.cacheMaxSize": "10G",
+  "mount.readAhead": "128M",
   "history.retentionDays": 90,
   "history.commandHistory": true,
   "advanced.debugLogs": false,

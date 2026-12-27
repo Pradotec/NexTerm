@@ -2,7 +2,7 @@
 // previews only. Nothing here touches the network.
 
 import { encodeFrame } from "@/features/remote-desktop/frames";
-import type { ActivityEntry, CommandRecord, ExecEvent, Macro, Session, SshKey, Tunnel, TunnelStatus } from "@/types";
+import type { ActivityEntry, CommandRecord, ExecEvent, Macro, MountStatus, Session, SshKey, Tunnel, TunnelStatus } from "@/types";
 
 type Handler = (args: Record<string, any>) => unknown;
 type Chan<T> = { onmessage: (t: T) => void };
@@ -18,11 +18,13 @@ export const toolState = {
   macros: [] as Macro[],
   commands: [] as CommandRecord[],
   activity: [] as ActivityEntry[],
+  mounts: {} as Record<string, MountStatus>,
   /** Inputs sent to the demo RDP view, and its event channel. */
   rdpInputs: [] as Record<string, unknown>[],
   rdpEvents: null as Chan<unknown> | null,
 };
 let tunnelSub: Chan<TunnelStatus> | null = null;
+let mountSub: Chan<MountStatus> | null = null;
 
 export function resetMockTools() {
   toolState.keys = [];
@@ -31,9 +33,11 @@ export function resetMockTools() {
   toolState.macros = [];
   toolState.commands = [];
   toolState.activity = [];
+  toolState.mounts = {};
   toolState.rdpInputs = [];
   toolState.rdpEvents = null;
   tunnelSub = null;
+  mountSub = null;
 }
 
 function fail(kind: string, message: string): never {
@@ -129,6 +133,47 @@ export function toolHandlers(sessions: () => Session[]): Record<string, Handler>
       log("tunnel", `Tunnel '${t.name}' started`, null, "ok");
     },
     stop_tunnel: ({ id }) => emit({ id, state: "stopped", error: null, activeConnections: 0, totalConnections: 0, startedAt: null, boundPort: null }),
+
+    // --- Mount as drive (preview/tests): rclone + driver are reported present.
+    mount_dependencies: () => ({
+      rclone: { path: "/usr/bin/rclone", version: "v1.68.0", source: "path" },
+      driverPresent: true,
+      driverName: "fuse",
+      ready: true,
+    }),
+    download_rclone: () => ({ path: "/data/bin/rclone", version: "v1.68.0", source: "managed" }),
+    list_mounts: () => Object.values(toolState.mounts),
+    mounts_subscribe: ({ onEvent }) => {
+      mountSub = onEvent as Chan<MountStatus>;
+      return Object.values(toolState.mounts);
+    },
+    mount_session: ({ sessionId }) => {
+      const s = sessions().find((x) => x.id === sessionId) ?? fail("not_found", "session");
+      const id = uid("mnt");
+      const target = `/mnt/${s.name.replace(/[^A-Za-z0-9_-]+/g, "-")}`;
+      const status: MountStatus = { id, sessionId, sessionName: s.name, state: "mounting", target, pid: 4321, startedAt: now(), error: null };
+      toolState.mounts[id] = status;
+      mountSub?.onmessage(status);
+      setTimeout(() => {
+        const m = toolState.mounts[id];
+        if (m) {
+          m.state = "mounted";
+          mountSub?.onmessage(m);
+        }
+      }, 20);
+      log("system", `Mounted '${s.name}' at ${target}`, null, "info");
+      return status;
+    },
+    unmount: ({ mountId }) => {
+      const m = toolState.mounts[mountId];
+      if (m) {
+        m.state = "unmounted";
+        m.pid = null;
+        mountSub?.onmessage(m);
+        delete toolState.mounts[mountId];
+      }
+    },
+    mount_reveal: () => undefined,
 
     check_dangerous: ({ commands }) => dangerousReason(commands),
     multi_exec_run: ({ request, onEvent }) => {
