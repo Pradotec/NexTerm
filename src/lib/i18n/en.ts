@@ -730,6 +730,14 @@ export const en = {
   "connect.mountDrive": "Mount as drive",
   "connect.monitorServer": "Monitor server",
   "connect.monitorSuffix": "{name} · monitor",
+  "connect.openInNewWindow": "Open in new window",
+
+  // --- Pop-out window (multi-monitor) ---
+  // A pop-out opens a FRESH instance of the session in a separate OS window
+  // (a terminal makes a new connection), not a move of the live session.
+  "popout.failed": "Could not open a new window",
+  "popout.notFoundTitle": "Session not found",
+  "popout.notFoundHint": "This session may have been deleted. Close this window and try again from the main window.",
 
   // --- Prompt / confirm dialogs ---
   "prompt.required": "{label} is required",

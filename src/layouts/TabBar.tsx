@@ -19,6 +19,7 @@ import {
   Server,
   Settings,
   ShieldCheck,
+  SquareArrowOutUpRight,
   SquareTerminal,
   Waypoints,
   Workflow,
@@ -34,7 +35,7 @@ import { cn } from "@/lib/utils";
 import { envMeta } from "@/lib/sessions";
 import { useSettings } from "@/stores/settings";
 import { SessionBadge } from "@/features/sessions/SessionIcon";
-import { openLocalShell } from "@/features/sessions/connect";
+import { openLocalShell, popoutSession } from "@/features/sessions/connect";
 import type { Environment, Protocol } from "@/types";
 import { keysFor } from "@/lib/shortcuts";
 import { useT, type MessageKey } from "@/lib/i18n";
@@ -97,6 +98,15 @@ export function TabItem({
         { label: t("tabs.closeOthers"), onSelect: () => ws.closeOtherTabs(tab.id) },
         { separator: true },
         { label: t("tabs.rename"), icon: <Pencil />, onSelect: () => setRenaming(true) },
+        ...(tab.sessionId
+          ? [
+              {
+                label: t("connect.openInNewWindow"),
+                icon: <SquareArrowOutUpRight />,
+                onSelect: () => popoutSession(tab.sessionId!, tab.title),
+              },
+            ]
+          : []),
         ...(tab.kind === "terminal"
           ? [
               { label: t("tabs.duplicate"), icon: <Copy />, onSelect: () => ws.duplicateTab(tab.id) },

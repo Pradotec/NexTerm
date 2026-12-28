@@ -1,11 +1,24 @@
 import { createElement } from "react";
-import { Activity, FolderTree, HardDrive } from "lucide-react";
+import { Activity, FolderTree, HardDrive, SquareArrowOutUpRight } from "lucide-react";
 import { toast } from "sonner";
 import type { Session } from "@/types";
 import { useWorkspace } from "@/stores/workspace";
 import { useSettings } from "@/stores/settings";
 import type { MenuEntry } from "@/components/ui/menu";
+import { api } from "@/lib/ipc";
 import { t } from "@/lib/i18n";
+
+/**
+ * Pops a session out into a new OS window (multi-monitor). The new window opens a
+ * FRESH instance of the session (new connection / fresh view), not a move of the
+ * live one. Errors surface as a toast; in the browser preview the mock backend
+ * opens a plain window instead.
+ */
+export function popoutSession(sessionId: string, title?: string | null): void {
+  api.openSessionWindow(sessionId, title).catch((e) => {
+    toast.error(t("popout.failed"), { description: e instanceof Error ? e.message : String(e) });
+  });
+}
 
 function confirmProduction(session: Session): boolean {
   const settings = useSettings.getState().values;
@@ -67,6 +80,11 @@ export function sessionExtraActions(session: Session): MenuEntry[] {
   if (session.protocol === "ssh") {
     out.push({ label: t("connect.monitorServer"), icon: createElement(Activity), onSelect: () => openMonitor(session) });
   }
+  out.push({
+    label: t("connect.openInNewWindow"),
+    icon: createElement(SquareArrowOutUpRight),
+    onSelect: () => popoutSession(session.id, session.name),
+  });
   return out;
 }
 

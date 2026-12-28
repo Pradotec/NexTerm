@@ -28,6 +28,7 @@ import {
   Square,
   FileDown,
   ClipboardCopy,
+  SquareArrowOutUpRight,
 } from "lucide-react";
 import { findPaneSession } from "@/features/terminal/session";
 import { copyScrollback, saveScrollback } from "@/features/terminal/scrollbackActions";
@@ -38,7 +39,7 @@ import { useTerminals } from "@/stores/terminals";
 import { useFolders, useSessions, useShells } from "@/hooks/useData";
 import { folderPath, sessionAddress } from "@/lib/sessions";
 import { ProtocolIcon } from "@/features/sessions/SessionIcon";
-import { connectSession, openLocalShell } from "@/features/sessions/connect";
+import { connectSession, openLocalShell, popoutSession } from "@/features/sessions/connect";
 import { openSnippetSend } from "@/features/snippets/quickSend";
 import { openQuickConnect } from "@/features/quickconnect/QuickConnect";
 import { Kbd } from "@/components/ui/misc";
@@ -142,6 +143,17 @@ export function CommandPalette() {
                 ))}
                 <Action icon={<Globe />} label={t("palette.newBrowser")} onSelect={() => run(() => ws.openBrowser())} />
                 <Action icon={<RotateCcw />} label={t("palette.reopenTab")} shortcut={keysFor("reopenTab")} onSelect={() => run(ws.reopenClosedTab)} />
+                <Action
+                  icon={<SquareArrowOutUpRight />}
+                  label={t("connect.openInNewWindow")}
+                  onSelect={() =>
+                    run(() => {
+                      const s = useWorkspace.getState();
+                      const active = s.tabs.find((tab) => tab.id === s.activeTabId);
+                      if (active?.sessionId) popoutSession(active.sessionId, active.title);
+                    })
+                  }
+                />
                 <Action icon={<Send />} label={t("snippets.sendTitle")} onSelect={() => run(() => openSnippetSend())} />
                 <Action icon={<Radio />} label={t("palette.toggleSync")} shortcut={keysFor("syncInput")} onSelect={() => run(toggleSync)} />
                 {(["columns", "rows", "grid", "single"] as LayoutPreset[]).map((p) => (

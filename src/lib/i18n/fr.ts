@@ -742,6 +742,12 @@ export const fr: Record<MessageKey, string> = {
   "connect.mountDrive": "Monter comme lecteur",
   "connect.monitorServer": "Superviser le serveur",
   "connect.monitorSuffix": "{name} · supervision",
+  "connect.openInNewWindow": "Ouvrir dans une nouvelle fenêtre",
+
+  // --- Pop-out window (multi-monitor) ---
+  "popout.failed": "Impossible d’ouvrir une nouvelle fenêtre",
+  "popout.notFoundTitle": "Session introuvable",
+  "popout.notFoundHint": "Cette session a peut-être été supprimée. Fermez cette fenêtre et réessayez depuis la fenêtre principale.",
 
   // --- Prompt / confirm dialogs ---
   "prompt.required": "{label} est obligatoire",

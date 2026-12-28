@@ -462,6 +462,15 @@ export const api = {
     call<FullBackupInfo>("full_backup_inspect", { password, srcPath }),
   fullBackupRestore: (password: string, srcPath: string) =>
     call<{ info: FullBackupInfo; restartRequired: boolean }>("full_backup_restore", { password, srcPath }),
+  /**
+   * Pops a session out into a new OS window (multi-monitor). The new window
+   * opens a FRESH instance of the session (new connection / fresh view), not a
+   * move of the live one. Returns the new window's label. Outside the desktop
+   * runtime the mock backend no-ops (preview/tests).
+   */
+  openSessionWindow: (sessionId: string, title?: string | null) =>
+    call<string>("open_session_window", { sessionId, title: title ?? null }),
+
   crashReportsPending: () => call<CrashReport[]>("crash_reports_pending"),
   crashReportsDismiss: () => call<number>("crash_reports_dismiss"),
   logFrontendError: (message: string, stack: string | null) => call<void>("log_frontend_error", { message, stack }),

@@ -6,6 +6,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Open in new window:** pop a session out into its own OS window (session row, tab menu or command palette) for multi-monitor use — a fresh instance in a focused, chrome-light window.
 - **Timon design:** a new warm design inspired by Timon AI — a dark peach-champagne variant and a light copper/beige variant, with rounded "island" panels. Both pass the WCAG contrast checks.
 - **Tunnel auto-reconnect:** SSH tunnels now re-establish themselves (through the jump chain) with bounded backoff when the connection drops, showing a "reconnecting" state and health dot; a tunnel you stop is never resurrected.
 

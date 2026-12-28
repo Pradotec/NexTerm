@@ -19,3 +19,4 @@ pub mod snippets;
 pub mod system;
 pub mod terminal;
 pub mod tools;
+pub mod window;

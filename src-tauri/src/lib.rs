@@ -370,6 +370,7 @@ pub fn run() {
             commands::mounts::mount_reveal,
             commands::mounts::list_mounts,
             commands::mounts::mounts_subscribe,
+            commands::window::open_session_window,
         ])
         .run(tauri::generate_context!())
         .expect("error while running NexTerm");

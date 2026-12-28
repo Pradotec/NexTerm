@@ -353,6 +353,23 @@ const handlers: Record<string, Handler> = {
     updatesConfigured: false,
   }),
   list_shells: () => [{ id: "preview", name: "Preview shell", program: "preview", args: [], isDefault: true }],
+  // Multi-window pop-out: the desktop runtime spawns a real OS window. In the
+  // browser preview / tests there is no Tauri multiwindow, so open a plain
+  // browser window as a best-effort stand-in (and never throw). Returns a label.
+  open_session_window: ({ sessionId }) => {
+    const id = typeof sessionId === "string" ? sessionId.trim() : "";
+    if (id === "") fail("validation", "a session id is required to open a new window");
+    const label = `popout-${id}`;
+    if (typeof window !== "undefined" && typeof window.open === "function") {
+      const url = `${window.location.pathname}?popout=${encodeURIComponent(id)}`;
+      try {
+        window.open(url, label);
+      } catch {
+        // Popup blocked or unavailable (e.g. jsdom): ignore — this is a preview no-op.
+      }
+    }
+    return label;
+  },
   open_logs_folder: () => undefined,
   list_session_logs: () => [],
   open_local_terminal: ({ onEvent }) => mockTerminal(onEvent, "Preview shell"),

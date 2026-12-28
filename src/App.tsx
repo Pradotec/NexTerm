@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { Loader2 } from "lucide-react";
 import { VaultUnlockHost } from "@/features/vault/VaultUnlock";
@@ -8,9 +8,12 @@ import { TabBar } from "@/layouts/TabBar";
 import { StatusBar } from "@/layouts/StatusBar";
 import { TooltipProvider } from "@/components/ui/misc";
 import { useWorkspace } from "@/stores/workspace";
-import { applyAppearance, useSettings } from "@/stores/settings";
+import { useSettings } from "@/stores/settings";
 import { useGlobalShortcuts } from "@/hooks/useGlobalShortcuts";
 import { useLayoutPersistence } from "@/hooks/useLayoutPersistence";
+import { useAppSetup } from "@/hooks/useAppSetup";
+import { parsePopout } from "@/lib/popout";
+import { PopoutApp } from "@/features/popout/PopoutApp";
 // The terminal workspace is the hot path: it stays eagerly imported and mounted
 // so switching to/from a terminal tab never shows a loading fallback.
 import { TerminalWorkspace } from "@/features/terminal/TerminalWorkspace";
@@ -36,7 +39,7 @@ import { DockArea } from "@/layouts/dock/DockArea";
 import { FilesHost } from "@/layouts/dock/FilesDock";
 import { useDock } from "@/stores/dock";
 import { layoutById } from "@/lib/layouts";
-import { useI18n, useT } from "@/lib/i18n";
+import { useT } from "@/lib/i18n";
 
 // Route-split the non-terminal views: each becomes its own JS chunk, loaded only
 // when a tab of that kind is first opened. This keeps the main bundle small
@@ -126,7 +129,7 @@ function TabContent({ tab, visible }: { tab: Tab; visible: boolean }) {
  * panels. All tabs stay mounted (visibility toggled) so terminals persist across
  * tab switches; lazy views inside a hidden tab load without affecting others.
  */
-function TabPanel({ tabId }: { tabId: string }) {
+export function TabPanel({ tabId }: { tabId: string }) {
   const tab = useWorkspace((s) => s.tabs.find((t) => t.id === tabId));
   const visible = useWorkspace((s) => s.activeTabId === tabId);
   if (!tab) return null;
@@ -146,7 +149,23 @@ function TabPanel({ tabId }: { tabId: string }) {
   );
 }
 
+/**
+ * App entry. When the window was opened with `?popout=<sessionId>` (the
+ * "open in new window" / multi-monitor feature) it renders the focused
+ * single-session <PopoutApp>; otherwise the normal multi-tab shell. The branch
+ * is decided once from the URL and never changes for a window's lifetime, so the
+ * normal app path is completely untouched when no popout param is present.
+ */
 export default function App() {
+  const popoutId = useMemo(
+    () => parsePopout(typeof window !== "undefined" ? window.location.search : ""),
+    [],
+  );
+  if (popoutId !== null) return <PopoutApp sessionId={popoutId} />;
+  return <MainApp />;
+}
+
+function MainApp() {
   // Subscribe only to the list of tab *ids* (shallow-compared): the shell
   // re-renders when tabs are opened/closed/reordered, not when a single tab's
   // content changes. Per-tab content and the active tab live in <TabPanel>.
@@ -159,9 +178,7 @@ export default function App() {
   const followSystem = useSettings((s) => s.values["appearance.followSystem"]);
   const t = useT();
 
-  useEffect(() => {
-    useI18n.getState().setLanguage(language);
-  }, [language]);
+  useAppSetup(language);
 
   useEffect(() => {
     if (!useDock.getState().custom) useDock.getState().reset(layout);
@@ -169,44 +186,6 @@ export default function App() {
 
   useGlobalShortcuts();
   useLayoutPersistence(loaded);
-
-  useEffect(() => {
-    useSettings.getState().load().catch(() => useSettings.setState({ loaded: true }));
-  }, []);
-
-  // Reapply appearance whenever any setting changes, driven by a store
-  // subscription rather than a render-time `values` subscription — so appearance
-  // stays in sync without re-rendering the whole shell on every settings change.
-  useEffect(() => {
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const apply = () => applyAppearance(useSettings.getState().values, mq.matches);
-    apply();
-    mq.addEventListener("change", apply);
-    const unsub = useSettings.subscribe(apply);
-    return () => {
-      mq.removeEventListener("change", apply);
-      unsub();
-    };
-  }, []);
-
-  // Block the webview's default context menu & reload shortcuts: this is a desktop app.
-  useEffect(() => {
-    const onContext = (e: MouseEvent) => {
-      const t = e.target as HTMLElement;
-      if (!t.closest("input, textarea, [data-selectable]")) e.preventDefault();
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "F5" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "r" && !e.shiftKey)) {
-        if (!(e.target as HTMLElement)?.closest(".xterm")) e.preventDefault();
-      }
-    };
-    window.addEventListener("contextmenu", onContext);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("contextmenu", onContext);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, []);
 
   return (
     <TooltipProvider>
