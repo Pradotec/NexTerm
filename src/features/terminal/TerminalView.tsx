@@ -35,7 +35,11 @@ export function TerminalView({
   const host = useRef<HTMLDivElement>(null);
   const session = getPaneSession(paneId, tabId, spec);
   const runtime = useTerminals((s) => s.panes[paneId]);
-  const ws = useWorkspace();
+  // Select only the (stable) pane actions: subscribing to the whole workspace
+  // store would re-render every mounted terminal on any tab change.
+  const focusPane = useWorkspace((s) => s.focusPane);
+  const splitPane = useWorkspace((s) => s.splitPane);
+  const closePane = useWorkspace((s) => s.closePane);
   const qc = useQueryClient();
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -144,21 +148,21 @@ export function TerminalView({
           label: t("snippets.sendTitle"),
           icon: <Send />,
           onSelect: () => {
-            ws.focusPane(tabId, paneId);
+            focusPane(tabId, paneId);
             openSnippetSend();
           },
         },
         { separator: true },
-        { label: t("term.splitRight"), icon: <Columns2 />, shortcut: keysFor("splitRight"), onSelect: () => ws.splitPane(tabId, paneId, "horizontal") },
-        { label: t("term.splitDown"), icon: <Rows2 />, shortcut: keysFor("splitDown"), onSelect: () => ws.splitPane(tabId, paneId, "vertical") },
+        { label: t("term.splitRight"), icon: <Columns2 />, shortcut: keysFor("splitRight"), onSelect: () => splitPane(tabId, paneId, "horizontal") },
+        { label: t("term.splitDown"), icon: <Rows2 />, shortcut: keysFor("splitDown"), onSelect: () => splitPane(tabId, paneId, "vertical") },
         { label: t("term.reconnect"), icon: <RotateCw />, disabled: status === "connected" || status === "connecting", onSelect: () => session.connect() },
         { separator: true },
-        { label: t("term.closePane"), icon: <X />, danger: true, onSelect: () => ws.closePane(tabId, paneId) },
+        { label: t("term.closePane"), icon: <X />, danger: true, onSelect: () => closePane(tabId, paneId) },
       ]}
     >
       <div
         className="relative flex h-full w-full flex-col bg-bg"
-        onMouseDown={() => ws.focusPane(tabId, paneId)}
+        onMouseDown={() => focusPane(tabId, paneId)}
         data-testid="terminal-pane"
       >
         {showAccent && (

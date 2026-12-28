@@ -25,6 +25,7 @@ import {
   X,
 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
+import { useShallow } from "zustand/react/shallow";
 import { toast } from "sonner";
 import { useUi, type SidebarSection } from "@/stores/ui";
 import { useWorkspace, type SingletonKind } from "@/stores/workspace";
@@ -98,9 +99,29 @@ export function Sidebar({
   side?: "left" | "right";
 }) {
   const t = useT();
-  const ui = useUi();
-  const { openView, activeTabId, tabs } = useWorkspace();
-  const activeKind = tabs.find((t) => t.id === activeTabId)?.kind;
+  // Narrow subscriptions: the sidebar only needs these ui fields and, from the
+  // workspace, the active tab's *kind* (to highlight the current view) and a few
+  // stable actions — not the whole tab list, so opening/closing/editing tabs
+  // doesn't re-render the sidebar.
+  const ui = useUi(
+    useShallow((s) => ({
+      setSidebarPeek: s.setSidebarPeek,
+      setSidebarCollapsed: s.setSidebarCollapsed,
+      sidebarCollapsed: s.sidebarCollapsed,
+      sidebarPeek: s.sidebarPeek,
+      sidebarWidth: s.sidebarWidth,
+      sessionFilter: s.sessionFilter,
+      setSessionFilter: s.setSessionFilter,
+      openEditor: s.openEditor,
+      setSidebarSection: s.setSidebarSection,
+      sidebarSection: s.sidebarSection,
+      selectedSessionIds: s.selectedSessionIds,
+      setSelection: s.setSelection,
+    })),
+  );
+  const openView = useWorkspace((s) => s.openView);
+  const activeTabId = useWorkspace((s) => s.activeTabId);
+  const activeKind = useWorkspace((s) => s.tabs.find((t) => t.id === s.activeTabId)?.kind);
   const sessions = useSessions();
   const folders = useFolders();
   const recent = useQuery({ queryKey: qk.recent, queryFn: () => api.recentSessions(30) });
