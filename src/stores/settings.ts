@@ -59,6 +59,8 @@ export interface Settings {
   "security.clipboardClearSecs": number;
   /** Text copied on a remote desktop (RDP in a tab) lands in the local clipboard and back. */
   "remoteDesktop.clipboardSync": boolean;
+  /** Verify each SFTP transfer's integrity with a SHA-256 checksum (opt-in; costs a full re-read). */
+  "transfer.verifyChecksum": boolean;
   /** Mount-as-drive VFS cache tuning (rclone). */
   "mount.cacheMode": "off" | "minimal" | "writes" | "full";
   "mount.cacheMaxSize": string;
@@ -107,6 +109,7 @@ export const DEFAULT_SETTINGS: Settings = {
   "security.confirmProductionConnect": true,
   "security.clipboardClearSecs": 0,
   "remoteDesktop.clipboardSync": true,
+  "transfer.verifyChecksum": false,
   "mount.cacheMode": "full",
   "mount.cacheMaxSize": "10G",
   "mount.readAhead": "128M",

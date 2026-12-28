@@ -80,6 +80,12 @@ pub struct TransferInfo {
     pub speed: f64,
     pub started_at: Option<String>,
     pub finished_at: Option<String>,
+    /// Integrity verification (SHA-256) was requested. Only honoured over SFTP.
+    pub verify: bool,
+    /// Verification result: `Some(true)` every transferred file matched,
+    /// `Some(false)` a mismatch was found (the transfer is marked failed),
+    /// `None` not verified (not requested, not yet run, or not an SFTP transfer).
+    pub verified: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -105,6 +111,8 @@ struct Job {
     plan: Option<Vec<Item>>,
     /// Index of the first item not yet completed (for retry/resume).
     next: usize,
+    /// Verify each file's SHA-256 after it is copied (SFTP only).
+    verify: bool,
 }
 
 #[derive(Clone)]
@@ -161,10 +169,14 @@ impl TransferManager {
         sources: Vec<String>,
         dest_dir: String,
         policy: ConflictPolicy,
+        verify: bool,
     ) -> AppResult<Vec<String>> {
         if sources.is_empty() {
             return Err(AppError::Validation("nothing to transfer".into()));
         }
+        // Verification needs SHA-256 of the remote file; only the SFTP path can
+        // do that (remote exec or read-back), so it is silently off elsewhere.
+        let verify = verify && matches!(&*conn, RemoteConn::Sftp(_));
         let mut ids = Vec::new();
         for src in sources {
             let name = match direction {
@@ -202,12 +214,14 @@ impl TransferManager {
                 speed: 0.0,
                 started_at: None,
                 finished_at: None,
+                verify,
+                verified: None,
             };
             self.emit(&info);
             self.jobs
                 .lock()
                 .unwrap()
-                .insert(id.clone(), Job { info, ctl, conn: conn.clone(), policy, plan: None, next: 0 });
+                .insert(id.clone(), Job { info, ctl, conn: conn.clone(), policy, plan: None, next: 0, verify });
             self.order.lock().unwrap().push(id.clone());
             self.spawn(id.clone(), false);
             ids.push(id);
@@ -243,6 +257,11 @@ impl TransferManager {
                     Err(e) => {
                         i.status = TransferStatus::Failed;
                         i.error = Some(e.to_string());
+                        // A checksum mismatch is the one failure that records a
+                        // definite "not verified"; other failures leave it unknown.
+                        if i.verify && e.to_string().contains("checksum") {
+                            i.verified = Some(false);
+                        }
                     }
                 }
             });
@@ -253,7 +272,7 @@ impl TransferManager {
     }
 
     async fn run(&self, id: &str, mut ctl: watch::Receiver<Control>, resume: bool) -> AppResult<()> {
-        let (conn, direction, source, destination, policy, plan, start) = {
+        let (conn, direction, source, destination, policy, plan, start, verify) = {
             let jobs = self.jobs.lock().unwrap();
             let j = jobs.get(id).ok_or(AppError::Cancelled)?;
             (
@@ -264,6 +283,7 @@ impl TransferManager {
                 j.policy,
                 j.plan.clone(),
                 j.next,
+                j.verify,
             )
         };
         let ep = Endpoints { conn: conn.clone(), direction };
@@ -327,12 +347,29 @@ impl TransferManager {
                     }
                 })
                 .await?;
+                // Verify integrity before counting the file done, so a mismatch
+                // fails the transfer (the file is kept for inspection, not
+                // deleted). Local/remote depend on direction.
+                if verify {
+                    self.update(id, |i| i.current_file = Some(format!("{} (verifying…)", item.src)));
+                    let (local, remote) = match direction {
+                        Direction::Upload => (item.src.clone(), dst.clone()),
+                        Direction::Download => (dst.clone(), item.src.clone()),
+                    };
+                    ep.verify_file(&local, &remote, &mut ctl).await.map_err(|e| match e {
+                        AppError::Cancelled => AppError::Cancelled,
+                        other => AppError::Other(format!("checksum verification failed for '{}': {other}", item.src)),
+                    })?;
+                }
                 self.update(id, |i| {
                     i.files_done += 1;
                     i.transferred_bytes = base + item.size;
                 });
             }
             self.set_next(id, idx + 1);
+        }
+        if verify {
+            self.update(id, |i| i.verified = Some(true));
         }
         Ok(())
     }
@@ -419,6 +456,194 @@ impl TransferManager {
             let _ = j.ctl.send(Control::Cancel);
         }
     }
+
+    /// Computes a one-way sync plan (no changes) between a local and a remote
+    /// directory, for the pre-sync confirmation. `direction` names which side is
+    /// the source: Upload = local→remote, Download = remote→local.
+    pub async fn sync_plan(
+        &self,
+        conn: Arc<RemoteConn>,
+        direction: Direction,
+        local_root: String,
+        remote_root: String,
+        mtime_tolerance: i64,
+    ) -> AppResult<SyncSummary> {
+        let (source, dest) = match direction {
+            Direction::Upload => (
+                walk_local(&crate::filesystem::require_absolute(&local_root)?).await?,
+                walk_remote(&conn, &remote_root).await?,
+            ),
+            Direction::Download => (
+                walk_remote(&conn, &remote_root).await?,
+                walk_local(&crate::filesystem::require_absolute(&local_root)?).await?,
+            ),
+        };
+        Ok(SyncSummary::from_plan(plan_sync(&source, &dest, mtime_tolerance)))
+    }
+
+    /// Runs a one-way sync: copies missing/changed files through a single
+    /// transfer job (so progress/pause/cancel work), optionally deleting files
+    /// that exist only on the destination. Deletion is opt-in and only ever
+    /// touches files the walk saw as extraneous. Returns the driving transfer id
+    /// plus counts.
+    pub async fn sync_run(
+        &self,
+        conn: Arc<RemoteConn>,
+        direction: Direction,
+        local_root: String,
+        remote_root: String,
+        delete_extraneous: bool,
+        mtime_tolerance: i64,
+    ) -> AppResult<SyncRunResult> {
+        let summary =
+            self.sync_plan(conn.clone(), direction, local_root.clone(), remote_root.clone(), mtime_tolerance).await?;
+
+        // Build the file plan (copies + updates) and the destination directories
+        // they need.
+        use std::collections::BTreeSet;
+        let mut dir_rels: BTreeSet<String> = BTreeSet::new();
+        let mut files: Vec<Item> = Vec::new();
+        let mut total_bytes = 0u64;
+        for it in &summary.items {
+            if !matches!(it.action, SyncAction::Copy | SyncAction::Update) {
+                continue;
+            }
+            for anc in ancestor_dirs(&it.rel) {
+                dir_rels.insert(anc);
+            }
+            let (src, dst) = sync_paths(direction, &local_root, &remote_root, &it.rel)?;
+            files.push(Item { src, dst, is_dir: false, size: it.size });
+            total_bytes += it.size;
+        }
+        let files_total = files.len() as u64;
+
+        // Delete extraneous files on the destination first (opt-in).
+        let mut deleted = 0u64;
+        if delete_extraneous {
+            for it in &summary.items {
+                if it.action != SyncAction::Extraneous {
+                    continue;
+                }
+                let (_src, dst) = sync_paths(direction, &local_root, &remote_root, &it.rel)?;
+                match direction {
+                    Direction::Upload => conn.remove(&dst).await.map(|_| ())?,
+                    Direction::Download => tokio::fs::remove_file(&dst).await?,
+                }
+                deleted += 1;
+            }
+        }
+
+        let mut transfer_ids = Vec::new();
+        if files_total > 0 {
+            // Directories (parents first), then files.
+            let mut plan: Vec<Item> = dir_rels
+                .iter()
+                .map(|rel| {
+                    sync_paths(direction, &local_root, &remote_root, rel).map(|(src, dst)| Item {
+                        src,
+                        dst,
+                        is_dir: true,
+                        size: 0,
+                    })
+                })
+                .collect::<AppResult<Vec<_>>>()?;
+            plan.sort_by_key(|a| a.dst.len());
+            plan.extend(files);
+
+            let (source, destination) = match direction {
+                Direction::Upload => (local_root.clone(), remote_root.clone()),
+                Direction::Download => (remote_root.clone(), local_root.clone()),
+            };
+            transfer_ids.push(self.start_planned_job(
+                conn,
+                direction,
+                source,
+                destination,
+                plan,
+                total_bytes,
+                files_total,
+            ));
+        }
+
+        Ok(SyncRunResult { transfer_ids, deleted, to_copy: summary.to_copy, to_update: summary.to_update })
+    }
+
+    /// Starts a transfer job from a pre-built plan (used by sync). Conflicts are
+    /// resolved with Replace so changed files are overwritten.
+    #[allow(clippy::too_many_arguments)]
+    fn start_planned_job(
+        &self,
+        conn: Arc<RemoteConn>,
+        direction: Direction,
+        source: String,
+        destination: String,
+        plan: Vec<Item>,
+        total_bytes: u64,
+        files_total: u64,
+    ) -> String {
+        let id = crate::models::new_id();
+        let (ctl, _) = watch::channel(Control::Run);
+        let name = match direction {
+            Direction::Upload => format!("↑ {}", rname(&destination)),
+            Direction::Download => {
+                format!(
+                    "↓ {}",
+                    Path::new(&destination)
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| destination.clone())
+                )
+            }
+        };
+        let info = TransferInfo {
+            id: id.clone(),
+            sftp_id: conn.id().to_string(),
+            session_id: conn.session_id().to_string(),
+            direction,
+            name,
+            source,
+            destination,
+            total_bytes,
+            transferred_bytes: 0,
+            files_total,
+            files_done: 0,
+            files_skipped: 0,
+            current_file: None,
+            status: TransferStatus::Queued,
+            error: None,
+            speed: 0.0,
+            started_at: None,
+            finished_at: None,
+            verify: false,
+            verified: None,
+        };
+        self.emit(&info);
+        self.jobs.lock().unwrap().insert(
+            id.clone(),
+            Job { info, ctl, conn, policy: ConflictPolicy::Replace, plan: Some(plan), next: 0, verify: false },
+        );
+        self.order.lock().unwrap().push(id.clone());
+        self.spawn(id.clone(), false);
+        id
+    }
+}
+
+/// Streams a local file through SHA-256, returning lowercase hex. Cancellable
+/// between chunks (so verifying a large file still responds to Cancel).
+async fn hash_local_file(path: &str, ctl: &mut watch::Receiver<Control>) -> AppResult<String> {
+    use sha2::{Digest, Sha256};
+    let mut f = tokio::fs::File::open(path).await?;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; CHUNK];
+    loop {
+        check_control(ctl).await?;
+        let n = f.read(&mut buf).await?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    Ok(hex_encode(&hasher.finalize()))
 }
 
 async fn check_control(ctl: &mut watch::Receiver<Control>) -> AppResult<()> {
@@ -467,6 +692,259 @@ impl Meter {
             false
         }
     }
+}
+
+/// Lowercase hex encoding of a byte slice (digests are small, no `hex` crate).
+pub fn hex_encode(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut s = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        s.push(HEX[(b >> 4) as usize] as char);
+        s.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    s
+}
+
+/// Parses the first field of `sha256sum`/`shasum -a 256` output into a
+/// lowercase 64-hex digest. The line looks like `<hex>  <path>` (two spaces for
+/// binary mode, or a `*` marker); only the leading digest is trusted. Returns
+/// `None` when the output is empty or the token is not a 64-char hex string.
+pub fn parse_sha256sum(output: &str) -> Option<String> {
+    let token = output.split_whitespace().next()?;
+    // Some tools prefix the digest with `\` when the filename needs escaping.
+    let token = token.strip_prefix('\\').unwrap_or(token);
+    if token.len() != 64 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some(token.to_ascii_lowercase())
+}
+
+/// Constant-ish comparison of two hex digests, case-insensitively.
+pub fn checksums_match(a: &str, b: &str) -> bool {
+    a.len() == b.len() && a.eq_ignore_ascii_case(b)
+}
+
+// ------------------------------------------------------------- directory sync ---
+
+/// What the sync planner decided for one path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SyncAction {
+    /// Missing on the destination.
+    Copy,
+    /// Present but a different size, or the source is newer.
+    Update,
+    /// Identical (same size, mtime within tolerance) — nothing to do.
+    Skip,
+    /// On the destination but not the source (candidate for deletion).
+    Extraneous,
+}
+
+/// One file in a sync listing, keyed by its path relative to the sync root.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SyncEntry {
+    pub rel: String,
+    pub size: u64,
+    /// Modification time in Unix seconds, when the endpoint reports one.
+    pub mtime: Option<i64>,
+}
+
+/// A planned action for one relative path.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncPlanItem {
+    pub rel: String,
+    pub action: SyncAction,
+    pub size: u64,
+}
+
+/// Pure one-way diff: compares two file listings by relative path and decides,
+/// per file, whether it must be copied, updated, skipped, or is extraneous on
+/// the destination. A file is updated when its size differs or the source is
+/// newer than the destination by more than `mtime_tolerance` seconds (clock
+/// skew / filesystem granularity). Entries are returned sorted by path so the
+/// output is deterministic and easy to test.
+pub fn plan_sync(source: &[SyncEntry], dest: &[SyncEntry], mtime_tolerance: i64) -> Vec<SyncPlanItem> {
+    use std::collections::HashMap;
+    let dest_by_rel: HashMap<&str, &SyncEntry> = dest.iter().map(|e| (e.rel.as_str(), e)).collect();
+    let source_rels: std::collections::HashSet<&str> = source.iter().map(|e| e.rel.as_str()).collect();
+    let mut out = Vec::new();
+    for s in source {
+        let action = match dest_by_rel.get(s.rel.as_str()) {
+            None => SyncAction::Copy,
+            Some(d) => {
+                let size_differs = s.size != d.size;
+                let newer = match (s.mtime, d.mtime) {
+                    (Some(sm), Some(dm)) => sm > dm.saturating_add(mtime_tolerance),
+                    // No mtime to compare: rely on size alone.
+                    _ => false,
+                };
+                if size_differs || newer {
+                    SyncAction::Update
+                } else {
+                    SyncAction::Skip
+                }
+            }
+        };
+        out.push(SyncPlanItem { rel: s.rel.clone(), action, size: s.size });
+    }
+    for d in dest {
+        if !source_rels.contains(d.rel.as_str()) {
+            out.push(SyncPlanItem { rel: d.rel.clone(), action: SyncAction::Extraneous, size: d.size });
+        }
+    }
+    out.sort_by(|a, b| a.rel.cmp(&b.rel));
+    out
+}
+
+/// Totals for a sync plan, shown in the pre-sync confirmation.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncSummary {
+    pub to_copy: u64,
+    pub to_update: u64,
+    pub extraneous: u64,
+    pub unchanged: u64,
+    pub bytes: u64,
+    pub items: Vec<SyncPlanItem>,
+}
+
+impl SyncSummary {
+    fn from_plan(plan: Vec<SyncPlanItem>) -> Self {
+        let mut s = SyncSummary::default();
+        for it in &plan {
+            match it.action {
+                SyncAction::Copy => {
+                    s.to_copy += 1;
+                    s.bytes += it.size;
+                }
+                SyncAction::Update => {
+                    s.to_update += 1;
+                    s.bytes += it.size;
+                }
+                SyncAction::Skip => s.unchanged += 1,
+                SyncAction::Extraneous => s.extraneous += 1,
+            }
+        }
+        s.items = plan;
+        s
+    }
+}
+
+/// Outcome of running a directory sync.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncRunResult {
+    /// Transfer id driving the copies/updates (empty when nothing to copy).
+    pub transfer_ids: Vec<String>,
+    pub deleted: u64,
+    pub to_copy: u64,
+    pub to_update: u64,
+}
+
+const MAX_SYNC_DEPTH: usize = 64;
+
+/// Every strict ancestor directory of a relative path, shallowest first.
+/// `a/b/c.txt` → `["a", "a/b"]`.
+fn ancestor_dirs(rel: &str) -> Vec<String> {
+    let parts: Vec<&str> = rel.split('/').collect();
+    (1..parts.len()).map(|i| parts[..i].join("/")).collect()
+}
+
+/// Joins a relative sync path onto a local root, rejecting any `.`/`..`/empty
+/// component (the walk never produces these; this is defence in depth).
+fn join_local(root: &str, rel: &str) -> AppResult<String> {
+    let mut p = PathBuf::from(root);
+    for part in rel.split('/') {
+        if part.is_empty() || part == "." || part == ".." {
+            return Err(AppError::Validation(format!("unsafe sync path '{rel}'")));
+        }
+        p.push(part);
+    }
+    Ok(p.to_string_lossy().into_owned())
+}
+
+/// Joins a relative sync path onto a remote root, component by component
+/// (each is validated by `rjoin`).
+fn join_remote(root: &str, rel: &str) -> AppResult<String> {
+    let mut p = root.to_string();
+    for part in rel.split('/') {
+        p = rjoin(&p, part)?;
+    }
+    Ok(p)
+}
+
+/// Resolves a relative path to its (source, destination) absolute paths for the
+/// given direction. Upload copies local→remote, Download remote→local.
+fn sync_paths(direction: Direction, local_root: &str, remote_root: &str, rel: &str) -> AppResult<(String, String)> {
+    let local = join_local(local_root, rel)?;
+    let remote = join_remote(remote_root, rel)?;
+    Ok(match direction {
+        Direction::Upload => (local, remote),
+        Direction::Download => (remote, local),
+    })
+}
+
+/// Walks a local directory tree into relative file entries. Symlinks are not
+/// followed (so there are no loops); depth and item count are capped.
+async fn walk_local(root: &Path) -> AppResult<Vec<SyncEntry>> {
+    use std::time::UNIX_EPOCH;
+    let mut files = Vec::new();
+    let mut stack = vec![(root.to_path_buf(), String::new(), 0usize)];
+    while let Some((dir, prefix, depth)) = stack.pop() {
+        if depth > MAX_SYNC_DEPTH {
+            return Err(AppError::Validation("sync tree is too deep".into()));
+        }
+        let mut rd = tokio::fs::read_dir(&dir).await?;
+        while let Some(e) = rd.next_entry().await? {
+            if files.len() > MAX_ITEMS {
+                return Err(AppError::Validation("too many files to sync".into()));
+            }
+            let meta = tokio::fs::symlink_metadata(e.path()).await?;
+            if meta.file_type().is_symlink() {
+                continue;
+            }
+            let name = e.file_name().to_string_lossy().into_owned();
+            let rel = if prefix.is_empty() { name } else { format!("{prefix}/{name}") };
+            if meta.is_dir() {
+                stack.push((e.path(), rel, depth + 1));
+            } else if meta.is_file() {
+                let mtime =
+                    meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64);
+                files.push(SyncEntry { rel, size: meta.len(), mtime });
+            }
+        }
+    }
+    Ok(files)
+}
+
+/// Walks a remote directory tree into relative file entries. Symlinks and other
+/// special files are skipped; depth and item count are capped.
+async fn walk_remote(conn: &RemoteConn, root: &str) -> AppResult<Vec<SyncEntry>> {
+    let mut files = Vec::new();
+    let mut stack = vec![(root.to_string(), String::new(), 0usize)];
+    while let Some((dir, prefix, depth)) = stack.pop() {
+        if depth > MAX_SYNC_DEPTH {
+            return Err(AppError::Validation("sync tree is too deep".into()));
+        }
+        let listing = conn.list(&dir).await?;
+        for child in listing.entries {
+            if child.name == "." || child.name == ".." {
+                continue;
+            }
+            if files.len() > MAX_ITEMS {
+                return Err(AppError::Validation("too many files to sync".into()));
+            }
+            let rel = if prefix.is_empty() { child.name.clone() } else { format!("{prefix}/{}", child.name) };
+            match child.kind {
+                EntryKind::Dir => stack.push((child.path, rel, depth + 1)),
+                EntryKind::File => files.push(SyncEntry { rel, size: child.size, mtime: child.modified }),
+                // Symlinks and special files are not mirrored.
+                _ => {}
+            }
+        }
+    }
+    Ok(files)
 }
 
 /// Picks "name (1).ext", "name (2).ext", … until free.
@@ -588,6 +1066,28 @@ impl Endpoints {
         // Parents before children.
         out.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then(a.dst.len().cmp(&b.dst.len())));
         Ok(out)
+    }
+
+    /// Verifies that the local and remote copies of a file have the same
+    /// SHA-256. Only meaningful over SFTP (the only endpoint that can hash the
+    /// remote side); other endpoints return Ok without checking. The file is
+    /// never deleted on mismatch — the caller fails the transfer and keeps it.
+    async fn verify_file(&self, local: &str, remote: &str, ctl: &mut watch::Receiver<Control>) -> AppResult<()> {
+        let RemoteConn::Sftp(conn) = &*self.conn else {
+            return Ok(());
+        };
+        check_control(ctl).await?;
+        let local_hash = hash_local_file(local, ctl).await?;
+        check_control(ctl).await?;
+        let remote_hash = conn.remote_sha256(remote).await?;
+        if !checksums_match(&local_hash, &remote_hash) {
+            return Err(AppError::Other(format!(
+                "checksum mismatch (local {} ≠ remote {}) — the file was kept so it can be inspected",
+                &local_hash[..local_hash.len().min(16)],
+                &remote_hash[..remote_hash.len().min(16)]
+            )));
+        }
+        Ok(())
     }
 
     async fn copy_file(
@@ -914,5 +1414,92 @@ mod tests {
         assert_eq!(numbered_name("archive.tar.gz", 2), "archive.tar (2).gz");
         assert_eq!(numbered_name("Makefile", 3), "Makefile (3)");
         assert_eq!(numbered_name(".bashrc", 1), ".bashrc (1)");
+    }
+
+    #[test]
+    fn hex_encoding() {
+        assert_eq!(hex_encode(&[0x00, 0x0f, 0xa0, 0xff]), "000fa0ff");
+        assert_eq!(hex_encode(&[]), "");
+    }
+
+    #[test]
+    fn parses_sha256sum_output() {
+        let hex = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+        // GNU coreutils: "<hex>  <path>" (two spaces / text mode).
+        assert_eq!(parse_sha256sum(&format!("{hex}  /etc/hostname\n")).as_deref(), Some(hex));
+        // Binary-mode marker.
+        assert_eq!(parse_sha256sum(&format!("{hex} *file.bin")).as_deref(), Some(hex));
+        // BSD shasum, uppercase, leading spaces: normalised to lowercase.
+        assert_eq!(parse_sha256sum(&format!("  {}  x", hex.to_uppercase())).as_deref(), Some(hex));
+        // Escaped-filename form prefixes the line with a backslash.
+        assert_eq!(parse_sha256sum(&format!("\\{hex}  weird\\nname")).as_deref(), Some(hex));
+        // Rejected: empty, short, non-hex, error text.
+        assert_eq!(parse_sha256sum(""), None);
+        assert_eq!(parse_sha256sum("sha256sum: missing: No such file"), None);
+        assert_eq!(parse_sha256sum("abc  file"), None);
+        assert_eq!(parse_sha256sum(&format!("{}z  file", &hex[..63])), None);
+    }
+
+    #[test]
+    fn checksum_comparison() {
+        let a = "abc123";
+        assert!(checksums_match(a, a));
+        assert!(checksums_match("ABC123", "abc123"));
+        assert!(!checksums_match("abc123", "abc124"));
+        assert!(!checksums_match("abc", "abc123"));
+    }
+
+    #[test]
+    fn ancestor_dir_list() {
+        assert_eq!(ancestor_dirs("c.txt"), Vec::<String>::new());
+        assert_eq!(ancestor_dirs("a/b/c.txt"), vec!["a".to_string(), "a/b".to_string()]);
+    }
+
+    fn entry(rel: &str, size: u64, mtime: i64) -> SyncEntry {
+        SyncEntry { rel: rel.into(), size, mtime: Some(mtime) }
+    }
+
+    #[test]
+    fn sync_plan_classifies_every_case() {
+        let source = vec![
+            entry("same.txt", 10, 1000),       // identical -> skip
+            entry("bigger.txt", 20, 1000),     // size differs -> update
+            entry("newer.txt", 10, 2000),      // source newer -> update
+            entry("within_tol.txt", 10, 1001), // 1s newer, tol 2 -> skip
+            entry("new.txt", 5, 1000),         // missing on dest -> copy
+        ];
+        let dest = vec![
+            entry("same.txt", 10, 1000),
+            entry("bigger.txt", 10, 1000),
+            entry("newer.txt", 10, 1000),
+            entry("within_tol.txt", 10, 1000),
+            entry("gone.txt", 7, 1000), // only on dest -> extraneous
+        ];
+        let plan = plan_sync(&source, &dest, 2);
+        let by = |rel: &str| plan.iter().find(|p| p.rel == rel).unwrap().action;
+        assert_eq!(by("same.txt"), SyncAction::Skip);
+        assert_eq!(by("bigger.txt"), SyncAction::Update);
+        assert_eq!(by("newer.txt"), SyncAction::Update);
+        assert_eq!(by("within_tol.txt"), SyncAction::Skip);
+        assert_eq!(by("new.txt"), SyncAction::Copy);
+        assert_eq!(by("gone.txt"), SyncAction::Extraneous);
+        // Deterministic ordering by relative path.
+        let rels: Vec<&str> = plan.iter().map(|p| p.rel.as_str()).collect();
+        let mut sorted = rels.clone();
+        sorted.sort();
+        assert_eq!(rels, sorted);
+
+        let summary = SyncSummary::from_plan(plan);
+        assert_eq!((summary.to_copy, summary.to_update, summary.unchanged, summary.extraneous), (1, 2, 2, 1));
+        assert_eq!(summary.bytes, 5 + 20 + 10); // copy + two updates
+    }
+
+    #[test]
+    fn sync_plan_without_mtimes_uses_size_only() {
+        let source = vec![SyncEntry { rel: "a".into(), size: 1, mtime: None }];
+        let dest = vec![SyncEntry { rel: "a".into(), size: 1, mtime: None }];
+        assert_eq!(plan_sync(&source, &dest, 2)[0].action, SyncAction::Skip);
+        let dest2 = vec![SyncEntry { rel: "a".into(), size: 2, mtime: None }];
+        assert_eq!(plan_sync(&source, &dest2, 2)[0].action, SyncAction::Update);
     }
 }

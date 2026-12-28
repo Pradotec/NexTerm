@@ -389,6 +389,7 @@ async fn sftp_end_to_end() {
             vec![src.to_string_lossy().into_owned()],
             rdir.clone(),
             ConflictPolicy::Skip,
+            false,
         )
         .unwrap();
     let done = wait(&tm, &ids).await;
@@ -406,6 +407,7 @@ async fn sftp_end_to_end() {
             vec![src.to_string_lossy().into_owned()],
             rdir.clone(),
             ConflictPolicy::Skip,
+            false,
         )
         .unwrap();
     let done = wait(&tm, &ids).await;
@@ -419,6 +421,7 @@ async fn sftp_end_to_end() {
             vec![src.join("big.bin").to_string_lossy().into_owned()],
             format!("{rdir}/payload"),
             ConflictPolicy::Rename,
+            false,
         )
         .unwrap();
     let done = wait(&tm, &ids).await;
@@ -434,6 +437,7 @@ async fn sftp_end_to_end() {
             vec![format!("{rdir}/payload")],
             dl.path().to_string_lossy().into_owned(),
             ConflictPolicy::Replace,
+            false,
         )
         .unwrap();
     let done = wait(&tm, &ids).await;
@@ -444,6 +448,162 @@ async fn sftp_end_to_end() {
     // Recursive delete.
     conn.remove(&format!("{rdir}/payload")).await.unwrap();
     assert!(!remote.path().join("payload").exists());
+    conn.close().await;
+}
+
+/// Local SHA-256 of a file, lowercase hex (mirrors the engine's hashing).
+fn sha256_file(path: &std::path::Path) -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    h.update(std::fs::read(path).unwrap());
+    h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Waits for the given transfer ids to leave the active states.
+async fn wait_transfers(
+    tm: &nexterm_lib::transfer::TransferManager,
+    ids: &[String],
+) -> Vec<nexterm_lib::transfer::TransferInfo> {
+    use nexterm_lib::transfer::TransferStatus;
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let done: Vec<_> = tm
+            .list()
+            .into_iter()
+            .filter(|t| ids.contains(&t.id) && !matches!(t.status, TransferStatus::Queued | TransferStatus::Running))
+            .collect();
+        if done.len() == ids.len() {
+            return done;
+        }
+        assert!(Instant::now() < deadline, "transfer timed out");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// Post-transfer SHA-256 verification: a clean upload verifies, and a corrupted
+/// remote copy is detected as a mismatch through the real remote hashing path.
+#[tokio::test(flavor = "multi_thread")]
+async fn sftp_verify_checksum_end_to_end() {
+    use nexterm_lib::sftp::{RemoteConn, SftpConn};
+    use nexterm_lib::transfer::{checksums_match, ConflictPolicy, Direction, TransferManager, TransferStatus};
+
+    let Some(server) = start_sshd() else {
+        eprintln!("sshd not available — skipping SFTP verify test");
+        return;
+    };
+    let db = Db::open_memory().await.unwrap();
+    trust_first(&db, &server).await;
+    let (h, _) = ssh::connect(&db, target(&server, "id_plain", None), None).await.unwrap();
+    let conn =
+        std::sync::Arc::new(SftpConn::open("c1".into(), "s1".into(), "verify".into(), h, Vec::new()).await.unwrap());
+    let rconn = std::sync::Arc::new(RemoteConn::Sftp(conn.clone()));
+
+    let remote = tempfile::tempdir().unwrap();
+    let rdir = remote.path().to_string_lossy().into_owned();
+    let local = tempfile::tempdir().unwrap();
+    let file = local.path().join("report.bin");
+    let payload: Vec<u8> = (0..300_000u32).map(|i| (i * 7 % 253) as u8).collect();
+    std::fs::write(&file, &payload).unwrap();
+
+    // 1. Upload with verification on: completes and is marked verified.
+    let tm = TransferManager::new(None);
+    let ids = tm
+        .enqueue(
+            rconn.clone(),
+            Direction::Upload,
+            vec![file.to_string_lossy().into_owned()],
+            rdir.clone(),
+            ConflictPolicy::Replace,
+            true,
+        )
+        .unwrap();
+    let done = wait_transfers(&tm, &ids).await;
+    assert_eq!(done[0].status, TransferStatus::Completed, "{:?}", done[0].error);
+    assert_eq!(done[0].verified, Some(true), "a matching upload must be marked verified");
+
+    // 2. The server's own hash matches the local file's hash.
+    let remote_path = format!("{rdir}/report.bin");
+    let remote_hash = conn.remote_sha256(&remote_path).await.unwrap();
+    assert_eq!(remote_hash, sha256_file(&file), "remote hash must match the local file");
+    assert_eq!(remote_hash.len(), 64);
+
+    // 3. Corrupt the remote copy: its hash no longer matches — detectable.
+    conn.write_text(&remote_path, b"corrupted contents").await.unwrap();
+    let corrupted_hash = conn.remote_sha256(&remote_path).await.unwrap();
+    assert!(!checksums_match(&corrupted_hash, &sha256_file(&file)), "corruption must be detected as a mismatch");
+
+    conn.close().await;
+}
+
+/// One-way directory sync: plan then run, idempotent second run, size-based
+/// update, and opt-in extraneous deletion.
+#[tokio::test(flavor = "multi_thread")]
+async fn sftp_sync_end_to_end() {
+    use nexterm_lib::sftp::{RemoteConn, SftpConn};
+    use nexterm_lib::transfer::{Direction, TransferManager, TransferStatus};
+
+    let Some(server) = start_sshd() else {
+        eprintln!("sshd not available — skipping SFTP sync test");
+        return;
+    };
+    let db = Db::open_memory().await.unwrap();
+    trust_first(&db, &server).await;
+    let (h, _) = ssh::connect(&db, target(&server, "id_plain", None), None).await.unwrap();
+    let conn =
+        std::sync::Arc::new(SftpConn::open("c1".into(), "s1".into(), "sync".into(), h, Vec::new()).await.unwrap());
+    let rconn = std::sync::Arc::new(RemoteConn::Sftp(conn.clone()));
+    let tm = TransferManager::new(None);
+
+    // Local source tree: a.txt and sub/b.txt.
+    let local = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(local.path().join("sub")).unwrap();
+    std::fs::write(local.path().join("a.txt"), b"alpha").unwrap();
+    std::fs::write(local.path().join("sub/b.txt"), b"bravo").unwrap();
+    let ldir = local.path().to_string_lossy().into_owned();
+
+    let remote = tempfile::tempdir().unwrap();
+    let rdir = remote.path().to_string_lossy().into_owned();
+
+    // 1. First plan: both files are new copies, nothing extraneous.
+    let plan = tm.sync_plan(rconn.clone(), Direction::Upload, ldir.clone(), rdir.clone(), 2).await.unwrap();
+    assert_eq!((plan.to_copy, plan.to_update, plan.extraneous), (2, 0, 0));
+
+    // 2. Run it: one transfer copies both files into place.
+    let res = tm.sync_run(rconn.clone(), Direction::Upload, ldir.clone(), rdir.clone(), false, 2).await.unwrap();
+    assert_eq!(res.to_copy, 2);
+    let done = wait_transfers(&tm, &res.transfer_ids).await;
+    assert_eq!(done[0].status, TransferStatus::Completed, "{:?}", done[0].error);
+    assert_eq!(std::fs::read(remote.path().join("a.txt")).unwrap(), b"alpha");
+    assert_eq!(std::fs::read(remote.path().join("sub/b.txt")).unwrap(), b"bravo");
+
+    // 3. Second run with no changes: nothing to do, no transfer started.
+    let res = tm.sync_run(rconn.clone(), Direction::Upload, ldir.clone(), rdir.clone(), false, 2).await.unwrap();
+    assert_eq!((res.to_copy, res.to_update), (0, 0));
+    assert!(res.transfer_ids.is_empty(), "an identical tree must not start a transfer");
+
+    // 4. Change a file's size: it is planned as an update and re-copied.
+    std::fs::write(local.path().join("a.txt"), b"alpha-extended").unwrap();
+    let plan = tm.sync_plan(rconn.clone(), Direction::Upload, ldir.clone(), rdir.clone(), 2).await.unwrap();
+    assert_eq!((plan.to_copy, plan.to_update), (0, 1));
+    let res = tm.sync_run(rconn.clone(), Direction::Upload, ldir.clone(), rdir.clone(), false, 2).await.unwrap();
+    wait_transfers(&tm, &res.transfer_ids).await;
+    assert_eq!(std::fs::read(remote.path().join("a.txt")).unwrap(), b"alpha-extended");
+
+    // 5. Extraneous file on the destination: left alone by default, removed with
+    //    delete_extraneous. The source files are never touched.
+    std::fs::write(remote.path().join("stale.txt"), b"old").unwrap();
+    let plan = tm.sync_plan(rconn.clone(), Direction::Upload, ldir.clone(), rdir.clone(), 2).await.unwrap();
+    assert_eq!(plan.extraneous, 1);
+    // Safe default: no deletion.
+    let res = tm.sync_run(rconn.clone(), Direction::Upload, ldir.clone(), rdir.clone(), false, 2).await.unwrap();
+    assert_eq!(res.deleted, 0);
+    assert!(remote.path().join("stale.txt").exists(), "safe mirror must not delete by default");
+    // Opt in: the extraneous file is removed, the mirrored files remain.
+    let res = tm.sync_run(rconn.clone(), Direction::Upload, ldir.clone(), rdir.clone(), true, 2).await.unwrap();
+    assert_eq!(res.deleted, 1);
+    assert!(!remote.path().join("stale.txt").exists());
+    assert!(remote.path().join("a.txt").exists() && remote.path().join("sub/b.txt").exists());
+
     conn.close().await;
 }
 

@@ -377,6 +377,61 @@ impl SftpConn {
         f.shutdown().await?;
         self.stat(path).await
     }
+
+    /// Computes the SHA-256 of a remote file as lowercase hex.
+    ///
+    /// Prefers running `sha256sum` (then `shasum -a 256`) over the connection's
+    /// SSH channel — the server hashes its own copy, so only the digest crosses
+    /// the wire. When neither tool is available (or the exec channel is
+    /// unusable), it falls back to streaming the file back over SFTP and hashing
+    /// it locally, which is correct but re-reads the whole file.
+    pub async fn remote_sha256(&self, path: &str) -> AppResult<String> {
+        validate_remote_path(path)?;
+        let quoted = shell_single_quote(path);
+        for tool in ["sha256sum", "shasum -a 256"] {
+            let cmd = format!("{tool} -- {quoted}");
+            // Non-zero exit (tool missing, permission denied) or an exec error
+            // just falls through to the next tool, then the read-back fallback.
+            if let Ok((Some(0), out)) = crate::ssh::exec(&self.handle, &cmd, 8192).await {
+                if let Some(hash) = crate::transfer::parse_sha256sum(&out) {
+                    return Ok(hash);
+                }
+            }
+        }
+        self.remote_sha256_readback(path).await
+    }
+
+    /// Fallback remote hash: reads the file back over SFTP and hashes it here.
+    async fn remote_sha256_readback(&self, path: &str) -> AppResult<String> {
+        use sha2::{Digest, Sha256};
+        let mut f = self.sftp.open(path).await?;
+        let mut hasher = Sha256::new();
+        let mut buf = vec![0u8; 256 * 1024];
+        loop {
+            let n = f.read(&mut buf).await?;
+            if n == 0 {
+                break;
+            }
+            hasher.update(&buf[..n]);
+        }
+        Ok(crate::transfer::hex_encode(&hasher.finalize()))
+    }
+}
+
+/// Wraps a string in POSIX single quotes, safe to pass as one shell word
+/// (every embedded `'` becomes `'\''`). Used to build remote hashing commands.
+pub fn shell_single_quote(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('\'');
+    for ch in s.chars() {
+        if ch == '\'' {
+            out.push_str("'\\''");
+        } else {
+            out.push(ch);
+        }
+    }
+    out.push('\'');
+    out
 }
 
 /// An open remote-filesystem connection: SFTP (over SSH), FTP/FTPS, or an
@@ -577,5 +632,16 @@ mod tests {
         assert_eq!(rparent("/home").as_deref(), Some("/"));
         assert_eq!(rparent("/"), None);
         assert_eq!(rname("/home/u/file.txt"), "file.txt");
+    }
+
+    #[test]
+    fn shell_quoting_is_safe() {
+        assert_eq!(shell_single_quote("/tmp/a.txt"), "'/tmp/a.txt'");
+        assert_eq!(shell_single_quote("a b"), "'a b'");
+        // A single quote is closed, escaped, and reopened.
+        assert_eq!(shell_single_quote("it's"), "'it'\\''s'");
+        // No shell metacharacter can escape the quotes.
+        assert_eq!(shell_single_quote("a;rm -rf /"), "'a;rm -rf /'");
+        assert_eq!(shell_single_quote("$(whoami)"), "'$(whoami)'");
     }
 }

@@ -267,6 +267,9 @@ export function SettingsView() {
               <Row label={t("settings.security.confirmProduction")}>
                 <BoolSetting k="security.confirmProductionConnect" />
               </Row>
+              <Row label={t("settings.security.verifyTransfers")} hint={t("settings.security.verifyTransfersHint")}>
+                <BoolSetting k="transfer.verifyChecksum" />
+              </Row>
               <Row
                 label={t("settings.security.clipboardShare")}
                 hint={t("settings.security.clipboardShareHint")}

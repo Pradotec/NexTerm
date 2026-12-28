@@ -279,6 +279,8 @@ pub fn run() {
             commands::files::editor_save,
             commands::files::transfer_check_conflicts,
             commands::files::transfer_start,
+            commands::files::sftp_sync_plan,
+            commands::files::sftp_sync_run,
             commands::files::transfers_subscribe,
             commands::files::transfer_pause,
             commands::files::transfer_resume,

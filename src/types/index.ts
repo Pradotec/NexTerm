@@ -371,6 +371,34 @@ export interface TransferInfo {
   speed: number;
   startedAt: string | null;
   finishedAt: string | null;
+  /** Integrity verification (SHA-256) was requested (SFTP only). */
+  verify: boolean;
+  /** `true` verified, `false` mismatch (failed), `null` not verified. */
+  verified: boolean | null;
+}
+
+export type SyncAction = "copy" | "update" | "skip" | "extraneous";
+
+export interface SyncPlanItem {
+  rel: string;
+  action: SyncAction;
+  size: number;
+}
+
+export interface SyncSummary {
+  toCopy: number;
+  toUpdate: number;
+  extraneous: number;
+  unchanged: number;
+  bytes: number;
+  items: SyncPlanItem[];
+}
+
+export interface SyncRunResult {
+  transferIds: string[];
+  deleted: number;
+  toCopy: number;
+  toUpdate: number;
 }
 
 export interface TransferRecord {

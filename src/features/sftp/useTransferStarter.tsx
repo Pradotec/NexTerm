@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { api } from "@/lib/ipc";
 import { errorMessage } from "@/lib/errors";
 import { t } from "@/lib/i18n";
+import { useSetting } from "@/stores/settings";
 import type { ConflictPolicy, TransferDirection } from "@/types";
 import { ConflictDialog } from "./dialogs";
 
@@ -15,6 +16,7 @@ export function useTransferStarter(sftpId: string | null, onStarted?: () => void
     names: string[];
     resolve: (p: ConflictPolicy | null) => void;
   } | null>(null);
+  const [verify] = useSetting("transfer.verifyChecksum");
 
   const start = useCallback(
     async (direction: TransferDirection, sources: string[], destDir: string): Promise<string[] | null> => {
@@ -35,6 +37,7 @@ export function useTransferStarter(sftpId: string | null, onStarted?: () => void
           sources,
           destDir,
           conflict: policy,
+          verify,
         });
         onStarted?.();
         return ids;
@@ -45,7 +48,7 @@ export function useTransferStarter(sftpId: string | null, onStarted?: () => void
         return null;
       }
     },
-    [sftpId, onStarted],
+    [sftpId, onStarted, verify],
   );
 
   const dialog = (

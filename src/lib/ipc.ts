@@ -48,6 +48,8 @@ import type {
   TransferDirection,
   TransferInfo,
   TransferRecord,
+  SyncSummary,
+  SyncRunResult,
   Credential,
   CredentialInput,
   DashboardStats,
@@ -246,7 +248,17 @@ export const api = {
     sources: string[];
     destDir: string;
     conflict: ConflictPolicy;
+    verify?: boolean;
   }) => call<string[]>("transfer_start", { request }),
+  sftpSyncPlan: (sftpId: string, direction: TransferDirection, localDir: string, remoteDir: string) =>
+    call<SyncSummary>("sftp_sync_plan", { sftpId, direction, localDir, remoteDir }),
+  sftpSyncRun: (
+    sftpId: string,
+    direction: TransferDirection,
+    localDir: string,
+    remoteDir: string,
+    deleteExtraneous: boolean,
+  ) => call<SyncRunResult>("sftp_sync_run", { sftpId, direction, localDir, remoteDir, deleteExtraneous }),
   async transfersSubscribe(onEvent: (t: TransferInfo) => void) {
     const onEventChannel = await createChannel<TransferInfo>(onEvent);
     return call<TransferInfo[]>("transfers_subscribe", { onEvent: onEventChannel });

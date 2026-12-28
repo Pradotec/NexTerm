@@ -224,6 +224,7 @@ function runTransfer(t: TransferInfo, node: Node, destRoot: Node, destDir: strin
       t.filesDone = t.filesTotal;
       t.speed = 0;
       t.finishedAt = new Date().toISOString();
+      if (t.verify) t.verified = true;
     }
     emit();
     if (t.status === "running") setTimeout(step, 120);
@@ -332,7 +333,7 @@ export const fileHandlers: Record<string, Handler> = {
     return (sources as string[]).map((s) => split(s).pop()!).filter((n) => d?.children?.has(n));
   },
   transfer_start: ({ request }) => {
-    const { sftpId, direction, sources, destDir, conflict } = request;
+    const { sftpId, direction, sources, destDir, conflict, verify } = request;
     const srcRoot = direction === "upload" ? local : remote;
     const destRoot = direction === "upload" ? remote : local;
     return (sources as string[]).map((src) => {
@@ -343,12 +344,68 @@ export const fileHandlers: Record<string, Handler> = {
         id, sftpId, sessionId: "", direction, name, source: src, destination: join(destDir, name),
         totalBytes: Math.max(1, totalSize(node)), transferredBytes: 0, filesTotal: node.dir ? 3 : 1, filesDone: 0,
         filesSkipped: 0, currentFile: src, status: "queued", error: null, speed: 0,
-        startedAt: new Date().toISOString(), finishedAt: null,
+        startedAt: new Date().toISOString(), finishedAt: null, verify: !!verify, verified: null,
       };
       transfers.set(id, t);
       runTransfer(t, node, destRoot, destDir, name, conflict);
       return id;
     });
+  },
+  sftp_sync_plan: ({ sftpId, direction, localDir, remoteDir }) => {
+    const srcRoot = direction === "upload" ? local : rootFor(sftpId);
+    const destRoot = direction === "upload" ? rootFor(sftpId) : local;
+    const srcDir = lookup(srcRoot, direction === "upload" ? localDir : remoteDir);
+    const dstDir = lookup(destRoot, direction === "upload" ? remoteDir : localDir);
+    const items: Array<{ rel: string; action: string; size: number }> = [];
+    let toCopy = 0, toUpdate = 0, extraneous = 0, unchanged = 0, bytes = 0;
+    for (const [name, n] of srcDir?.children ?? new Map()) {
+      if (n.dir) continue;
+      const other = dstDir?.children?.get(name);
+      if (!other) {
+        items.push({ rel: name, action: "copy", size: n.size ?? 0 });
+        toCopy++;
+        bytes += n.size ?? 0;
+      } else if ((other.size ?? 0) !== (n.size ?? 0)) {
+        items.push({ rel: name, action: "update", size: n.size ?? 0 });
+        toUpdate++;
+        bytes += n.size ?? 0;
+      } else {
+        items.push({ rel: name, action: "skip", size: n.size ?? 0 });
+        unchanged++;
+      }
+    }
+    for (const [name, n] of dstDir?.children ?? new Map()) {
+      if (!n.dir && !srcDir?.children?.has(name)) {
+        items.push({ rel: name, action: "extraneous", size: n.size ?? 0 });
+        extraneous++;
+      }
+    }
+    items.sort((a, b) => a.rel.localeCompare(b.rel));
+    return { toCopy, toUpdate, extraneous, unchanged, bytes, items };
+  },
+  sftp_sync_run: ({ sftpId, direction, localDir, remoteDir, deleteExtraneous }) => {
+    const plan = (fileHandlers.sftp_sync_plan as Handler)({ sftpId, direction, localDir, remoteDir }) as {
+      toCopy: number;
+      toUpdate: number;
+      items: Array<{ rel: string; action: string }>;
+    };
+    const srcRoot = direction === "upload" ? local : rootFor(sftpId);
+    const destRoot = direction === "upload" ? rootFor(sftpId) : local;
+    const srcBase = direction === "upload" ? localDir : remoteDir;
+    const destBase = direction === "upload" ? remoteDir : localDir;
+    const transferIds: string[] = [];
+    let deleted = 0;
+    for (const it of plan.items) {
+      if (it.action === "copy" || it.action === "update") {
+        const n = lookup(srcRoot, join(srcBase, it.rel));
+        const destDirNode = mkdirp(destRoot, destBase);
+        if (n) destDirNode.children!.set(it.rel, clone(n));
+      } else if (it.action === "extraneous" && deleteExtraneous) {
+        remove(destRoot, join(destBase, it.rel));
+        deleted++;
+      }
+    }
+    return { transferIds, deleted, toCopy: plan.toCopy, toUpdate: plan.toUpdate };
   },
   transfers_subscribe: ({ onEvent }) => {
     subscriber = onEvent as Channel;
@@ -385,7 +442,7 @@ export const fileHandlers: Record<string, Handler> = {
 
 /** Seeds a few transfers in various states (UI previews only). */
 export function seedPreviewTransfers(sftpId: string) {
-  const base = { sftpId, sessionId: "", filesSkipped: 0, currentFile: null, error: null, finishedAt: null, startedAt: new Date().toISOString() };
+  const base = { sftpId, sessionId: "", filesSkipped: 0, currentFile: null, error: null, finishedAt: null, startedAt: new Date().toISOString(), verify: false, verified: null };
   const items: TransferInfo[] = [
     { ...base, id: "p1", direction: "download", name: "db-2026-12-08.sql.gz", source: "/home/deploy/backups/db-2026-12-08.sql.gz", destination: "/home/user/Downloads/db-2026-12-08.sql.gz", totalBytes: 186_011_648, transferredBytes: 121_634_816, filesTotal: 1, filesDone: 0, status: "running", speed: 23_800_000 },
     { ...base, id: "p2", direction: "upload", name: "infra", source: "/home/user/projects/infra", destination: "/home/deploy/infra", totalBytes: 4_210_000, transferredBytes: 4_210_000, filesTotal: 14, filesDone: 14, status: "completed", speed: 0 },

@@ -1,6 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
-import { Columns2, HardDrive, Loader2, PanelBottom, PlugZap, RectangleHorizontal, Server } from "lucide-react";
+import {
+  ArrowLeftRight,
+  Columns2,
+  FolderSync,
+  HardDrive,
+  Loader2,
+  PanelBottom,
+  PlugZap,
+  RectangleHorizontal,
+  Server,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/misc";
@@ -19,6 +29,7 @@ import { TransferPanel } from "./TransferPanel";
 import { PermissionsDialog, PropertiesDialog } from "./dialogs";
 import { uploadDropped } from "./osDrop";
 import { useTransferStarter } from "./useTransferStarter";
+import { SyncDialog, type SyncRequest } from "./SyncDialog";
 
 type Status = "connecting" | "connected" | "error" | "cancelled";
 
@@ -32,6 +43,7 @@ export function SftpView({ tab }: { tab: Tab }) {
   const [showTransfers, setShowTransfers] = useState(true);
   const [permEntry, setPermEntry] = useState<{ entry: FileEntry; remote: boolean } | null>(null);
   const [propsEntry, setPropsEntry] = useState<FileEntry | null>(null);
+  const [syncReq, setSyncReq] = useState<SyncRequest | null>(null);
   const [localRefresh, setLocalRefresh] = useState(0);
   const [remoteRefresh, setRemoteRefresh] = useState(0);
   const localPath = useRef<string>("");
@@ -113,6 +125,14 @@ export function SftpView({ tab }: { tab: Tab }) {
     }
   };
 
+  const startSync = (direction: "upload" | "download") => {
+    setSyncReq({
+      direction,
+      localDir: localPath.current || localHome || "/",
+      remoteDir: remotePath.current || info?.home || "/",
+    });
+  };
+
   if (status !== "connected" || !info || !rfs || !localHome) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 text-fg-2">
@@ -186,6 +206,31 @@ export function SftpView({ tab }: { tab: Tab }) {
         <span className="font-medium">{info.title}</span>
         <span className="text-muted uppercase">{info.protocol}</span>
         <div className="ml-auto flex items-center gap-0.5">
+          {!singlePane && (
+            <>
+              <Tooltip content={t("sync.tipUpload")}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-6 gap-1 text-[0.78rem]"
+                  onClick={() => startSync("upload")}
+                >
+                  <FolderSync className="size-3.5" /> {t("sync.toRemote")}
+                </Button>
+              </Tooltip>
+              <Tooltip content={t("sync.tipDownload")}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-6 gap-1 text-[0.78rem]"
+                  onClick={() => startSync("download")}
+                >
+                  <ArrowLeftRight className="size-3.5" /> {t("sync.toLocal")}
+                </Button>
+              </Tooltip>
+              <span className="mx-1 h-4 w-px bg-border" />
+            </>
+          )}
           <Tooltip content={singlePane ? t("sftpview.dualPane") : t("sftpview.singlePane")}>
             <Button variant="ghost" size="icon-sm" aria-label={t("sftpview.toggleSinglePane")} onClick={() => setSinglePane((v) => !v)}>
               {singlePane ? <Columns2 /> : <RectangleHorizontal />}
@@ -243,6 +288,16 @@ export function SftpView({ tab }: { tab: Tab }) {
         onClose={() => setPermEntry(null)}
       />
       <PropertiesDialog entry={propsEntry} onClose={() => setPropsEntry(null)} />
+      <SyncDialog
+        sftpId={info.id}
+        request={syncReq}
+        onClose={() => setSyncReq(null)}
+        onStarted={() => {
+          setShowTransfers(true);
+          setLocalRefresh((n) => n + 1);
+          setRemoteRefresh((n) => n + 1);
+        }}
+      />
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { ArrowDownToLine, ArrowUpFromLine, Pause, Play, RotateCcw, X, Trash } from "lucide-react";
+import { ArrowDownToLine, ArrowUpFromLine, Pause, Play, RotateCcw, Shield, ShieldAlert, ShieldCheck, X, Trash } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/misc";
@@ -40,6 +40,29 @@ function act(fn: () => Promise<void>) {
   fn().catch((e) => toast.error(errorMessage(e)));
 }
 
+/** Shows the SHA-256 verification state for a transfer that requested it. */
+function VerifyBadge({ t }: { t: TransferInfo }) {
+  const T = useT();
+  if (!t.verify) return null;
+  if (t.verified === true)
+    return (
+      <Tooltip content={T("transfer.verifyOk")}>
+        <ShieldCheck className="size-3.5 shrink-0 text-success" aria-label={T("transfer.verifyOk")} />
+      </Tooltip>
+    );
+  if (t.verified === false)
+    return (
+      <Tooltip content={T("transfer.verifyFail")}>
+        <ShieldAlert className="size-3.5 shrink-0 text-error" aria-label={T("transfer.verifyFail")} />
+      </Tooltip>
+    );
+  return (
+    <Tooltip content={T("transfer.verifyPending")}>
+      <Shield className="size-3.5 shrink-0 text-muted" aria-label={T("transfer.verifyPending")} />
+    </Tooltip>
+  );
+}
+
 function Row({ t, compact }: { t: TransferInfo; compact?: boolean }) {
   const T = useT();
   const pct = t.totalBytes > 0 ? Math.min(100, (t.transferredBytes / t.totalBytes) * 100) : t.status === "completed" ? 100 : 0;
@@ -59,7 +82,10 @@ function Row({ t, compact }: { t: TransferInfo; compact?: boolean }) {
         <ArrowDownToLine className="size-3.5 text-success" aria-label={T("files.download")} />
       )}
       <div className="min-w-0">
-        <div className="truncate font-medium text-fg">{t.name}</div>
+        <div className="flex items-center gap-1">
+          <span className="truncate font-medium text-fg">{t.name}</span>
+          <VerifyBadge t={t} />
+        </div>
         <div className="truncate text-[0.74rem] text-muted">
           {t.filesTotal > 1 ? T("transfer.filesProgress", { done: t.filesDone, total: t.filesTotal }) : ""}
           {t.filesSkipped > 0 ? T("transfer.skipped", { count: t.filesSkipped }) : ""}

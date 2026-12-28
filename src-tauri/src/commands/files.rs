@@ -456,6 +456,9 @@ pub struct TransferRequest {
     pub sources: Vec<String>,
     pub dest_dir: String,
     pub conflict: ConflictPolicy,
+    /// Verify each file's SHA-256 after transfer (SFTP only; off by default).
+    #[serde(default)]
+    pub verify: bool,
 }
 
 /// Returns the names that already exist at the destination, so the user
@@ -493,7 +496,46 @@ pub async fn transfer_check_conflicts(
 #[tauri::command]
 pub async fn transfer_start(state: State<'_, AppState>, request: TransferRequest) -> AppResult<Vec<String>> {
     let conn = state.sftp.get(&request.sftp_id)?;
-    state.transfers.enqueue(conn, request.direction, request.sources, request.dest_dir, request.conflict)
+    state.transfers.enqueue(
+        conn,
+        request.direction,
+        request.sources,
+        request.dest_dir,
+        request.conflict,
+        request.verify,
+    )
+}
+
+/// Default mtime tolerance for sync comparisons (seconds): covers FAT's 2 s
+/// resolution and small clock skew between the two machines.
+const SYNC_MTIME_TOLERANCE_SECS: i64 = 2;
+
+/// Computes a one-way sync plan (no files changed), for the confirm dialog.
+#[tauri::command]
+pub async fn sftp_sync_plan(
+    state: State<'_, AppState>,
+    sftp_id: String,
+    direction: Direction,
+    local_dir: String,
+    remote_dir: String,
+) -> AppResult<crate::transfer::SyncSummary> {
+    let conn = state.sftp.get(&sftp_id)?;
+    state.transfers.sync_plan(conn, direction, local_dir, remote_dir, SYNC_MTIME_TOLERANCE_SECS).await
+}
+
+/// Runs a one-way sync through the transfer queue. `delete_extraneous` (opt-in)
+/// removes destination files missing from the source.
+#[tauri::command]
+pub async fn sftp_sync_run(
+    state: State<'_, AppState>,
+    sftp_id: String,
+    direction: Direction,
+    local_dir: String,
+    remote_dir: String,
+    delete_extraneous: bool,
+) -> AppResult<crate::transfer::SyncRunResult> {
+    let conn = state.sftp.get(&sftp_id)?;
+    state.transfers.sync_run(conn, direction, local_dir, remote_dir, delete_extraneous, SYNC_MTIME_TOLERANCE_SECS).await
 }
 
 #[tauri::command]

@@ -8,6 +8,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ## [0.7.0] — 2026-12-28
 
 ### Added
+- **SFTP checksum verify:** an optional "Verify transfers" setting that compares the SHA-256 of each transferred file (remote hash computed over SSH) and flags any mismatch, without deleting the file.
+- **Directory sync:** one-way mirror in the dual-pane explorer (local↔remote), copying only missing/changed files after a confirmation that summarises what will change; deleting extraneous files is strictly opt-in.
 - **Quick connect:** type `user@host:port` (Ctrl+Shift+Q or the command palette) to connect on the spot without building a session first; the connection is saved under a "Quick connections" folder.
 - **Multi-hop ProxyJump:** chain several jump hosts to reach a target (ordered add/remove/reorder in the session editor; each hop is a saved SSH session or inline host). Every hop's host key is verified, and `~/.ssh/config` `ProxyJump a,b,c` imports as a full chain. The old single bastion still works.
 - **SSH compression:** an optional per-session zlib compression toggle (negotiated only if the server offers it).
