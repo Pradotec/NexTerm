@@ -281,6 +281,30 @@ export interface MobaImportReport {
   skipped: string[];
 }
 
+export interface PuttyPreviewHost {
+  key: string;
+  name: string;
+  protocol: string;
+  host: string;
+  port: number | null;
+  username: string | null;
+  hasKey: boolean;
+  compression: boolean;
+  existing: boolean;
+  supported: boolean;
+  unsupported: string[];
+}
+
+export interface PuttyPreview {
+  path: string;
+  hosts: PuttyPreviewHost[];
+}
+
+export interface PuttyImportReport {
+  sessions: number;
+  skipped: string[];
+}
+
 export interface BulkSessionUpdate {
   folderId?: string | null;
   environment?: Environment;

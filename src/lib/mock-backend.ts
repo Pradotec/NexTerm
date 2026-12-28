@@ -196,6 +196,44 @@ const handlers: Record<string, Handler> = {
     const n = (keys as string[]).filter((k) => !k.endsWith("Legacy FTP")).length;
     return { folders: 1, sessions: n, passwords: n, passwordsFailed: 0, skipped: [] };
   },
+  putty_preview: ({ path }) => ({
+    path: path as string,
+    hosts: [
+      { key: "Web Server", name: "Web Server", protocol: "ssh", host: "192.0.2.10", port: 22, username: "deploy", hasKey: true, compression: true, existing: false, supported: true, unsupported: ["PuTTY .ppk key (add it in the key manager after import)"] },
+      { key: "Old Box", name: "Old Box", protocol: "telnet", host: "10.0.0.9", port: 23, username: null, hasKey: false, compression: false, existing: false, supported: true, unsupported: [] },
+      { key: "Bare", name: "Bare", protocol: "unsupported", host: "example.test", port: null, username: null, hasKey: false, compression: false, existing: false, supported: false, unsupported: ["protocol 'raw' is not supported by NexTerm"] },
+    ],
+  }),
+  putty_import: ({ keys, folderId }) => {
+    let sessions = 0;
+    const skipped: string[] = [];
+    const supported: Record<string, { protocol: string; host: string; port: number | null; username: string | null; hasKey: boolean }> = {
+      "Web Server": { protocol: "ssh", host: "192.0.2.10", port: 22, username: "deploy", hasKey: true },
+      "Old Box": { protocol: "telnet", host: "10.0.0.9", port: 23, username: null, hasKey: false },
+    };
+    for (const key of keys as string[]) {
+      const s = supported[key];
+      if (!s) {
+        skipped.push(`${key}: unsupported protocol 'raw'`);
+        continue;
+      }
+      handlers.create_session({
+        input: {
+          ...emptySessionInput(),
+          name: key,
+          protocol: s.protocol,
+          host: s.host,
+          port: s.port,
+          username: s.username,
+          authMethod: s.hasKey ? "key" : "password",
+          folderId: folderId ?? null,
+          tags: ["putty"],
+        },
+      });
+      sessions++;
+    }
+    return { sessions, skipped };
+  },
   list_folders: () => mockState.folders,
   create_folder: ({ input }) => {
     if (!String(input.name).trim()) fail("validation", "folder name is required");

@@ -59,6 +59,8 @@ import type {
   ImportReport,
   MobaPreview,
   MobaImportReport,
+  PuttyPreview,
+  PuttyImportReport,
   SshConfigPreview,
   KnownHost,
   Session,
@@ -104,6 +106,9 @@ export const api = {
   mobaxtermPreview: (path: string) => call<MobaPreview>("mobaxterm_preview", { path }),
   mobaxtermImport: (path: string, keys: string[], folderId: string | null, masterPassword: string | null) =>
     call<MobaImportReport>("mobaxterm_import", { path, keys, folderId, masterPassword }),
+  puttyPreview: (path: string) => call<PuttyPreview>("putty_preview", { path }),
+  puttyImport: (path: string, keys: string[], folderId: string | null) =>
+    call<PuttyImportReport>("putty_import", { path, keys, folderId }),
 
   // Folders
   listFolders: () => call<Folder[]>("list_folders"),

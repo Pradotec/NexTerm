@@ -10,6 +10,7 @@ pub mod maintenance;
 pub mod mobaxterm;
 pub mod mounts;
 pub mod network;
+pub mod putty;
 pub mod remote;
 pub mod sessions;
 pub mod settings;

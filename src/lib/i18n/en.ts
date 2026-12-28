@@ -108,6 +108,7 @@ export const en = {
   "sidebar.exportSessions": "Export sessions…",
   "sidebar.importSshConfig": "Import from ~/.ssh/config…",
   "sidebar.importMoba": "Import from MobaXterm…",
+  "sidebar.importPutty": "Import from PuTTY…",
   "sidebar.exportSshConfig": "Export as SSH config…",
   "sidebar.loading": "Loading…",
   "sidebar.selectedCount": "{count} selected",
@@ -828,6 +829,32 @@ export const en = {
   "moba.failed": "Import failed",
   "moba.pwFailedCheck": "{count} password(s) could not be decrypted — check the master password.",
   "moba.pwFailedEnter": "{count} session(s) have a saved password — enter the master password to import it.",
+
+  // --- PuTTY import ---
+  "putty.title": "Import from PuTTY",
+  "putty.description": "Saved sessions from a PuTTY registry export (.reg). PuTTY stores no passwords in the registry; nothing in the file is run.",
+  "putty.configFile": "PuTTY registry export (.reg)",
+  "putty.load": "Load",
+  "putty.pickTitle": "Choose a PuTTY .reg file",
+  "putty.browse": "Browse for a .reg file",
+  "putty.noSessions": "No PuTTY sessions found in this file.",
+  "putty.selectAll": "Select all importable sessions",
+  "putty.colSession": "Session",
+  "putty.colType": "Type",
+  "putty.colAddress": "Address",
+  "putty.colUser": "User",
+  "putty.importAria": "Import {name}",
+  "putty.hasKey": "References a private key file",
+  "putty.compression": "Compression enabled",
+  "putty.alreadyPresent": "Already in NexTerm",
+  "putty.empty":
+    "Export your PuTTY sessions to a .reg file (regedit → HKEY_CURRENT_USER\\Software\\SimonTatham\\PuTTY\\Sessions → Export) to see what can be imported.",
+  "putty.putIn": "Put the new sessions in",
+  "putty.note":
+    "PuTTY keeps session passwords out of the registry, so none are imported. A referenced .ppk key is linked by path only — PuTTY key files are not converted; add the key in the SSH key manager after import.",
+  "putty.importSessions": "Import {count} session|Import {count} sessions",
+  "putty.imported": "Imported {count} session(s) from PuTTY",
+  "putty.failed": "Import failed",
 
   // --- Maintenance (backup, update, crash, error boundary) ---
   "maint.cannotRestore": "Cannot restore this file",

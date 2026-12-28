@@ -17,6 +17,7 @@ pub mod models;
 pub mod monitoring;
 pub mod mount;
 pub mod network;
+pub mod putty;
 pub mod rdp;
 pub mod s3;
 pub mod security;
@@ -216,6 +217,8 @@ pub fn run() {
             commands::sessions::ssh_config_export,
             commands::mobaxterm::mobaxterm_preview,
             commands::mobaxterm::mobaxterm_import,
+            commands::putty::putty_preview,
+            commands::putty::putty_import,
             commands::sessions::import_sessions,
             commands::folders::list_folders,
             commands::folders::create_folder,

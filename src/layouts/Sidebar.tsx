@@ -37,6 +37,7 @@ import { DropdownMenu } from "@/components/ui/menu";
 import { SessionTree } from "@/features/sessions/SessionTree";
 import { SshConfigImportDialog } from "@/features/sessions/SshConfigImport";
 import { MobaXtermImportDialog } from "@/features/sessions/MobaXtermImport";
+import { PuttyImportDialog } from "@/features/sessions/PuttyImport";
 import { openLocalShell } from "@/features/sessions/connect";
 import { pickOpenJson, pickSaveJson } from "@/lib/dialogs";
 import { errorMessage } from "@/lib/errors";
@@ -164,6 +165,7 @@ export function Sidebar({
   };
   const [sshImportOpen, setSshImportOpen] = useState(false);
   const [mobaImportOpen, setMobaImportOpen] = useState(false);
+  const [puttyImportOpen, setPuttyImportOpen] = useState(false);
   const exportSshConfig = async () => {
     const { pickSavePath } = await import("@/lib/dialogs");
     const path = await pickSavePath("config", "Export SSH sessions as an OpenSSH config");
@@ -235,6 +237,7 @@ export function Sidebar({
       )}
       <SshConfigImportDialog open={sshImportOpen} onOpenChange={setSshImportOpen} />
       <MobaXtermImportDialog open={mobaImportOpen} onOpenChange={setMobaImportOpen} />
+      <PuttyImportDialog open={puttyImportOpen} onOpenChange={setPuttyImportOpen} />
       </div>
     );
   }
@@ -269,6 +272,7 @@ export function Sidebar({
       <div className="flex min-w-0 flex-1 flex-col">{body(true)}</div>
       <SshConfigImportDialog open={sshImportOpen} onOpenChange={setSshImportOpen} />
       <MobaXtermImportDialog open={mobaImportOpen} onOpenChange={setMobaImportOpen} />
+      <PuttyImportDialog open={puttyImportOpen} onOpenChange={setPuttyImportOpen} />
     </nav>
   );
 
@@ -363,6 +367,7 @@ export function Sidebar({
             { separator: true },
             { label: t("sidebar.importSshConfig"), icon: <FileCode2 />, onSelect: () => setSshImportOpen(true) },
             { label: t("sidebar.importMoba"), icon: <FileCode2 />, onSelect: () => setMobaImportOpen(true) },
+            { label: t("sidebar.importPutty"), icon: <FileCode2 />, onSelect: () => setPuttyImportOpen(true) },
             { label: t("sidebar.exportSshConfig"), icon: <FileCode2 />, onSelect: exportSshConfig },
           ]}
         >

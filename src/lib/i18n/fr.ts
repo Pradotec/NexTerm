@@ -109,6 +109,7 @@ export const fr: Record<MessageKey, string> = {
   "sidebar.exportSessions": "Exporter des sessions…",
   "sidebar.importSshConfig": "Importer depuis ~/.ssh/config…",
   "sidebar.importMoba": "Importer depuis MobaXterm…",
+  "sidebar.importPutty": "Importer depuis PuTTY…",
   "sidebar.exportSshConfig": "Exporter en config SSH…",
   "sidebar.loading": "Chargement…",
   "sidebar.selectedCount": "{count} sélectionnée(s)",
@@ -845,6 +846,32 @@ export const fr: Record<MessageKey, string> = {
   "moba.pwFailedCheck": "{count} mot(s) de passe n’ont pas pu être déchiffrés — vérifiez le mot de passe maître.",
   "moba.pwFailedEnter":
     "{count} session(s) ont un mot de passe enregistré — saisissez le mot de passe maître pour l’importer.",
+
+  // --- Import PuTTY ---
+  "putty.title": "Importer depuis PuTTY",
+  "putty.description": "Sessions enregistrées depuis un export du registre PuTTY (.reg). PuTTY ne stocke aucun mot de passe dans le registre ; rien dans le fichier n’est exécuté.",
+  "putty.configFile": "Export du registre PuTTY (.reg)",
+  "putty.load": "Charger",
+  "putty.pickTitle": "Choisir un fichier PuTTY .reg",
+  "putty.browse": "Parcourir pour un fichier .reg",
+  "putty.noSessions": "Aucune session PuTTY trouvée dans ce fichier.",
+  "putty.selectAll": "Tout sélectionner (sessions importables)",
+  "putty.colSession": "Session",
+  "putty.colType": "Type",
+  "putty.colAddress": "Adresse",
+  "putty.colUser": "Utilisateur",
+  "putty.importAria": "Importer {name}",
+  "putty.hasKey": "Référence un fichier de clé privée",
+  "putty.compression": "Compression activée",
+  "putty.alreadyPresent": "Déjà dans NexTerm",
+  "putty.empty":
+    "Exportez vos sessions PuTTY dans un fichier .reg (regedit → HKEY_CURRENT_USER\\Software\\SimonTatham\\PuTTY\\Sessions → Exporter) pour voir ce qui peut être importé.",
+  "putty.putIn": "Placer les nouvelles sessions dans",
+  "putty.note":
+    "PuTTY ne conserve pas les mots de passe de session dans le registre ; aucun n’est donc importé. Une clé .ppk référencée n’est liée que par son chemin — les fichiers de clé PuTTY ne sont pas convertis ; ajoutez la clé dans le gestionnaire de clés SSH après l’import.",
+  "putty.importSessions": "Importer {count} session|Importer {count} sessions",
+  "putty.imported": "{count} session(s) importée(s) depuis PuTTY",
+  "putty.failed": "Échec de l’import",
 
   // --- Maintenance ---
   "maint.cannotRestore": "Impossible de restaurer ce fichier",
