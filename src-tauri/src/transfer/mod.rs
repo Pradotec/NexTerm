@@ -7,15 +7,13 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
 use std::sync::{Arc, Mutex};
-use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
 use russh_sftp::protocol::OpenFlags;
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWriteExt, ReadBuf};
+use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 use tokio::sync::watch;
 
 use crate::database::Db;
@@ -40,6 +38,10 @@ const MAX_CONCURRENT: usize = 3;
 const MIN_CONCURRENT: u64 = 1;
 const MAX_CONCURRENT_LIMIT: u64 = 16;
 const MAX_ITEMS: usize = 200_000;
+/// How many times one S3 multipart part is retried before the upload fails.
+const S3_PART_MAX_RETRIES: u32 = 3;
+/// Base backoff between S3 part retries (doubled each attempt).
+const S3_RETRY_BASE_DELAY_MS: u64 = 500;
 
 /// Reads `transfer.maxConcurrent` from a settings map, clamped to
 /// `[MIN_CONCURRENT, MAX_CONCURRENT_LIMIT]`, defaulting to [`MAX_CONCURRENT`].
@@ -636,6 +638,154 @@ impl TransferManager {
         Ok(SyncRunResult { transfer_ids, deleted, to_copy: summary.to_copy, to_update: summary.to_update })
     }
 
+    /// Computes a two-way sync plan (no changes) between a local and a remote
+    /// directory, for the pre-sync confirmation and conflict review. Uses the
+    /// pure [`plan_sync_bidi`] diff with no baseline (newer-wins, tie =
+    /// conflict).
+    pub async fn sync_plan_bidi(
+        &self,
+        conn: Arc<RemoteConn>,
+        local_root: String,
+        remote_root: String,
+        mtime_tolerance: i64,
+    ) -> AppResult<BidiSummary> {
+        let local = walk_local(&crate::filesystem::require_absolute(&local_root)?).await?;
+        let remote = walk_remote(&conn, &remote_root).await?;
+        Ok(BidiSummary::from_plan(plan_sync_bidi(&local, &remote, None, mtime_tolerance)))
+    }
+
+    /// Runs a two-way sync: pushes local-only/newer files to the remote, pulls
+    /// remote-only/newer files to the local side, and resolves each conflict per
+    /// the caller's chosen [`ConflictResolution`] (defaulting to Skip for any
+    /// conflict the caller did not resolve). **Never deletes anything** — a file
+    /// missing on one side is copied there, and "keep both" copies each side's
+    /// version to the other under a free name, so no data is lost. Copies run
+    /// through the normal transfer queue (one upload job and/or one download job).
+    pub async fn sync_run_bidi(
+        &self,
+        conn: Arc<RemoteConn>,
+        local_root: String,
+        remote_root: String,
+        resolutions: HashMap<String, ConflictResolution>,
+        mtime_tolerance: i64,
+    ) -> AppResult<BidiRunResult> {
+        use std::collections::BTreeSet;
+        let local = walk_local(&crate::filesystem::require_absolute(&local_root)?).await?;
+        let remote = walk_remote(&conn, &remote_root).await?;
+        let plan = plan_sync_bidi(&local, &remote, None, mtime_tolerance);
+
+        let mut up_files: Vec<Item> = Vec::new();
+        let mut down_files: Vec<Item> = Vec::new();
+        let mut up_dirs: BTreeSet<String> = BTreeSet::new();
+        let mut down_dirs: BTreeSet<String> = BTreeSet::new();
+        let (mut up_bytes, mut down_bytes) = (0u64, 0u64);
+        let (mut pushed, mut pulled, mut conflicts, mut skipped) = (0u64, 0u64, 0u64, 0u64);
+
+        // Endpoints used only to find a free name for "keep both" copies.
+        let up_ep = Endpoints { conn: conn.clone(), direction: Direction::Upload, limiter: self.limiter.clone() };
+        let down_ep = Endpoints { conn: conn.clone(), direction: Direction::Download, limiter: self.limiter.clone() };
+
+        // Registers a local→remote copy of `rel` at `remote_dst` (its own name,
+        // or a renamed one for keep-both), creating parent dirs on the remote.
+        macro_rules! push_item {
+            ($rel:expr, $dst:expr, $size:expr) => {{
+                for anc in ancestor_dirs($rel) {
+                    up_dirs.insert(anc);
+                }
+                up_files.push(Item { src: join_local(&local_root, $rel)?, dst: $dst, is_dir: false, size: $size });
+                up_bytes += $size;
+            }};
+        }
+        macro_rules! pull_item {
+            ($rel:expr, $dst:expr, $size:expr) => {{
+                for anc in ancestor_dirs($rel) {
+                    down_dirs.insert(anc);
+                }
+                down_files.push(Item { src: join_remote(&remote_root, $rel)?, dst: $dst, is_dir: false, size: $size });
+                down_bytes += $size;
+            }};
+        }
+
+        for it in &plan {
+            match it.action {
+                BidiAction::Push => {
+                    push_item!(&it.rel, join_remote(&remote_root, &it.rel)?, it.local_size.unwrap_or(0));
+                    pushed += 1;
+                }
+                BidiAction::Pull => {
+                    pull_item!(&it.rel, join_local(&local_root, &it.rel)?, it.remote_size.unwrap_or(0));
+                    pulled += 1;
+                }
+                BidiAction::Skip => skipped += 1,
+                BidiAction::Conflict => {
+                    conflicts += 1;
+                    match resolutions.get(&it.rel).copied().unwrap_or(ConflictResolution::Skip) {
+                        ConflictResolution::Local => {
+                            push_item!(&it.rel, join_remote(&remote_root, &it.rel)?, it.local_size.unwrap_or(0));
+                        }
+                        ConflictResolution::Remote => {
+                            pull_item!(&it.rel, join_local(&local_root, &it.rel)?, it.remote_size.unwrap_or(0));
+                        }
+                        ConflictResolution::Both => {
+                            // Keep both: the remote version lands next to the local
+                            // one under a free name, and vice-versa. Nothing is
+                            // overwritten, so neither side's data is lost.
+                            let local_dst = down_ep.free_name(&join_local(&local_root, &it.rel)?).await?;
+                            pull_item!(&it.rel, local_dst, it.remote_size.unwrap_or(0));
+                            let remote_dst = up_ep.free_name(&join_remote(&remote_root, &it.rel)?).await?;
+                            push_item!(&it.rel, remote_dst, it.local_size.unwrap_or(0));
+                        }
+                        ConflictResolution::Skip => {}
+                    }
+                }
+            }
+        }
+
+        let mut transfer_ids = Vec::new();
+        if !up_files.is_empty() {
+            let mut plan: Vec<Item> = up_dirs
+                .iter()
+                .map(|rel| {
+                    join_remote(&remote_root, rel).map(|dst| Item { src: String::new(), dst, is_dir: true, size: 0 })
+                })
+                .collect::<AppResult<Vec<_>>>()?;
+            plan.sort_by_key(|a| a.dst.len());
+            let files_total = up_files.len() as u64;
+            plan.extend(up_files);
+            transfer_ids.push(self.start_planned_job(
+                conn.clone(),
+                Direction::Upload,
+                local_root.clone(),
+                remote_root.clone(),
+                plan,
+                up_bytes,
+                files_total,
+            ));
+        }
+        if !down_files.is_empty() {
+            let mut plan: Vec<Item> = down_dirs
+                .iter()
+                .map(|rel| {
+                    join_local(&local_root, rel).map(|dst| Item { src: String::new(), dst, is_dir: true, size: 0 })
+                })
+                .collect::<AppResult<Vec<_>>>()?;
+            plan.sort_by_key(|a| a.dst.len());
+            let files_total = down_files.len() as u64;
+            plan.extend(down_files);
+            transfer_ids.push(self.start_planned_job(
+                conn,
+                Direction::Download,
+                remote_root.clone(),
+                local_root.clone(),
+                plan,
+                down_bytes,
+                files_total,
+            ));
+        }
+
+        Ok(BidiRunResult { transfer_ids, pushed, pulled, conflicts, skipped })
+    }
+
     /// Starts a transfer job from a pre-built plan (used by sync). Conflicts are
     /// resolved with Replace so changed files are overwritten.
     #[allow(clippy::too_many_arguments)]
@@ -910,6 +1060,166 @@ pub struct SyncRunResult {
     pub to_update: u64,
 }
 
+// ------------------------------------------------------ bidirectional sync ---
+
+/// What a two-way sync decided for one path. **Never a delete:** two-way sync
+/// only ever copies, so no file is lost on either side.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BidiAction {
+    /// New or newer on the local side → copy local→remote.
+    Push,
+    /// New or newer on the remote side → copy remote→local.
+    Pull,
+    /// Both sides changed and the two differ → the user must resolve.
+    Conflict,
+    /// Already identical → nothing to do.
+    Skip,
+}
+
+/// How the user chose to resolve one conflict.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ConflictResolution {
+    /// Keep the local version (push, overwriting the remote).
+    Local,
+    /// Keep the remote version (pull, overwriting the local).
+    Remote,
+    /// Keep both: copy each side's version to the other under a free name.
+    Both,
+    /// Leave the conflict untouched on both sides.
+    Skip,
+}
+
+/// A planned two-way action for one relative path, with the size on each side
+/// (for display and to size the copy).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BidiPlanItem {
+    pub rel: String,
+    pub action: BidiAction,
+    pub local_size: Option<u64>,
+    pub remote_size: Option<u64>,
+}
+
+/// Whether two entries differ in content, judged by size or by mtime beyond the
+/// tolerance. With no mtime on one side, size alone decides.
+fn entry_differs(a: &SyncEntry, b: &SyncEntry, tol: i64) -> bool {
+    if a.size != b.size {
+        return true;
+    }
+    match (a.mtime, b.mtime) {
+        (Some(am), Some(bm)) => (am - bm).abs() > tol,
+        _ => false,
+    }
+}
+
+/// Pure two-way diff. Compares a `local` and a `remote` listing (by relative
+/// path) and, when given, a `baseline` of the last known-synced state, and
+/// decides per path whether to push (local→remote), pull (remote→local), flag a
+/// conflict, or skip. **It never emits a delete** — a file present on only one
+/// side is copied to the other — so two-way sync cannot lose data.
+///
+/// With a baseline, a side "changed" iff it differs from the baseline:
+/// only-local changed → push; only-remote changed → pull; both changed (and the
+/// two sides differ) → conflict; neither changed → skip.
+///
+/// Without a baseline, newer-wins by mtime: if one side is strictly newer (beyond
+/// tolerance) it wins; if the two differ but neither is clearly newer (equal or
+/// unknown mtimes) it is a conflict. Identical files always skip. Output is
+/// sorted by relative path, so it is deterministic and easy to test.
+pub fn plan_sync_bidi(
+    local: &[SyncEntry],
+    remote: &[SyncEntry],
+    baseline: Option<&[SyncEntry]>,
+    mtime_tolerance: i64,
+) -> Vec<BidiPlanItem> {
+    use std::collections::{BTreeSet, HashMap};
+    let local_by: HashMap<&str, &SyncEntry> = local.iter().map(|e| (e.rel.as_str(), e)).collect();
+    let remote_by: HashMap<&str, &SyncEntry> = remote.iter().map(|e| (e.rel.as_str(), e)).collect();
+    let base_by: HashMap<&str, &SyncEntry> = baseline.into_iter().flatten().map(|e| (e.rel.as_str(), e)).collect();
+    let rels: BTreeSet<&str> = local_by.keys().chain(remote_by.keys()).copied().collect();
+
+    let mut out = Vec::new();
+    for rel in rels {
+        let l = local_by.get(rel).copied();
+        let r = remote_by.get(rel).copied();
+        let (action, local_size, remote_size) = match (l, r) {
+            (Some(l), None) => (BidiAction::Push, Some(l.size), None),
+            (None, Some(r)) => (BidiAction::Pull, None, Some(r.size)),
+            (Some(l), Some(r)) => {
+                let action = if !entry_differs(l, r, mtime_tolerance) {
+                    BidiAction::Skip
+                } else if let Some(b) = base_by.get(rel).copied() {
+                    match (entry_differs(l, b, mtime_tolerance), entry_differs(r, b, mtime_tolerance)) {
+                        (true, true) => BidiAction::Conflict,
+                        (true, false) => BidiAction::Push,
+                        (false, true) => BidiAction::Pull,
+                        // The two differ yet neither moved vs the baseline: the
+                        // baseline is stale, so refuse to pick a winner.
+                        (false, false) => BidiAction::Conflict,
+                    }
+                } else {
+                    match (l.mtime, r.mtime) {
+                        (Some(lm), Some(rm)) if lm > rm.saturating_add(mtime_tolerance) => BidiAction::Push,
+                        (Some(lm), Some(rm)) if rm > lm.saturating_add(mtime_tolerance) => BidiAction::Pull,
+                        _ => BidiAction::Conflict,
+                    }
+                };
+                (action, Some(l.size), Some(r.size))
+            }
+            (None, None) => continue, // impossible: rel came from one of the maps
+        };
+        out.push(BidiPlanItem { rel: rel.to_string(), action, local_size, remote_size });
+    }
+    out
+}
+
+/// Totals for a two-way sync plan, shown in the pre-sync confirmation.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BidiSummary {
+    pub push: u64,
+    pub pull: u64,
+    pub conflicts: u64,
+    pub unchanged: u64,
+    pub bytes: u64,
+    pub items: Vec<BidiPlanItem>,
+}
+
+impl BidiSummary {
+    fn from_plan(plan: Vec<BidiPlanItem>) -> Self {
+        let mut s = BidiSummary::default();
+        for it in &plan {
+            match it.action {
+                BidiAction::Push => {
+                    s.push += 1;
+                    s.bytes += it.local_size.unwrap_or(0);
+                }
+                BidiAction::Pull => {
+                    s.pull += 1;
+                    s.bytes += it.remote_size.unwrap_or(0);
+                }
+                BidiAction::Conflict => s.conflicts += 1,
+                BidiAction::Skip => s.unchanged += 1,
+            }
+        }
+        s.items = plan;
+        s
+    }
+}
+
+/// Outcome of running a two-way sync.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BidiRunResult {
+    pub transfer_ids: Vec<String>,
+    pub pushed: u64,
+    pub pulled: u64,
+    pub conflicts: u64,
+    pub skipped: u64,
+}
+
 const MAX_SYNC_DEPTH: usize = 64;
 
 /// Every strict ancestor directory of a relative path, shallowest first.
@@ -1160,6 +1470,77 @@ impl Endpoints {
         Ok(())
     }
 
+    /// Reads `len` bytes starting at `offset` from an open local file into a
+    /// fresh buffer, throttled to the shared bandwidth cap (per [`CHUNK`]) and
+    /// responsive to pause/cancel. Used to build S3 upload bodies so the read
+    /// side — and therefore the overall S3 upload throughput — honours the cap.
+    async fn read_range_throttled(
+        &self,
+        file: &mut tokio::fs::File,
+        offset: u64,
+        len: u64,
+        ctl: &mut watch::Receiver<Control>,
+    ) -> AppResult<Vec<u8>> {
+        file.seek(std::io::SeekFrom::Start(offset)).await?;
+        let mut buf = vec![0u8; len as usize];
+        let mut read = 0usize;
+        while read < buf.len() {
+            check_control(ctl).await?;
+            let want = CHUNK.min(buf.len() - read);
+            let n = file.read(&mut buf[read..read + want]).await?;
+            if n == 0 {
+                break; // Source shorter than expected: send what we have.
+            }
+            read += n;
+            // Throttle to the shared bandwidth cap (no-op when unlimited).
+            self.limiter.acquire(n as u64, ctl).await?;
+        }
+        buf.truncate(read);
+        Ok(buf)
+    }
+
+    /// Reads one multipart part from disk (throttled, cancellable) and uploads it,
+    /// retrying a few times with exponential backoff on transient failure. The
+    /// backoff waits are themselves cancellable. The caller aborts the whole
+    /// multipart upload if this returns an error.
+    async fn upload_s3_part(
+        &self,
+        conn: &Arc<S3Conn>,
+        file: &mut tokio::fs::File,
+        dst: &str,
+        upload_id: &str,
+        spec: &crate::s3::PartSpec,
+        ctl: &mut watch::Receiver<Control>,
+    ) -> AppResult<crate::s3::S3Part> {
+        let buf = self.read_range_throttled(file, spec.offset, spec.len, ctl).await?;
+        let mut attempt: u32 = 0;
+        loop {
+            check_control(ctl).await?;
+            match conn.upload_part(dst, upload_id, spec.part_number, buf.clone()).await {
+                Ok(part) => return Ok(part),
+                Err(e) => {
+                    attempt += 1;
+                    if attempt >= S3_PART_MAX_RETRIES {
+                        return Err(e);
+                    }
+                    // Exponential backoff, interrupted at once by pause/cancel.
+                    let delay = Duration::from_millis(S3_RETRY_BASE_DELAY_MS << (attempt - 1));
+                    tokio::select! {
+                        _ = tokio::time::sleep(delay) => {}
+                        changed = ctl.changed() => {
+                            if changed.is_err() {
+                                return Err(AppError::Cancelled);
+                            }
+                        }
+                    }
+                    if *ctl.borrow() == Control::Cancel {
+                        return Err(AppError::Cancelled);
+                    }
+                }
+            }
+        }
+    }
+
     async fn copy_file(
         &self,
         src: &str,
@@ -1406,14 +1787,23 @@ impl Endpoints {
         Ok(())
     }
 
-    /// S3 copy. Uploads stream straight to the object (which appears atomically
-    /// only once complete, so no `.nxpart` is needed); downloads stage to
-    /// `.nxpart` and rename into place. S3 PUT has no resume, so a retried
-    /// upload restarts from the beginning; pausing mid-upload is not possible
-    /// (the check runs between read chunks, which S3 drives internally), so a
-    /// pause takes effect only once the current object finishes. For the same
-    /// reason the shared bandwidth cap is applied to S3 downloads but not to S3
-    /// uploads (whose read loop is driven synchronously inside the SDK).
+    /// S3 copy. Uploads appear atomically only once complete, so no `.nxpart` is
+    /// needed; downloads stage to `.nxpart` and rename into place.
+    ///
+    /// Uploads larger than [`crate::s3::S3_MULTIPART_THRESHOLD`] use a multipart
+    /// upload: the object is split into fixed-size parts (see
+    /// [`crate::s3::plan_parts`]), each part is read from disk under the shared
+    /// bandwidth cap and uploaded with a few retries on transient failure, then
+    /// the parts are assembled on completion. Smaller objects are read fully
+    /// (also throttled) and sent in a single `PUT`. Both paths therefore honour
+    /// the global bandwidth limiter, which was previously bypassed on S3 upload.
+    ///
+    /// Pause/cancel are checked between parts and between the read chunks within a
+    /// part, so they take effect promptly; on cancel (or an unrecoverable error)
+    /// the multipart upload is aborted so no orphaned parts are left behind.
+    /// S3 has no server-side append, so there is no cross-run part resume: a
+    /// retried upload aborts any partial upload and restarts the object cleanly,
+    /// which is still correct (the destination only ever sees the final object).
     async fn copy_file_s3(
         &self,
         conn: &Arc<S3Conn>,
@@ -1425,15 +1815,46 @@ impl Endpoints {
         match self.direction {
             Direction::Upload => {
                 check_control(ctl).await?;
-                let file = tokio::fs::File::open(src).await?;
+                let size = tokio::fs::metadata(src).await?.len();
+                let mut file = tokio::fs::File::open(src).await?;
                 progress(0, 0);
-                let mut reader = ProgressReader { inner: file, ctl: ctl.clone(), done: 0, progress: &mut progress };
-                if let Err(e) = conn.put_object_stream(dst, &mut reader).await {
-                    if *ctl.borrow() == Control::Cancel {
-                        conn.delete_quiet(dst).await;
-                        return Err(AppError::Cancelled);
+                if size <= crate::s3::S3_MULTIPART_THRESHOLD {
+                    // Small object: read it fully (throttled + cancellable), then
+                    // one PUT.
+                    let buf = self.read_range_throttled(&mut file, 0, size, ctl).await?;
+                    if let Err(e) = conn.put_object_bytes(dst, &buf).await {
+                        if *ctl.borrow() == Control::Cancel {
+                            conn.delete_quiet(dst).await;
+                            return Err(AppError::Cancelled);
+                        }
+                        return Err(e);
                     }
-                    return Err(e);
+                    progress(size, size);
+                } else {
+                    // Large object: multipart with per-part throttling + retry,
+                    // aborting on any failure/cancel.
+                    let part_size = crate::s3::choose_part_size(size, crate::s3::S3_PART_SIZE);
+                    let specs = crate::s3::plan_parts(size, part_size);
+                    let upload_id = conn.initiate_multipart(dst, "application/octet-stream").await?;
+                    let mut completed: Vec<crate::s3::S3Part> = Vec::with_capacity(specs.len());
+                    let mut done = 0u64;
+                    for spec in &specs {
+                        match self.upload_s3_part(conn, &mut file, dst, &upload_id, spec, ctl).await {
+                            Ok(part) => {
+                                completed.push(part);
+                                done += spec.len;
+                                progress(done, spec.len);
+                            }
+                            Err(e) => {
+                                conn.abort_multipart(dst, &upload_id).await;
+                                return Err(e);
+                            }
+                        }
+                    }
+                    if let Err(e) = conn.complete_multipart(dst, &upload_id, completed).await {
+                        conn.abort_multipart(dst, &upload_id).await;
+                        return Err(e);
+                    }
                 }
             }
             Direction::Download => {
@@ -1483,37 +1904,6 @@ impl Endpoints {
             }
         }
         Ok(())
-    }
-}
-
-/// Wraps a reader so an S3 upload reports progress and aborts on cancellation.
-/// The cancel check is synchronous (no `await`), so it fits S3's internally
-/// driven multipart read loop.
-struct ProgressReader<R, F> {
-    inner: R,
-    ctl: watch::Receiver<Control>,
-    progress: F,
-    done: u64,
-}
-
-impl<R: AsyncRead + Unpin, F: FnMut(u64, u64) + Unpin> AsyncRead for ProgressReader<R, F> {
-    fn poll_read(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<std::io::Result<()>> {
-        let this = self.get_mut();
-        if *this.ctl.borrow() == Control::Cancel {
-            return Poll::Ready(Err(std::io::Error::other("transfer cancelled")));
-        }
-        let before = buf.filled().len();
-        match Pin::new(&mut this.inner).poll_read(cx, buf) {
-            Poll::Ready(Ok(())) => {
-                let n = (buf.filled().len() - before) as u64;
-                if n > 0 {
-                    this.done += n;
-                    (this.progress)(this.done, n);
-                }
-                Poll::Ready(Ok(()))
-            }
-            other => other,
-        }
     }
 }
 
@@ -1614,5 +2004,79 @@ mod tests {
         assert_eq!(plan_sync(&source, &dest, 2)[0].action, SyncAction::Skip);
         let dest2 = vec![SyncEntry { rel: "a".into(), size: 2, mtime: None }];
         assert_eq!(plan_sync(&source, &dest2, 2)[0].action, SyncAction::Update);
+    }
+
+    #[test]
+    fn bidi_plan_with_baseline_covers_every_case() {
+        // Baseline = last-synced state; both sides started equal to it.
+        let baseline = vec![
+            entry("only_local_changed.txt", 10, 1000),
+            entry("only_remote_changed.txt", 10, 1000),
+            entry("both_same.txt", 10, 1000),
+            entry("both_changed.txt", 10, 1000),
+            entry("identical.txt", 10, 1000),
+        ];
+        let local = vec![
+            entry("only_local_changed.txt", 20, 2000),  // local moved → push
+            entry("only_remote_changed.txt", 10, 1000), // unchanged
+            entry("both_same.txt", 10, 1000),
+            entry("both_changed.txt", 20, 2000), // both moved, differ → conflict
+            entry("identical.txt", 10, 1000),
+        ];
+        let remote = vec![
+            entry("only_local_changed.txt", 10, 1000),  // unchanged
+            entry("only_remote_changed.txt", 30, 3000), // remote moved → pull
+            entry("both_same.txt", 10, 1000),
+            entry("both_changed.txt", 30, 3000), // both moved, differ → conflict
+            entry("identical.txt", 10, 1000),
+        ];
+        let plan = plan_sync_bidi(&local, &remote, Some(&baseline), 2);
+        let by = |rel: &str| plan.iter().find(|p| p.rel == rel).unwrap().action;
+        assert_eq!(by("only_local_changed.txt"), BidiAction::Push);
+        assert_eq!(by("only_remote_changed.txt"), BidiAction::Pull);
+        assert_eq!(by("both_same.txt"), BidiAction::Skip);
+        assert_eq!(by("both_changed.txt"), BidiAction::Conflict);
+        assert_eq!(by("identical.txt"), BidiAction::Skip);
+        // Deterministic ordering by relative path.
+        let rels: Vec<&str> = plan.iter().map(|p| p.rel.as_str()).collect();
+        let mut sorted = rels.clone();
+        sorted.sort();
+        assert_eq!(rels, sorted);
+
+        let s = BidiSummary::from_plan(plan);
+        assert_eq!((s.push, s.pull, s.conflicts, s.unchanged), (1, 1, 1, 2));
+        assert_eq!(s.bytes, 20 + 30); // pushed local size + pulled remote size
+    }
+
+    #[test]
+    fn bidi_plan_one_side_only_is_copied_never_deleted() {
+        let local = vec![entry("local_only.txt", 5, 1000)];
+        let remote = vec![entry("remote_only.txt", 7, 1000)];
+        let plan = plan_sync_bidi(&local, &remote, None, 2);
+        let by = |rel: &str| plan.iter().find(|p| p.rel == rel).unwrap().action;
+        assert_eq!(by("local_only.txt"), BidiAction::Push);
+        assert_eq!(by("remote_only.txt"), BidiAction::Pull);
+        // No action is ever a delete.
+        assert!(plan.iter().all(|p| p.action != BidiAction::Conflict));
+    }
+
+    #[test]
+    fn bidi_plan_without_baseline_is_newer_wins_with_conflict_on_tie() {
+        // Local strictly newer → push; remote strictly newer → pull.
+        let local = vec![entry("a", 10, 2000), entry("b", 10, 1000), entry("c", 10, 1000)];
+        let remote = vec![entry("a", 10, 1000), entry("b", 10, 2000), entry("c", 20, 1000)];
+        let plan = plan_sync_bidi(&local, &remote, None, 2);
+        let by = |rel: &str| plan.iter().find(|p| p.rel == rel).unwrap().action;
+        assert_eq!(by("a"), BidiAction::Push);
+        assert_eq!(by("b"), BidiAction::Pull);
+        // Same mtime but different size → cannot pick a winner → conflict.
+        assert_eq!(by("c"), BidiAction::Conflict);
+    }
+
+    #[test]
+    fn bidi_plan_identical_always_skips() {
+        let local = vec![entry("x", 42, 1234)];
+        let remote = vec![entry("x", 42, 1234)];
+        assert_eq!(plan_sync_bidi(&local, &remote, None, 2)[0].action, BidiAction::Skip);
     }
 }

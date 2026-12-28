@@ -538,6 +538,33 @@ pub async fn sftp_sync_run(
     state.transfers.sync_run(conn, direction, local_dir, remote_dir, delete_extraneous, SYNC_MTIME_TOLERANCE_SECS).await
 }
 
+/// Computes a two-way (bidirectional) sync plan (no files changed), for the
+/// confirm dialog and conflict review.
+#[tauri::command]
+pub async fn sftp_sync_plan_bidi(
+    state: State<'_, AppState>,
+    sftp_id: String,
+    local_dir: String,
+    remote_dir: String,
+) -> AppResult<crate::transfer::BidiSummary> {
+    let conn = state.sftp.get(&sftp_id)?;
+    state.transfers.sync_plan_bidi(conn, local_dir, remote_dir, SYNC_MTIME_TOLERANCE_SECS).await
+}
+
+/// Runs a two-way sync through the transfer queue, applying per-path conflict
+/// resolutions (rel → keep local/remote/both/skip). Never deletes.
+#[tauri::command]
+pub async fn sftp_sync_run_bidi(
+    state: State<'_, AppState>,
+    sftp_id: String,
+    local_dir: String,
+    remote_dir: String,
+    resolutions: std::collections::HashMap<String, crate::transfer::ConflictResolution>,
+) -> AppResult<crate::transfer::BidiRunResult> {
+    let conn = state.sftp.get(&sftp_id)?;
+    state.transfers.sync_run_bidi(conn, local_dir, remote_dir, resolutions, SYNC_MTIME_TOLERANCE_SECS).await
+}
+
 #[tauri::command]
 pub fn transfers_subscribe(state: State<'_, AppState>, on_event: Channel<TransferInfo>) -> Vec<TransferInfo> {
     state.transfers.subscribe(on_event);

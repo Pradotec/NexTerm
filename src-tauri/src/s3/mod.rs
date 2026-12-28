@@ -28,6 +28,7 @@ use std::time::Duration;
 
 use s3::creds::Credentials;
 use s3::region::Region;
+use s3::serde_types::Part;
 use s3::Bucket;
 
 use crate::error::{AppError, AppResult};
@@ -38,6 +39,62 @@ use crate::sftp::{rparent, SftpInfo};
 const MAX_WALK: usize = 200_000;
 /// Objects requested per `ListObjectsV2` page.
 const PAGE_SIZE: usize = 1000;
+
+/// Objects at or below this size are uploaded with a single `PUT`; larger ones
+/// use a multipart upload (so uploads are no longer capped at the 5 GiB
+/// single-PUT limit and a failed part can be retried without resending the
+/// whole object).
+pub const S3_MULTIPART_THRESHOLD: u64 = 8 * 1024 * 1024;
+/// Target multipart part size. Grown automatically for very large objects so the
+/// part count stays within S3's hard 10 000-part limit.
+pub const S3_PART_SIZE: u64 = 8 * 1024 * 1024;
+/// S3's hard limit on the number of parts in a single multipart upload.
+const S3_MAX_PARTS: u64 = 10_000;
+
+/// A completed multipart part: its 1-based number and the ETag S3 returned.
+/// Collected across parts and handed back on completion.
+#[derive(Debug, Clone)]
+pub struct S3Part {
+    pub part_number: u32,
+    pub etag: String,
+}
+
+/// One planned multipart part: its 1-based number and the byte range to read
+/// from the local source. Produced by the pure [`plan_parts`] planner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PartSpec {
+    pub part_number: u32,
+    pub offset: u64,
+    pub len: u64,
+}
+
+/// Chooses a part size for an object of `size` bytes: the `base` size, grown just
+/// enough that the object splits into at most [`S3_MAX_PARTS`] parts. The result
+/// is always `>= base` and `>= 1`. Pure (no I/O), so it is unit-tested directly.
+pub fn choose_part_size(size: u64, base: u64) -> u64 {
+    let base = base.max(1);
+    // The smallest part size that keeps the count within the cap.
+    let needed = size.div_ceil(S3_MAX_PARTS.max(1));
+    base.max(needed)
+}
+
+/// Pure part planner: splits `size` bytes into consecutive parts of `part_size`
+/// (the final part holds whatever remains). Part numbers are 1-based and
+/// contiguous, the ranges tile `[0, size)` exactly with no gaps or overlaps, and
+/// a zero-length object yields no parts. No I/O, so it is unit-tested directly.
+pub fn plan_parts(size: u64, part_size: u64) -> Vec<PartSpec> {
+    let part_size = part_size.max(1);
+    let mut parts = Vec::new();
+    let mut offset = 0u64;
+    let mut n: u32 = 1;
+    while offset < size {
+        let len = part_size.min(size - offset);
+        parts.push(PartSpec { part_number: n, offset, len });
+        offset += len;
+        n += 1;
+    }
+    parts
+}
 
 /// An open S3-compatible connection. There is no persistent socket: each call
 /// builds a short-lived [`Bucket`] client from the stored configuration.
@@ -402,6 +459,71 @@ impl S3Conn {
         Ok(())
     }
 
+    /// Uploads a whole small object in a single `PUT` from an in-memory buffer
+    /// (used by the transfer engine for objects at or below
+    /// [`S3_MULTIPART_THRESHOLD`], so the read side can be bandwidth-throttled).
+    pub async fn put_object_bytes(&self, path: &str, data: &[u8]) -> AppResult<()> {
+        let (bucket, key) = split_path(path);
+        let bucket = bucket.ok_or_else(|| AppError::Validation("invalid destination".into()))?;
+        if key.is_empty() {
+            return Err(AppError::Validation("invalid object key".into()));
+        }
+        let bk = self.bucket(&bucket)?;
+        bk.put_object(&key, data).await?;
+        Ok(())
+    }
+
+    /// Starts a multipart upload and returns its upload id. The object does not
+    /// appear until [`complete_multipart`](Self::complete_multipart); call
+    /// [`abort_multipart`](Self::abort_multipart) to clean up a failed/cancelled
+    /// upload.
+    pub async fn initiate_multipart(&self, path: &str, content_type: &str) -> AppResult<String> {
+        let (bucket, key) = split_path(path);
+        let bucket = bucket.ok_or_else(|| AppError::Validation("invalid destination".into()))?;
+        if key.is_empty() {
+            return Err(AppError::Validation("invalid object key".into()));
+        }
+        let bk = self.bucket(&bucket)?;
+        let resp = bk.initiate_multipart_upload(&key, content_type).await?;
+        Ok(resp.upload_id)
+    }
+
+    /// Uploads one part of an in-progress multipart upload and returns its ETag.
+    /// Parts may be uploaded in any order; S3 assembles them by part number on
+    /// completion. The buffer is taken by value so the caller can retry with a
+    /// fresh clone.
+    pub async fn upload_part(&self, path: &str, upload_id: &str, part_number: u32, data: Vec<u8>) -> AppResult<S3Part> {
+        let (bucket, key) = split_path(path);
+        let bucket = bucket.ok_or_else(|| AppError::Validation("invalid destination".into()))?;
+        let bk = self.bucket(&bucket)?;
+        let part = bk.put_multipart_chunk(data, &key, part_number, upload_id, "application/octet-stream").await?;
+        Ok(S3Part { part_number: part.part_number, etag: part.etag })
+    }
+
+    /// Completes a multipart upload, assembling the given parts into the final
+    /// object (which appears atomically only now).
+    pub async fn complete_multipart(&self, path: &str, upload_id: &str, parts: Vec<S3Part>) -> AppResult<()> {
+        let (bucket, key) = split_path(path);
+        let bucket = bucket.ok_or_else(|| AppError::Validation("invalid destination".into()))?;
+        let bk = self.bucket(&bucket)?;
+        let mut parts: Vec<Part> =
+            parts.into_iter().map(|p| Part { part_number: p.part_number, etag: p.etag }).collect();
+        parts.sort_by_key(|p| p.part_number);
+        bk.complete_multipart_upload(&key, upload_id, parts).await?;
+        Ok(())
+    }
+
+    /// Best-effort abort of an in-progress multipart upload, freeing any parts
+    /// S3 has stored. Used after a failure or cancellation; errors are ignored.
+    pub async fn abort_multipart(&self, path: &str, upload_id: &str) {
+        let (bucket, key) = split_path(path);
+        if let Some(bucket) = bucket {
+            if let Ok(bk) = self.bucket(&bucket) {
+                let _ = bk.abort_upload(&key, upload_id).await;
+            }
+        }
+    }
+
     /// Best-effort delete of a partially uploaded object after a cancellation.
     pub async fn delete_quiet(&self, path: &str) {
         let (bucket, key) = split_path(path);
@@ -584,5 +706,59 @@ mod tests {
     fn timestamps_parse() {
         assert!(parse_time("2023-06-04T20:13:37.837Z").is_some());
         assert!(parse_time("not a date").is_none());
+    }
+
+    #[test]
+    fn part_planner_tiles_exactly_with_a_short_last_part() {
+        // 20 MiB object, 8 MiB parts -> 8 + 8 + 4.
+        let ps = 8 * 1024 * 1024;
+        let parts = plan_parts(20 * 1024 * 1024, ps);
+        assert_eq!(parts.len(), 3);
+        assert_eq!(parts[0], PartSpec { part_number: 1, offset: 0, len: ps });
+        assert_eq!(parts[1], PartSpec { part_number: 2, offset: ps, len: ps });
+        assert_eq!(parts[2], PartSpec { part_number: 3, offset: 2 * ps, len: 4 * 1024 * 1024 });
+        // Part numbers are contiguous from 1, and the ranges tile [0, size).
+        let size = 20 * 1024 * 1024;
+        let mut next = 0u64;
+        for (i, p) in parts.iter().enumerate() {
+            assert_eq!(p.part_number as usize, i + 1);
+            assert_eq!(p.offset, next);
+            next += p.len;
+        }
+        assert_eq!(next, size);
+    }
+
+    #[test]
+    fn part_planner_exact_multiple_has_no_trailing_empty_part() {
+        let ps = 8 * 1024 * 1024;
+        let parts = plan_parts(16 * 1024 * 1024, ps);
+        assert_eq!(parts.len(), 2);
+        assert_eq!(parts[1], PartSpec { part_number: 2, offset: ps, len: ps });
+    }
+
+    #[test]
+    fn part_planner_single_and_empty() {
+        let ps = 8 * 1024 * 1024;
+        // Smaller than one part -> a single short part.
+        let one = plan_parts(100, ps);
+        assert_eq!(one, vec![PartSpec { part_number: 1, offset: 0, len: 100 }]);
+        // Empty object -> no parts at all.
+        assert!(plan_parts(0, ps).is_empty());
+    }
+
+    #[test]
+    fn choose_part_size_grows_to_respect_the_part_cap() {
+        let base = 8 * 1024 * 1024;
+        // A small object keeps the base part size.
+        assert_eq!(choose_part_size(100 * 1024 * 1024, base), base);
+        // 10 000 parts at 8 MiB = 80 GiB: still the base.
+        assert_eq!(choose_part_size(S3_MAX_PARTS * base, base), base);
+        // Just over the cap grows the part size so the count fits.
+        let big = S3_MAX_PARTS * base + 1;
+        let ps = choose_part_size(big, base);
+        assert!(ps > base);
+        assert!(big.div_ceil(ps) <= S3_MAX_PARTS, "part count must fit S3's cap");
+        // The planner then never emits more than the cap for that size.
+        assert!(plan_parts(big, ps).len() as u64 <= S3_MAX_PARTS);
     }
 }
