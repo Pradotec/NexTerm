@@ -331,6 +331,25 @@ export function SettingsView() {
               <Row label={t("settings.storage.retention")} hint={t("settings.storage.retentionHint")}>
                 <NumberSetting k="history.retentionDays" min={0} max={3650} />
               </Row>
+              <Row label={t("settings.storage.maxRows")} hint={t("settings.storage.maxRowsHint")}>
+                <NumberSetting k="history.maxRows" min={0} max={10000000} step={1000} />
+              </Row>
+              <Row label={t("settings.storage.pruneNow")} hint={t("settings.storage.pruneNowHint")}>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={async () => {
+                    try {
+                      const { total } = await api.pruneHistoryNow();
+                      toast.success(total > 0 ? t("settings.storage.pruneResult", { count: total }) : t("settings.storage.pruneNothing"));
+                    } catch (e) {
+                      toast.error(errorMessage(e));
+                    }
+                  }}
+                >
+                  {t("settings.storage.pruneNow")}
+                </Button>
+              </Row>
               <Row label={t("settings.storage.commandHistory")} hint={t("settings.storage.commandHistoryHint")}>
                 <BoolSetting k="history.commandHistory" />
               </Row>

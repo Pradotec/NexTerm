@@ -193,6 +193,15 @@ export interface DashboardStats {
   connections24h: number;
 }
 
+/** Rows removed per history table by a retention-pruning pass. */
+export interface PruneSummary {
+  connectionHistory: number;
+  commandHistory: number;
+  transferHistory: number;
+  activityLog: number;
+  total: number;
+}
+
 export interface ShellInfo {
   id: string;
   name: string;

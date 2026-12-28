@@ -326,6 +326,7 @@ const handlers: Record<string, Handler> = {
   export_known_hosts: () => "",
   list_connection_history: ({ query }) => demoHistory.filter((h) => !query?.event || h.event === query.event).slice(0, query?.limit ?? 500),
   clear_connection_history: () => 0,
+  prune_history_now: () => ({ connectionHistory: 0, commandHistory: 0, transferHistory: 0, activityLog: 0, total: 0 }),
   dashboard_stats: () => ({
     totalSessions: mockState.sessions.length,
     favoriteSessions: mockState.sessions.filter((s) => s.favorite).length,

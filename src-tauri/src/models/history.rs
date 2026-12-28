@@ -76,6 +76,17 @@ pub struct ActivityQuery {
     pub limit: Option<i64>,
 }
 
+/// Rows removed by a retention-pruning pass, per history table plus the total.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PruneSummary {
+    pub connection_history: u64,
+    pub command_history: u64,
+    pub transfer_history: u64,
+    pub activity_log: u64,
+    pub total: u64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CommandRecord {

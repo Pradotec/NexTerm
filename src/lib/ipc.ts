@@ -63,6 +63,7 @@ import type {
   ImportReport,
   MobaPreview,
   MobaImportReport,
+  PruneSummary,
   PuttyPreview,
   PuttyImportReport,
   SshConfigPreview,
@@ -149,6 +150,7 @@ export const api = {
   // History & dashboard
   listConnectionHistory: (query: HistoryQuery) => call<ConnectionEvent[]>("list_connection_history", { query }),
   clearConnectionHistory: () => call<number>("clear_connection_history"),
+  pruneHistoryNow: () => call<PruneSummary>("prune_history_now"),
   dashboardStats: () => call<DashboardStats>("dashboard_stats"),
   recentSessions: (limit = 10) => call<Session[]>("recent_sessions", { limit }),
 

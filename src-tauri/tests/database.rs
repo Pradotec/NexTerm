@@ -410,7 +410,8 @@ async fn history_filtering_stats_and_recent() {
     assert_eq!(db.recent_session_ids(5).await.unwrap(), vec![s.id.clone()]);
     assert!(db.get_session(&s.id).await.unwrap().last_connected_at.is_some());
 
-    assert_eq!(db.prune_history(0).await.unwrap(), 0);
+    // Retention disabled (0 days, 0 rows) prunes nothing.
+    assert_eq!(db.prune_history(0, 0).await.unwrap().total, 0);
     assert_eq!(db.clear_connection_history().await.unwrap(), 3);
 }
 

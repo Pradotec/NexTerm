@@ -70,6 +70,8 @@ export interface Settings {
   "mount.cacheMaxSize": string;
   "mount.readAhead": string;
   "history.retentionDays": number;
+  /** Per-table cap on history rows; the oldest beyond it are pruned. 0 = unlimited. */
+  "history.maxRows": number;
   "history.commandHistory": boolean;
   "advanced.debugLogs": boolean;
   "workspace.restoreTabs": boolean;
@@ -124,6 +126,7 @@ export const DEFAULT_SETTINGS: Settings = {
   "mount.cacheMaxSize": "10G",
   "mount.readAhead": "128M",
   "history.retentionDays": 90,
+  "history.maxRows": 50000,
   "history.commandHistory": true,
   "advanced.debugLogs": false,
   "workspace.restoreTabs": true,

@@ -35,6 +35,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - **Stale mounts cleaned on startup:** orphaned "Transport endpoint not connected" mountpoints left by a crash are detected and cleared when the app starts.
 
 ### Changed
+- **History retention:** connection, command, transfer and audit history is pruned to a configurable age ("Keep history for (days)") and per-log row cap, applied on startup and on demand, so the local database no longer grows without bound.
 - **Accessibility:** connection-status and transfer completion/failure are now announced to screen readers via a live region, folder rows in the session tree toggle with Enter/Space, and the status cues keep their non-colour labels.
 - **Faster startup:** heavy views (dashboard, network tools, remote desktop, monitoring, settings, …) are now code-split and loaded on demand, and the app shell re-renders far less (narrow store selectors), so the main bundle is smaller and switching tabs stays snappy.
 - **Much smaller download/footprint:** the editor now bundles only the syntax highlighting the app needs, dropping the TypeScript/CSS/HTML language-service web workers and ~65 unused grammars. The built assets shrank ~56% (about 8.8 MB), with no change to editing the supported config languages.

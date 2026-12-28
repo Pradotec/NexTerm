@@ -104,12 +104,21 @@ pub fn run() {
             let backups_dir = data_dir.join(database::backup::AUTO_BACKUP_DIR);
             let db = tauri::async_runtime::block_on(database::Db::open_with_safety_backup(&database, &backups_dir))
                 .map_err(|e| Box::<dyn std::error::Error>::from(e.to_string()))?;
-            // Apply history retention (default 90 days).
-            let retention = tauri::async_runtime::block_on(db.get_settings())
-                .ok()
-                .and_then(|s| s.get("history.retentionDays").and_then(|v| v.as_i64()))
-                .unwrap_or(90);
-            let _ = tauri::async_runtime::block_on(db.prune_history(retention));
+            // Apply the history retention policy off the startup path. Pruning
+            // must never block or fail app launch: log the outcome and move on.
+            {
+                let db = db.clone();
+                tauri::async_runtime::spawn(async move {
+                    let (days, max_rows) = commands::history::retention_settings(&db).await;
+                    match db.prune_history(days, max_rows).await {
+                        Ok(summary) if summary.total > 0 => {
+                            tracing::info!(pruned = summary.total, "history retention applied");
+                        }
+                        Ok(_) => {}
+                        Err(e) => tracing::warn!(error = %e, "history retention pruning failed"),
+                    }
+                });
+            }
             // Daily automatic snapshot (kept: 7), off the startup path.
             {
                 let db = db.clone();
@@ -244,6 +253,7 @@ pub fn run() {
             commands::credentials::export_known_hosts,
             commands::history::list_connection_history,
             commands::history::clear_connection_history,
+            commands::history::prune_history_now,
             commands::history::dashboard_stats,
             commands::history::recent_sessions,
             commands::system::app_info,
