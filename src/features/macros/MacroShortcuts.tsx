@@ -7,6 +7,7 @@ import { useMacros } from "@/hooks/useData";
 import { matches } from "@/lib/shortcuts";
 import { leaves, useWorkspace } from "@/stores/workspace";
 import { useTerminals } from "@/stores/terminals";
+import { resolveBroadcastTargets } from "@/features/terminal/broadcast";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogFooter } from "@/components/ui/dialog";
 import { hasConditions, previewLines } from "@/features/multi-exec/targets";
@@ -20,16 +21,24 @@ interface Pending {
   dangerous: string | null;
 }
 
-/** Terminals a macro shortcut targets: every pane of the active tab when
- *  synchronized input is on, otherwise the focused pane only. */
+/** Terminals a macro shortcut targets: the focused pane's broadcast group when
+ *  synchronized input is on (all panes with no groups assigned), otherwise the
+ *  focused pane only. */
 function activeTargets(): { ids: string[]; label: string } {
   const ws = useWorkspace.getState();
   const tab = ws.tabs.find((t) => t.id === ws.activeTabId);
   if (tab?.kind !== "terminal" || !tab.root) return { ids: [], label: "" };
   const t = useTerminals.getState();
-  const panes = t.syncInput ? leaves(tab.root).map((l) => l.id) : [tab.activePaneId ?? leaves(tab.root)[0].id];
+  const all = leaves(tab.root);
+  const sourceId = tab.activePaneId ?? all[0].id;
+  const groups: Record<string, string> = {};
+  for (const l of all) {
+    const g = t.paneGroups[l.id];
+    if (g) groups[l.id] = g;
+  }
+  const panes = resolveBroadcastTargets({ sourceId, groups, eligibleIds: all.map((l) => l.id), syncInput: t.syncInput });
   const ids = panes.map((p) => t.panes[p]).filter((p) => p?.status === "connected" && p.terminalId).map((p) => p!.terminalId!);
-  return { ids, label: t.syncInput ? tt("macroRun.allPanes", { title: tab.title }) : tab.title };
+  return { ids, label: panes.length > 1 ? tt("macroRun.allPanes", { title: tab.title }) : tab.title };
 }
 
 /**

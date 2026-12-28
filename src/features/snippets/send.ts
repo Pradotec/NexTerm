@@ -4,6 +4,7 @@
 import { api } from "@/lib/ipc";
 import { leaves, useWorkspace } from "@/stores/workspace";
 import { useTerminals } from "@/stores/terminals";
+import { resolveBroadcastTargets } from "@/features/terminal/broadcast";
 import { t as tt } from "@/lib/i18n";
 import type { Session, Snippet } from "@/types";
 import { contextFromSession, expandPlaceholders } from "./placeholders";
@@ -32,7 +33,21 @@ export function snippetTargets(): SnippetTargeting {
   if (tab?.kind !== "terminal" || !tab.root) return { targets: [], label: "", synced: false };
   const term = useTerminals.getState();
   const all = leaves(tab.root);
-  const paneIds = term.syncInput ? all.map((l) => l.id) : [tab.activePaneId ?? all[0].id];
+  const sourceId = tab.activePaneId ?? all[0].id;
+  // Resolve recipients from the active pane's broadcast group (same model as
+  // live keystroke mirroring), so a group-scoped sync fans the snippet out to
+  // exactly that group, and the ungrouped "All" case stays all panes.
+  const groups: Record<string, string> = {};
+  for (const l of all) {
+    const g = term.paneGroups[l.id];
+    if (g) groups[l.id] = g;
+  }
+  const paneIds = resolveBroadcastTargets({
+    sourceId,
+    groups,
+    eligibleIds: all.map((l) => l.id),
+    syncInput: term.syncInput,
+  });
   const specById = new Map(all.map((l) => [l.id, l.spec]));
   const targets: SnippetTarget[] = [];
   for (const paneId of paneIds) {
@@ -42,7 +57,7 @@ export function snippetTargets(): SnippetTargeting {
     const sessionId = spec && "sessionId" in spec ? (spec.sessionId ?? null) : null;
     targets.push({ terminalId: pane.terminalId, sessionId });
   }
-  const synced = term.syncInput && paneIds.length > 1;
+  const synced = paneIds.length > 1;
   return { targets, label: synced ? tt("snippets.allPanes", { title: tab.title }) : tab.title, synced };
 }
 

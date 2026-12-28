@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, ClipboardPaste, Columns2, Copy, Eraser, Loader2, RotateCw, Rows2, Search, Send, TextSelect, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, ClipboardPaste, Columns2, Copy, Eraser, Grid2x2, Loader2, Radio, RotateCw, Rows2, Search, Send, Square, TextSelect, X } from "lucide-react";
 import { useTerminals } from "@/stores/terminals";
 import { useWorkspace, type TerminalSpec } from "@/stores/workspace";
+import { BROADCAST_GROUPS, groupColor } from "./broadcast";
 import { qk } from "@/hooks/useData";
 import { ContextMenu } from "@/components/ui/menu";
 import { Button } from "@/components/ui/button";
@@ -39,7 +40,10 @@ export function TerminalView({
   // store would re-render every mounted terminal on any tab change.
   const focusPane = useWorkspace((s) => s.focusPane);
   const splitPane = useWorkspace((s) => s.splitPane);
+  const applyLayoutPreset = useWorkspace((s) => s.applyLayoutPreset);
   const closePane = useWorkspace((s) => s.closePane);
+  const paneGroup = useTerminals((s) => s.paneGroups[paneId]);
+  const setPaneGroup = useTerminals((s) => s.setPaneGroup);
   const qc = useQueryClient();
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -155,6 +159,43 @@ export function TerminalView({
         { separator: true },
         { label: t("term.splitRight"), icon: <Columns2 />, shortcut: keysFor("splitRight"), onSelect: () => splitPane(tabId, paneId, "horizontal") },
         { label: t("term.splitDown"), icon: <Rows2 />, shortcut: keysFor("splitDown"), onSelect: () => splitPane(tabId, paneId, "vertical") },
+        {
+          label: t("preset.menu"),
+          icon: <Grid2x2 />,
+          items: [
+            { label: t("preset.columns"), icon: <Columns2 />, onSelect: () => applyLayoutPreset(tabId, "columns") },
+            { label: t("preset.rows"), icon: <Rows2 />, onSelect: () => applyLayoutPreset(tabId, "rows") },
+            { label: t("preset.grid"), icon: <Grid2x2 />, onSelect: () => applyLayoutPreset(tabId, "grid") },
+            { separator: true },
+            { label: t("preset.single"), icon: <Square />, onSelect: () => applyLayoutPreset(tabId, "single") },
+          ],
+        },
+        {
+          label: t("broadcast.menu"),
+          icon: <Radio />,
+          items: [
+            {
+              label: t("broadcast.all"),
+              icon: paneGroup ? undefined : <Check />,
+              onSelect: () => {
+                focusPane(tabId, paneId);
+                setPaneGroup(paneId, null);
+              },
+            },
+            { separator: true },
+            ...BROADCAST_GROUPS.map((g) => ({
+              label: t("broadcast.group", { group: g }),
+              icon:
+                paneGroup === g ? <Check /> : <span className="size-2.5 rounded-full" style={{ background: groupColor(g) }} aria-hidden />,
+              onSelect: () => {
+                focusPane(tabId, paneId);
+                setPaneGroup(paneId, g);
+                // Assigning a group is only visible with the master switch on.
+                if (!useTerminals.getState().syncInput) useTerminals.getState().toggleSyncInput();
+              },
+            })),
+          ],
+        },
         { label: t("term.reconnect"), icon: <RotateCw />, disabled: status === "connected" || status === "connecting", onSelect: () => session.connect() },
         { separator: true },
         { label: t("term.closePane"), icon: <X />, danger: true, onSelect: () => closePane(tabId, paneId) },

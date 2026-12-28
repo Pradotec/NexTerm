@@ -1,16 +1,19 @@
 import {
   Columns2,
   FolderTree,
+  Grid2x2,
   History,
   KeyRound,
   LayoutDashboard,
   Network,
   PanelRight,
   Radio,
+  Rows2,
   Rows3,
   Server,
   Settings,
   ShieldCheck,
+  Square,
   SquareTerminal,
   Waypoints,
   Workflow,
@@ -19,6 +22,7 @@ import { useDock } from "@/stores/dock";
 import { useUi } from "@/stores/ui";
 import { useWorkspace, type SingletonKind } from "@/stores/workspace";
 import { useTerminals } from "@/stores/terminals";
+import { DropdownMenu } from "@/components/ui/menu";
 import { openLocalShell } from "@/features/sessions/connect";
 import { keysFor, type ShortcutId } from "@/lib/shortcuts";
 import { cn, shortcutLabel } from "@/lib/utils";
@@ -85,6 +89,25 @@ export function Ribbon() {
         disabled={!isTerminal}
         onClick={() => active?.activePaneId && ws.splitPane(active.id, active.activePaneId, "horizontal")}
       />
+      <DropdownMenu
+        entries={[
+          { label: t("preset.columns"), icon: <Columns2 />, onSelect: () => active && ws.applyLayoutPreset(active.id, "columns") },
+          { label: t("preset.rows"), icon: <Rows2 />, onSelect: () => active && ws.applyLayoutPreset(active.id, "rows") },
+          { label: t("preset.grid"), icon: <Grid2x2 />, onSelect: () => active && ws.applyLayoutPreset(active.id, "grid") },
+          { separator: true },
+          { label: t("preset.single"), icon: <Square />, onSelect: () => active && ws.applyLayoutPreset(active.id, "single") },
+        ]}
+      >
+        <button
+          type="button"
+          disabled={!isTerminal}
+          title={t("preset.menu")}
+          className="flex h-[50px] min-w-[58px] flex-col items-center justify-center gap-1 rounded px-1.5 text-[0.72rem] text-fg-2 hover:bg-hover hover:text-fg disabled:opacity-40 disabled:hover:bg-transparent [&_svg]:size-[20px]"
+        >
+          <Grid2x2 />
+          <span className="leading-none">{t("ribbon.layout")}</span>
+        </button>
+      </DropdownMenu>
       <RibbonButton label={t("ribbon.files")} icon={<FolderTree />} shortcut="sftpPanel" active={filesOpen} onClick={() => toggleDock("files")} />
       <RibbonButton label={t("ribbon.syncInput")} icon={<Radio />} shortcut="syncInput" active={sync} onClick={toggleSync} />
       <Sep />

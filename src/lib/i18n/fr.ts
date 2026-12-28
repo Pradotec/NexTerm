@@ -183,6 +183,7 @@ export const fr: Record<MessageKey, string> = {
   "ribbon.session": "Session",
   "ribbon.terminal": "Terminal",
   "ribbon.split": "Scinder",
+  "ribbon.layout": "Disposition",
   "ribbon.files": "Fichiers",
   "ribbon.syncInput": "Saisie synchro.",
   "ribbon.multiExec": "Multi-exéc.",
@@ -1808,6 +1809,25 @@ export const fr: Record<MessageKey, string> = {
   "term.files": "Fichiers",
   "term.syncBanner":
     "La saisie synchronisée est ACTIVÉE — les frappes sont envoyées à tous les {count} volets de cet onglet (Ctrl+Maj+S pour désactiver)",
+  "term.broadcastGrouped": "La saisie synchronisée est ACTIVÉE — les frappes sont envoyées au sein de chaque groupe de diffusion",
+
+  // Groupes de diffusion
+  "broadcast.menu": "Groupe de diffusion",
+  "broadcast.all": "Tous les volets (aucun groupe)",
+  "broadcast.allShort": "Tous",
+  "broadcast.group": "Groupe {group}",
+  "broadcast.assignTo": "Affecter le volet actif au groupe {group}",
+  "broadcast.assignLabel": "Groupe de diffusion du volet actif",
+  "broadcast.pane": "Volet :",
+  "broadcast.clearAll": "Effacer les groupes",
+
+  // Dispositions de volets
+  "preset.menu": "Disposition",
+  "preset.columns": "2 colonnes",
+  "preset.rows": "2 lignes",
+  "preset.grid": "Grille 2×2",
+  "preset.single": "Volet unique",
+  "preset.confirmReduce": "Cette disposition utilise moins de volets et en fermera {count}. Continuer ?",
 
   // Code editor
   "editor.saved": "{name} enregistré",

@@ -8,6 +8,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ## [0.7.0] — 2026-12-28
 
 ### Added
+- **Broadcast groups:** synchronized input can now target a subset of panes — assign panes to groups A–D (from the sync bar or a pane's context menu) and typing mirrors only within the same group; the plain sync toggle still broadcasts to all.
+- **Split-pane layouts:** quick "2 columns", "2 rows" and "2×2 grid" presets (ribbon, pane menu, command palette) that arrange the active tab without unmounting existing terminals.
 - **Two-way directory sync:** a "⇄ Sync" mode in the dual-pane explorer that copies newer files both ways and lists conflicts (both sides changed) for you to resolve per file — keep local, keep remote, keep both, or skip. It never deletes anything.
 - **S3 multipart uploads:** large S3 uploads now use multipart (per-part retry, abort on cancel, bandwidth-limited), lifting the previous 5 GiB single-request cap.
 - **Audit log:** a filterable activity timeline (connections, transfers, mounts, tunnels, macros, confirmed dangerous commands, …) with category/text/date filters and CSV/JSON export; transfers, unmounts and confirmed dangerous commands are now recorded too (metadata only, never secrets).

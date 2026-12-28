@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { Protocol } from "@/types";
+import { t } from "@/lib/i18n";
 
 /** What a terminal pane is connected to. Serializable (used for restore). */
 export type TerminalSpec =
@@ -126,6 +127,47 @@ export function removeNode(node: PaneNode, paneId: string): PaneNode | null {
   return { ...node, children };
 }
 
+/** Quick split-layout presets applied to a whole tab. */
+export type LayoutPreset = "single" | "columns" | "rows" | "grid";
+
+/** How many panes a preset arranges. */
+export function presetCellCount(preset: LayoutPreset): number {
+  switch (preset) {
+    case "single":
+      return 1;
+    case "columns":
+    case "rows":
+      return 2;
+    case "grid":
+      return 4;
+  }
+}
+
+/**
+ * Arranges exactly `presetCellCount(preset)` existing cells into the preset's
+ * tree shape. Cells keep their ids and specs, so re-arranging never unmounts a
+ * terminal — only the surrounding split structure changes. `columns` lays panes
+ * out side by side (horizontal), `rows` stacks them (vertical), `grid` is a 2×2.
+ */
+export function buildPresetTree(cells: PaneNode[], preset: LayoutPreset): PaneNode {
+  const split = (direction: "horizontal" | "vertical", children: PaneNode[]): PaneNode => ({
+    type: "split",
+    id: newId("split"),
+    direction,
+    children,
+  });
+  switch (preset) {
+    case "single":
+      return cells[0];
+    case "columns":
+      return split("horizontal", cells.slice(0, 2));
+    case "rows":
+      return split("vertical", cells.slice(0, 2));
+    case "grid":
+      return split("horizontal", [split("vertical", cells.slice(0, 2)), split("vertical", cells.slice(2, 4))]);
+  }
+}
+
 interface WorkspaceState {
   tabs: Tab[];
   activeTabId: string | null;
@@ -149,6 +191,10 @@ interface WorkspaceState {
   moveTab: (fromId: string, toId: string) => void;
   renameTab: (id: string, title: string) => void;
   splitPane: (tabId: string, paneId: string, direction: "horizontal" | "vertical") => void;
+  /** Rebuilds a terminal tab's pane tree into a split-layout preset. Additive:
+   *  reuses existing panes (kept mounted) and opens new local panes to fill;
+   *  only confirms before dropping panes when the preset needs fewer than exist. */
+  applyLayoutPreset: (tabId: string, preset: LayoutPreset) => void;
   closePane: (tabId: string, paneId: string) => void;
   focusPane: (tabId: string, paneId: string) => void;
   restore: (tabs: Tab[], activeTabId: string | null) => void;
@@ -302,6 +348,33 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         return { ...t, root: splitNode(t.root, paneId, direction, source.spec, newPaneId), activePaneId: newPaneId };
       }),
     }));
+  },
+
+  applyLayoutPreset(tabId, preset) {
+    const tab = get().tabs.find((t) => t.id === tabId);
+    if (!tab || tab.kind !== "terminal" || !tab.root) return;
+    const existing = leaves(tab.root);
+    const n = presetCellCount(preset);
+    let cells: PaneNode[];
+    if (existing.length > n) {
+      // Reducing would close panes — confirm first, then keep the active pane.
+      const drop = existing.length - n;
+      if (typeof window !== "undefined" && !window.confirm(t("preset.confirmReduce", { count: drop }))) return;
+      const active = existing.find((l) => l.id === tab.activePaneId);
+      const ordered = active ? [active, ...existing.filter((l) => l.id !== active.id)] : existing;
+      cells = ordered.slice(0, n);
+    } else {
+      // Additive: reuse every existing pane and fill the rest with new local panes.
+      const fresh = Array.from(
+        { length: n - existing.length },
+        () => ({ type: "leaf", id: newId("pane"), spec: { kind: "local" } }) satisfies PaneNode,
+      );
+      cells = [...existing, ...fresh];
+    }
+    const root = buildPresetTree(cells, preset);
+    const liveIds = new Set(leaves(root).map((l) => l.id));
+    const activePaneId = tab.activePaneId && liveIds.has(tab.activePaneId) ? tab.activePaneId : leaves(root)[0].id;
+    set((s) => ({ tabs: s.tabs.map((x) => (x.id === tabId ? { ...x, root, activePaneId } : x)) }));
   },
 
   closePane(tabId, paneId) {

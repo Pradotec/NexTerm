@@ -22,7 +22,12 @@ import {
   ClipboardList,
   Send,
   Zap,
+  Columns2,
+  Rows2,
+  Grid2x2,
+  Square,
 } from "lucide-react";
+import type { LayoutPreset } from "@/stores/workspace";
 import { useUi } from "@/stores/ui";
 import { useWorkspace } from "@/stores/workspace";
 import { useTerminals } from "@/stores/terminals";
@@ -38,7 +43,7 @@ import { windowControls } from "@/lib/window";
 import { keysFor } from "@/lib/shortcuts";
 import { LAYOUTS, layoutById } from "@/lib/layouts";
 import { useSettings } from "@/stores/settings";
-import { useT } from "@/lib/i18n";
+import { useT, type MessageKey } from "@/lib/i18n";
 
 const itemClass =
   "flex h-9 cursor-default items-center gap-2.5 rounded-md px-2.5 text-fg-2 data-[selected=true]:bg-selected data-[selected=true]:text-fg [&>svg]:size-4";
@@ -128,6 +133,20 @@ export function CommandPalette() {
                 <Action icon={<RotateCcw />} label={t("palette.reopenTab")} shortcut={keysFor("reopenTab")} onSelect={() => run(ws.reopenClosedTab)} />
                 <Action icon={<Send />} label={t("snippets.sendTitle")} onSelect={() => run(() => openSnippetSend())} />
                 <Action icon={<Radio />} label={t("palette.toggleSync")} shortcut={keysFor("syncInput")} onSelect={() => run(toggleSync)} />
+                {(["columns", "rows", "grid", "single"] as LayoutPreset[]).map((p) => (
+                  <Action
+                    key={p}
+                    icon={p === "columns" ? <Columns2 /> : p === "rows" ? <Rows2 /> : p === "grid" ? <Grid2x2 /> : <Square />}
+                    label={t(`preset.${p}` as MessageKey)}
+                    onSelect={() =>
+                      run(() => {
+                        const s = useWorkspace.getState();
+                        const active = s.tabs.find((tab) => tab.id === s.activeTabId);
+                        if (active?.kind === "terminal") s.applyLayoutPreset(active.id, p);
+                      })
+                    }
+                  />
+                ))}
                 <Action
                   icon={<FolderTree />}
                   label={t("palette.toggleSftp")}

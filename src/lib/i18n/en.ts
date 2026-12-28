@@ -180,6 +180,7 @@ export const en = {
   "ribbon.session": "Session",
   "ribbon.terminal": "Terminal",
   "ribbon.split": "Split",
+  "ribbon.layout": "Layout",
   "ribbon.files": "Files",
   "ribbon.syncInput": "Sync input",
   "ribbon.multiExec": "Multi-exec",
@@ -1782,6 +1783,25 @@ export const en = {
   "term.files": "Files",
   "term.syncBanner":
     "Synchronized input is ON — keystrokes are sent to all {count} panes of this tab (Ctrl+Shift+S to turn off)",
+  "term.broadcastGrouped": "Synchronized input is ON — keystrokes are sent within each broadcast group",
+
+  // Broadcast groups
+  "broadcast.menu": "Broadcast group",
+  "broadcast.all": "All panes (no group)",
+  "broadcast.allShort": "All",
+  "broadcast.group": "Group {group}",
+  "broadcast.assignTo": "Assign focused pane to group {group}",
+  "broadcast.assignLabel": "Broadcast group for the focused pane",
+  "broadcast.pane": "Pane:",
+  "broadcast.clearAll": "Clear groups",
+
+  // Split-layout presets
+  "preset.menu": "Layout",
+  "preset.columns": "2 columns",
+  "preset.rows": "2 rows",
+  "preset.grid": "2×2 grid",
+  "preset.single": "Single pane",
+  "preset.confirmReduce": "This layout uses fewer panes and will close {count} pane(s). Continue?",
 
   // Code editor
   "editor.saved": "Saved {name}",

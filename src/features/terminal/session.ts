@@ -32,6 +32,7 @@ import { useTerminals } from "@/stores/terminals";
 import { leaves, useWorkspace, type TerminalSpec } from "@/stores/workspace";
 import type { OutputTrigger, Session, TerminalEvent } from "@/types";
 import { terminalTheme } from "./theme";
+import { resolveBroadcastTargets } from "./broadcast";
 
 // Output-trigger tuning: cap toast spam, re-resolve the merged trigger list at
 // most this often, and bound how many lines/second we ever match (ReDoS guard).
@@ -413,15 +414,26 @@ export class PaneSession {
       return;
     }
     api.terminalWrite(this.terminalId, data).catch(() => {});
-    if (useTerminals.getState().syncInput) {
-      // Synchronized input: mirror keystrokes to every other connected pane of this tab.
-      const tab = useWorkspace.getState().tabs.find((t) => t.id === this.tabId);
-      if (tab?.root) {
-        for (const l of leaves(tab.root)) {
-          const other = sessions.get(l.id);
-          if (other && other !== this && other.terminalId) api.terminalWrite(other.terminalId, data).catch(() => {});
-        }
-      }
+    const term = useTerminals.getState();
+    if (!term.syncInput) return;
+    // Synchronized input: mirror keystrokes to the panes in this pane's broadcast
+    // group (or, with no groups assigned, every connected pane of the tab).
+    const tab = useWorkspace.getState().tabs.find((t) => t.id === this.tabId);
+    if (!tab?.root) return;
+    const tabLeaves = leaves(tab.root);
+    const groups: Record<string, string> = {};
+    const eligibleIds: string[] = [];
+    for (const l of tabLeaves) {
+      const g = term.paneGroups[l.id];
+      if (g) groups[l.id] = g;
+      const s = sessions.get(l.id);
+      if (s?.terminalId) eligibleIds.push(l.id);
+    }
+    const targets = resolveBroadcastTargets({ sourceId: this.paneId, groups, eligibleIds, syncInput: true });
+    for (const id of targets) {
+      if (id === this.paneId) continue;
+      const other = sessions.get(id);
+      if (other && other !== this && other.terminalId) api.terminalWrite(other.terminalId, data).catch(() => {});
     }
   }
 
