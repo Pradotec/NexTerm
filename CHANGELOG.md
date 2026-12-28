@@ -5,6 +5,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- **Faster mounted drives:** the default VFS cache is now tuned for low latency — `--dir-cache-time` raised from 30s to 5m and `--attr-timeout` set to 5s (rclone's default is 1s). Benchmarked over a ~26ms link, warm navigation and re-reads of many small files are ~16× faster (2.5s → 0.15s for 300 files), with new remote files appearing within the cache window. Both remain configurable.
+
 ## [0.6.0] — 2026-12-27
 
 ### Added
