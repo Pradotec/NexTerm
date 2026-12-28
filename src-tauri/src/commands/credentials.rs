@@ -96,3 +96,11 @@ pub async fn list_known_hosts(state: State<'_, AppState>) -> AppResult<Vec<Known
 pub async fn remove_known_host(state: State<'_, AppState>, id: String) -> AppResult<()> {
     state.db.remove_known_host(&id).await
 }
+
+/// Returns every trusted host key as OpenSSH `known_hosts` file content, for
+/// copying or saving. Host keys are public; this exposes no private material and
+/// does not change the trust store.
+#[tauri::command]
+pub async fn export_known_hosts(state: State<'_, AppState>) -> AppResult<String> {
+    state.db.export_known_hosts().await
+}

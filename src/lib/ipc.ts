@@ -133,6 +133,7 @@ export const api = {
   trustHostKey: (prompt: HostKeyPrompt) => call<void>("trust_host_key", { prompt }),
   listKnownHosts: () => call<KnownHost[]>("list_known_hosts"),
   removeKnownHost: (id: string) => call<void>("remove_known_host", { id }),
+  exportKnownHosts: () => call<string>("export_known_hosts"),
 
   // History & dashboard
   listConnectionHistory: (query: HistoryQuery) => call<ConnectionEvent[]>("list_connection_history", { query }),

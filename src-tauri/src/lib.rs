@@ -238,6 +238,7 @@ pub fn run() {
             commands::credentials::trust_host_key,
             commands::credentials::list_known_hosts,
             commands::credentials::remove_known_host,
+            commands::credentials::export_known_hosts,
             commands::history::list_connection_history,
             commands::history::clear_connection_history,
             commands::history::dashboard_stats,

@@ -92,4 +92,23 @@ impl Db {
         sqlx::query("DELETE FROM known_hosts WHERE id = ?").bind(id).execute(&self.pool).await?;
         Ok(())
     }
+
+    /// Renders every trusted host key as OpenSSH `known_hosts` file content:
+    /// one `"<host>|[host]:port <keytype> <base64>"` line per stored key, in a
+    /// stable order. Host keys are public, so this holds no secret. Reuses the
+    /// same line format the SFTP mount hands to rclone (`mount::known_hosts_spec`).
+    pub async fn export_known_hosts(&self) -> AppResult<String> {
+        let rows = sqlx::query("SELECT host, port, public_key FROM known_hosts ORDER BY host, port, key_type")
+            .fetch_all(&self.pool)
+            .await?;
+        let mut out = String::new();
+        for r in &rows {
+            let host: String = r.get("host");
+            let port = r.get::<i64, _>("port") as u16;
+            let public_key: String = r.get("public_key");
+            let spec = crate::mount::known_hosts_spec(&host, port);
+            out.push_str(&format!("{spec} {}\n", public_key.trim()));
+        }
+        Ok(out)
+    }
 }

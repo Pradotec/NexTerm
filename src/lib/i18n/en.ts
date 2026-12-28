@@ -1235,6 +1235,8 @@ export const en = {
   "vaultview.deleteAria": "Delete {name}",
   "vaultview.deleteConfirm": 'Delete credential "{name}"? Sessions using it will ask for a password.',
   "vaultview.trustedHostKeys": "Trusted host keys",
+  "vaultview.exportHostKeys": "Export",
+  "vaultview.hostKeysCopied": "Known hosts copied to clipboard",
   "vaultview.noTrustedHosts": "No trusted hosts",
   "vaultview.noTrustedHostsDesc": "Host keys you explicitly trust when connecting appear here.",
   "vaultview.forgetAria": "Forget {host}",

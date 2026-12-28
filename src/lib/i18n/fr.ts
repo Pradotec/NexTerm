@@ -1257,6 +1257,8 @@ export const fr: Record<MessageKey, string> = {
   "vaultview.deleteConfirm":
     "Supprimer l’identifiant « {name} » ? Les sessions qui l’utilisent demanderont un mot de passe.",
   "vaultview.trustedHostKeys": "Clés d’hôte approuvées",
+  "vaultview.exportHostKeys": "Exporter",
+  "vaultview.hostKeysCopied": "Hôtes connus copiés dans le presse-papiers",
   "vaultview.noTrustedHosts": "Aucun hôte approuvé",
   "vaultview.noTrustedHostsDesc": "Les clés d’hôte que vous approuvez explicitement à la connexion apparaissent ici.",
   "vaultview.forgetAria": "Oublier {host}",

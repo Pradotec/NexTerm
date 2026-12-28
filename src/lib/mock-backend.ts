@@ -248,6 +248,7 @@ const handlers: Record<string, Handler> = {
   trust_host_key: () => undefined,
   list_known_hosts: () => [],
   remove_known_host: () => undefined,
+  export_known_hosts: () => "",
   list_connection_history: ({ query }) => demoHistory.filter((h) => !query?.event || h.event === query.event).slice(0, query?.limit ?? 500),
   clear_connection_history: () => 0,
   dashboard_stats: () => ({

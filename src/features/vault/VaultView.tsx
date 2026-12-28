@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { openVaultUnlock } from "./VaultUnlock";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { KeyRound, Pencil, Plus, ShieldCheck, ShieldAlert, Trash2, Fingerprint, Lock, LockKeyhole } from "lucide-react";
+import { KeyRound, Pencil, Plus, ShieldCheck, ShieldAlert, Trash2, Fingerprint, Lock, LockKeyhole, Download } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/ipc";
+import { toAppError } from "@/lib/errors";
 import { qk, useCredentialMutations, useCredentials, useVaultInfo } from "@/hooks/useData";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogFooter } from "@/components/ui/dialog";
@@ -194,7 +195,26 @@ export function VaultView() {
         </section>
 
         <section className="rounded-lg border border-border bg-sidebar">
-          <header className="border-b border-border px-4 py-2.5 font-semibold text-fg">{t("vaultview.trustedHostKeys")}</header>
+          <header className="flex items-center justify-between border-b border-border px-4 py-2.5 font-semibold text-fg">
+            <span>{t("vaultview.trustedHostKeys")}</span>
+            {(knownHosts.data ?? []).length > 0 && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={async () => {
+                  try {
+                    const text = await api.exportKnownHosts();
+                    await navigator.clipboard.writeText(text);
+                    toast.success(t("vaultview.hostKeysCopied"));
+                  } catch (e) {
+                    toast.error(toAppError(e).message);
+                  }
+                }}
+              >
+                <Download className="size-4" /> {t("vaultview.exportHostKeys")}
+              </Button>
+            )}
+          </header>
           {(knownHosts.data ?? []).length === 0 ? (
             <EmptyState icon={<Fingerprint />} title={t("vaultview.noTrustedHosts")}>{t("vaultview.noTrustedHostsDesc")}</EmptyState>
           ) : (
