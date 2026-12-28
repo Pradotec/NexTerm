@@ -466,6 +466,16 @@ export function findPaneSession(paneId: string): PaneSession | undefined {
   return sessions.get(paneId);
 }
 
+/** Live pane sessions of a tab in deterministic `leaves()` order (used by
+ *  cross-pane search). Panes without a live session yet are skipped. */
+export function tabPaneSessions(tabId: string): PaneSession[] {
+  const tab = useWorkspace.getState().tabs.find((t) => t.id === tabId);
+  if (!tab?.root) return [];
+  return leaves(tab.root)
+    .map((l) => sessions.get(l.id))
+    .filter((s): s is PaneSession => s !== undefined);
+}
+
 /** Disposes sessions whose pane no longer exists in the workspace. */
 function reconcile() {
   const live = new Set<string>();

@@ -26,7 +26,11 @@ import {
   Rows2,
   Grid2x2,
   Square,
+  FileDown,
+  ClipboardCopy,
 } from "lucide-react";
+import { findPaneSession } from "@/features/terminal/session";
+import { copyScrollback, saveScrollback } from "@/features/terminal/scrollbackActions";
 import type { LayoutPreset } from "@/stores/workspace";
 import { useUi } from "@/stores/ui";
 import { useWorkspace } from "@/stores/workspace";
@@ -59,6 +63,13 @@ export function CommandPalette() {
   const run = (fn: () => void) => {
     setPaletteOpen(false);
     setTimeout(fn, 0);
+  };
+  // The focused pane session of the active terminal tab (for scrollback actions).
+  const activePane = () => {
+    const s = useWorkspace.getState();
+    const tab = s.tabs.find((t) => t.id === s.activeTabId);
+    if (tab?.kind !== "terminal" || !tab.activePaneId) return null;
+    return { session: findPaneSession(tab.activePaneId), title: tab.title };
   };
 
   return (
@@ -147,6 +158,26 @@ export function CommandPalette() {
                     }
                   />
                 ))}
+                <Action
+                  icon={<FileDown />}
+                  label={t("term.saveScrollback")}
+                  onSelect={() =>
+                    run(() => {
+                      const p = activePane();
+                      if (p?.session) saveScrollback(p.session, p.title);
+                    })
+                  }
+                />
+                <Action
+                  icon={<ClipboardCopy />}
+                  label={t("term.copyAll")}
+                  onSelect={() =>
+                    run(() => {
+                      const p = activePane();
+                      if (p?.session) copyScrollback(p.session);
+                    })
+                  }
+                />
                 <Action
                   icon={<FolderTree />}
                   label={t("palette.toggleSftp")}

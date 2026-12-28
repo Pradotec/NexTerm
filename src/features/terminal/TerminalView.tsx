@@ -1,19 +1,39 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, Check, ClipboardPaste, Columns2, Copy, Eraser, Grid2x2, Loader2, Radio, RotateCw, Rows2, Search, Send, Square, TextSelect, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, ClipboardCopy, ClipboardPaste, Columns2, Copy, Eraser, FileDown, Grid2x2, Layers, Loader2, Radio, RotateCw, Rows2, Search, Send, Square, TextSelect, X } from "lucide-react";
+import { toast } from "sonner";
 import { useTerminals } from "@/stores/terminals";
 import { useWorkspace, type TerminalSpec } from "@/stores/workspace";
 import { BROADCAST_GROUPS, groupColor } from "./broadcast";
 import { qk } from "@/hooks/useData";
 import { ContextMenu } from "@/components/ui/menu";
 import { Button } from "@/components/ui/button";
-import { getPaneSession } from "./session";
+import { getPaneSession, tabPaneSessions, type PaneSession } from "./session";
+import { crossedPaneBoundary, nextMatchingPane, type MatchPosition, type SearchDirection } from "./crossPaneSearch";
+import { copyScrollback, saveScrollback } from "./scrollbackActions";
 import { openSnippetSend } from "@/features/snippets/quickSend";
 import { HostKeyDialog, SecretPrompt } from "./prompts";
 import { useSessionAccent, useSessionEnvironment, useSessionName } from "./sessionColor";
 import { announce, terminalStatusAnnouncement } from "@/components/ui/live";
 import { keysFor } from "@/lib/shortcuts";
 import { useT, type MessageKey } from "@/lib/i18n";
+
+// All-panes search highlights matches so the active one is visible in whichever
+// pane we jump to (decorations also make background matches discoverable).
+const SEARCH_DECORATIONS = {
+  decorations: {
+    matchBackground: "#664d00",
+    activeMatchBackground: "#b58900",
+    matchOverviewRuler: "#b58900",
+    activeMatchColorOverviewRuler: "#f6c343",
+  },
+} as const;
+
+/** The active-match position of a pane, or null when it has no selection. */
+function selectionPos(session: PaneSession): MatchPosition | null {
+  const r = session.term.getSelectionPosition();
+  return r ? { row: r.start.y, col: r.start.x } : null;
+}
 
 /**
  * Visual host for a pane session. The xterm instance and its connection live
@@ -48,6 +68,10 @@ export function TerminalView({
   const qc = useQueryClient();
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
+  // "All panes" cross-pane search: Enter / next / prev cycle matches across every
+  // pane of this tab. `paneInfo` drives the "Pane i/n" indicator.
+  const [allPanes, setAllPanes] = useState(false);
+  const [paneInfo, setPaneInfo] = useState<{ i: number; n: number } | null>(null);
 
   useEffect(() => {
     session.setHandlers({
@@ -142,14 +166,57 @@ export function TerminalView({
   const showAccent = status === "connected" && spec.kind !== "local" && !!accent;
   // Non-colour redundancy: name the environment so the strip is not colour-only.
   const envLabel = environment ? t(`env.${environment}` as MessageKey) : null;
-  const runSearch = (dir: 1 | -1) => {
+  const findInPane = (s: PaneSession, dir: SearchDirection, opts?: object) =>
+    dir === 1 ? s.search.findNext(query, opts) : s.search.findPrevious(query, opts);
+
+  const focusCrossPane = (order: PaneSession[], idx: number) => {
+    const target = order[idx];
+    useWorkspace.getState().focusPane(tabId, target.paneId);
+    target.term.focus();
+    setPaneInfo({ i: idx + 1, n: order.length });
+  };
+
+  // Cross-pane step: advance within the current pane until its matches wrap, then
+  // hand off to the next pane (in leaves() order) that holds a match, skipping
+  // panes with none. Falls back to a toast when no pane matches at all.
+  const runSearchAllPanes = (dir: SearchDirection) => {
+    const order = tabPaneSessions(tabId);
+    if (order.length === 0) return;
+    const activeId = useWorkspace.getState().tabs.find((t) => t.id === tabId)?.activePaneId;
+    let curIdx = order.findIndex((s) => s.paneId === activeId);
+    if (curIdx < 0) curIdx = 0;
+    const cur = order[curIdx];
+    const before = selectionPos(cur);
+    const found = findInPane(cur, dir, SEARCH_DECORATIONS);
+    if (found && !crossedPaneBoundary(before, selectionPos(cur), dir)) {
+      focusCrossPane(order, curIdx);
+      return;
+    }
+    // Probe the remaining panes (wrapping, current last): the first with a match
+    // keeps its fresh selection — cleared beforehand so we land on its first
+    // (forward) / last (backward) match.
+    const nextIdx = nextMatchingPane(order.length, curIdx, dir, (i) => {
+      order[i].term.clearSelection();
+      return findInPane(order[i], dir, SEARCH_DECORATIONS);
+    });
+    if (nextIdx < 0) {
+      setPaneInfo(null);
+      toast.info(t("term.noMatchesAcrossPanes"));
+      return;
+    }
+    focusCrossPane(order, nextIdx);
+  };
+
+  const runSearch = (dir: SearchDirection) => {
     if (!query) return;
-    if (dir === 1) session.search.findNext(query);
-    else session.search.findPrevious(query);
+    if (allPanes) runSearchAllPanes(dir);
+    else findInPane(session, dir);
   };
   const closeSearch = () => {
     setSearchOpen(false);
-    session.search.clearDecorations();
+    setPaneInfo(null);
+    if (allPanes) for (const s of tabPaneSessions(tabId)) s.search.clearDecorations();
+    else session.search.clearDecorations();
     session.term.focus();
   };
 
@@ -161,6 +228,13 @@ export function TerminalView({
         { label: t("term.selectAll"), icon: <TextSelect />, onSelect: () => session.term.selectAll() },
         { label: t("term.find"), icon: <Search />, shortcut: "Ctrl+Shift+F", onSelect: () => setSearchOpen(true) },
         { label: t("term.clear"), icon: <Eraser />, onSelect: () => session.term.clear() },
+        { separator: true },
+        {
+          label: t("term.saveScrollback"),
+          icon: <FileDown />,
+          onSelect: () => saveScrollback(session, useWorkspace.getState().tabs.find((tb) => tb.id === tabId)?.title),
+        },
+        { label: t("term.copyAll"), icon: <ClipboardCopy />, onSelect: () => copyScrollback(session) },
         { separator: true },
         {
           label: t("snippets.sendTitle"),
@@ -280,14 +354,38 @@ export function TerminalView({
               placeholder={t("term.findPlaceholder")}
               onChange={(e) => {
                 setQuery(e.target.value);
+                setPaneInfo(null);
                 if (e.target.value) session.search.findNext(e.target.value, { incremental: true });
               }}
               onKeyDown={(e) => {
                 if (e.key === "Enter") runSearch(e.shiftKey ? -1 : 1);
                 if (e.key === "Escape") closeSearch();
               }}
-              className="h-6 w-48 rounded border border-border bg-secondary px-2 text-fg outline-none focus:border-accent"
+              className="h-6 w-44 rounded border border-border bg-secondary px-2 text-fg outline-none focus:border-accent"
             />
+            {allPanes && paneInfo && (
+              <span className="px-1 text-[0.72rem] whitespace-nowrap text-muted" aria-live="polite" data-testid="search-pane-indicator">
+                {t("term.searchPaneIndicator", { i: paneInfo.i, n: paneInfo.n })}
+              </span>
+            )}
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={t("term.searchAllPanes")}
+              title={t("term.searchAllPanes")}
+              aria-pressed={allPanes}
+              className={allPanes ? "bg-selected text-accent" : undefined}
+              onClick={() => {
+                const next = !allPanes;
+                setAllPanes(next);
+                setPaneInfo(null);
+                // Leaving all-panes mode clears highlights left on the other panes.
+                if (!next) for (const s of tabPaneSessions(tabId)) if (s !== session) s.search.clearDecorations();
+                session.term.focus();
+              }}
+            >
+              <Layers />
+            </Button>
             <Button size="icon-sm" variant="ghost" aria-label={t("term.prevMatch")} onClick={() => runSearch(-1)}>
               <ArrowUp />
             </Button>

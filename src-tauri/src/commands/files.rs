@@ -84,6 +84,20 @@ pub async fn fs_stat(path: String) -> AppResult<FileEntry> {
     blocking(move || filesystem::entry_from_path(&filesystem::require_absolute(&path)?)).await
 }
 
+/// Writes UTF-8 `contents` to the local file at `path`, overwriting it. The
+/// webview has no filesystem plugin, so features that serialise data on the
+/// frontend (e.g. terminal scrollback export) save through this command after
+/// picking a destination with the dialog plugin. The path must be absolute.
+#[tauri::command]
+pub async fn write_text_file(path: String, contents: String) -> AppResult<()> {
+    blocking(move || {
+        let p = filesystem::require_absolute(&path)?;
+        std::fs::write(&p, contents.as_bytes())?;
+        Ok(())
+    })
+    .await
+}
+
 // ----------------------------------------------------------------- sftp ---
 
 #[tauri::command]
@@ -770,5 +784,24 @@ mod tests {
         }
         assert_eq!(percent_decode("caf%C3%A9%20menu.txt").unwrap(), "café menu.txt");
         assert!(percent_decode("%zz").is_err());
+    }
+
+    #[tokio::test]
+    async fn write_text_file_writes_utf8_and_overwrites() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("scrollback.txt");
+        let p = path.to_string_lossy().into_owned();
+
+        write_text_file(p.clone(), "café ☕\nline two".into()).await.unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "café ☕\nline two");
+
+        // A second write replaces the contents rather than appending.
+        write_text_file(p, "fresh".into()).await.unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "fresh");
+    }
+
+    #[tokio::test]
+    async fn write_text_file_rejects_relative_paths() {
+        assert!(write_text_file("relative/path.txt".into(), "x".into()).await.is_err());
     }
 }

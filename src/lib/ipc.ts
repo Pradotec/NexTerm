@@ -205,6 +205,8 @@ export const api = {
   fsCopy: (paths: string[], destDir: string) => call<number>("fs_copy", { paths, destDir }),
   fsChmod: (path: string, mode: number) => call<void>("fs_chmod", { path, mode }),
   fsStat: (path: string) => call<FileEntry>("fs_stat", { path }),
+  /** Writes UTF-8 text to a local path (overwrites). Used to save terminal scrollback. */
+  writeTextFile: (path: string, contents: string) => call<void>("write_text_file", { path, contents }),
 
   // SFTP
   sftpOpen: (sessionId: string, secret: { password?: string; passphrase?: string } | null) =>

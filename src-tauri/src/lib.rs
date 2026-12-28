@@ -267,6 +267,7 @@ pub fn run() {
             commands::files::fs_copy,
             commands::files::fs_chmod,
             commands::files::fs_stat,
+            commands::files::write_text_file,
             commands::files::sftp_open,
             commands::files::sftp_close,
             commands::files::sftp_list_open,

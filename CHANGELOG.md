@@ -8,6 +8,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ## [0.7.0] — 2026-12-28
 
 ### Added
+- **Search across panes & scrollback export:** the terminal find box can search every pane of a tab ("All panes"), and you can save a pane's full scrollback to a file or copy it all (pane menu / command palette).
 - **First-run onboarding:** a friendly welcome on first launch (create or quick-connect, import from ~/.ssh/config / MobaXterm / PuTTY, set up the vault, pick a design) that never shows again once you have sessions, plus a small one-time "What's new" card per version.
 - **Broadcast groups:** synchronized input can now target a subset of panes — assign panes to groups A–D (from the sync bar or a pane's context menu) and typing mirrors only within the same group; the plain sync toggle still broadcasts to all.
 - **Split-pane layouts:** quick "2 columns", "2 rows" and "2×2 grid" presets (ribbon, pane menu, command palette) that arrange the active tab without unmounting existing terminals.
