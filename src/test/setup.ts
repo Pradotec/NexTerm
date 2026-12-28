@@ -1,9 +1,14 @@
 import "@testing-library/jest-dom/vitest";
 import { afterEach, vi } from "vitest";
 import { createElement } from "react";
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 
 afterEach(() => cleanup());
+
+// Views are code-split (React.lazy + Suspense), so `findBy*` must await a chunk
+// resolving. Under the full suite's parallel CPU load that can exceed the 1s
+// default and flake; 5s only lengthens the wait for elements that do appear.
+configure({ asyncUtilTimeout: 5000 });
 
 // jsdom lacks these browser APIs used by the UI.
 class RO {

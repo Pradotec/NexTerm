@@ -33,5 +33,9 @@ export default defineConfig({
     globals: true,
     setupFiles: ["./src/test/setup.ts"],
     css: false,
+    // Several tests render the whole <App/> (xterm, lazy views, onboarding). Under
+    // the suite's parallel CPU load that can exceed vitest's 5s default and flake,
+    // so give heavy renders headroom; fast tests are unaffected.
+    testTimeout: 20000,
   },
 });
