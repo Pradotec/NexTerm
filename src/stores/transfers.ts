@@ -1,6 +1,8 @@
 import { create } from "zustand";
 import { api } from "@/lib/ipc";
 import { notify } from "@/lib/dialogs";
+import { announce, transferAnnouncement } from "@/components/ui/live";
+import { t as tr } from "@/lib/i18n";
 import type { TransferInfo } from "@/types";
 
 interface TransfersState {
@@ -40,6 +42,11 @@ export const useTransfers = create<TransfersState>((set, get) => ({
     if (FINAL.has(t.status) && (!prev || !FINAL.has(prev.status))) {
       finishListeners.forEach((fn) => fn(t));
       if (t.status === "failed") notify("Transfer failed", `${t.name}: ${t.error ?? "unknown error"}`);
+      // Announce completion/failure to screen readers (once, on the transition —
+      // never on progress ticks). `transferAnnouncement` returns null for
+      // cancellations, which stay silent.
+      const a = transferAnnouncement(tr, t);
+      if (a) announce(a.message, { assertive: a.assertive });
     }
   },
   async clearFinished() {

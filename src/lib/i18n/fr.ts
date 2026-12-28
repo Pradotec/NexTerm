@@ -1088,6 +1088,16 @@ export const fr: Record<MessageKey, string> = {
   "transfer.itemsCount": "{count} éléments",
   "transfer.dropReadFailed": "Impossible de lire les fichiers déposés",
 
+  // Annonces pour lecteurs d’écran (zone live, non affichées visuellement).
+  "a11y.terminal": "Terminal",
+  "a11y.termConnecting": "{name} : connexion en cours",
+  "a11y.termConnected": "{name} : connecté",
+  "a11y.termError": "{name} : échec de la connexion",
+  "a11y.termDisconnected": "{name} : déconnecté",
+  "a11y.transferComplete": "Transfert terminé : {name}",
+  "a11y.transferFailed": "Échec du transfert : {name}",
+  "a11y.transferFailedReason": "Échec du transfert : {name} — {error}",
+
   "sync.title": "Synchroniser les dossiers",
   "sync.desc": "Réplique un dossier vers l’autre dans un seul sens. Seuls les fichiers manquants ou modifiés sont copiés.",
   "sync.toRemote": "Synchroniser →",

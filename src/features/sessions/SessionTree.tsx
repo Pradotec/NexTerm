@@ -334,7 +334,17 @@ export function SessionTree({
               setCollapsed((c) => ({ ...c, [f.id]: next }));
               api.setFolderExpanded(f.id, !next).catch(() => {});
             }}
-            onKeyDown={(e) => e.key === "F2" && setRenaming(f.id)}
+            onKeyDown={(e) => {
+              if (e.key === "F2") setRenaming(f.id);
+              // Toggle expand/collapse from the keyboard (Enter / Space), matching
+              // the row's aria-expanded and its click behaviour.
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                const next = !isCollapsed;
+                setCollapsed((c) => ({ ...c, [f.id]: next }));
+                api.setFolderExpanded(f.id, !next).catch(() => {});
+              }
+            }}
             className={cn(
               "nx-folder-row flex h-[26px] cursor-default items-center gap-1.5 rounded pr-1.5 text-fg hover:bg-hover",
               dropTarget === dropKey && "bg-selected ring-1 ring-accent",

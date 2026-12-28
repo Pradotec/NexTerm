@@ -1069,6 +1069,16 @@ export const en = {
   "transfer.itemsCount": "{count} items",
   "transfer.dropReadFailed": "Could not read the dropped files",
 
+  // Screen-reader live-region announcements (not shown visually).
+  "a11y.terminal": "Terminal",
+  "a11y.termConnecting": "{name}: connecting",
+  "a11y.termConnected": "{name}: connected",
+  "a11y.termError": "{name}: connection failed",
+  "a11y.termDisconnected": "{name}: disconnected",
+  "a11y.transferComplete": "Transfer complete: {name}",
+  "a11y.transferFailed": "Transfer failed: {name}",
+  "a11y.transferFailedReason": "Transfer failed: {name} — {error}",
+
   "sync.title": "Synchronize folders",
   "sync.desc": "Mirror one folder onto the other in a single direction. Only missing or changed files are copied.",
   "sync.toRemote": "Sync →",

@@ -27,3 +27,11 @@ export function useSessionAccent(sessionId: string | null | undefined): string |
   const custom = session.color?.trim();
   return custom || environmentColor(session.environment as Environment);
 }
+
+/** The display name of a session, or null when unknown. Used for screen-reader
+ * announcements so a status change names the terminal it refers to. */
+export function useSessionName(sessionId: string | null | undefined): string | null {
+  const { data: sessions } = useSessions();
+  if (!sessionId) return null;
+  return sessions?.find((s) => s.id === sessionId)?.name ?? null;
+}

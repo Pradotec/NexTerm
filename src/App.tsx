@@ -24,6 +24,7 @@ import { SnippetQuickSendHost } from "@/features/snippets/quickSend";
 import { PromptHost } from "@/components/ui/prompt";
 import { SshPromptHost } from "@/features/connect/auth";
 import { EmptyState } from "@/components/ui/misc";
+import { LiveRegion } from "@/components/ui/live";
 import { Button } from "@/components/ui/button";
 import { openLocalShell } from "@/features/sessions/connect";
 import { SquareTerminal } from "lucide-react";
@@ -250,6 +251,7 @@ export default function App() {
       <VaultUnlockHost />
       <OnboardingHost />
       <WhatsNewHost />
+      <LiveRegion />
       <Toaster
         theme={resolveDesign(theme, followSystem, prefersDarkScheme()).mode}
         position="bottom-right"

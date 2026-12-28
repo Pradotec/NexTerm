@@ -10,7 +10,8 @@ import { Button } from "@/components/ui/button";
 import { getPaneSession } from "./session";
 import { openSnippetSend } from "@/features/snippets/quickSend";
 import { HostKeyDialog, SecretPrompt } from "./prompts";
-import { useSessionAccent, useSessionEnvironment } from "./sessionColor";
+import { useSessionAccent, useSessionEnvironment, useSessionName } from "./sessionColor";
+import { announce, terminalStatusAnnouncement } from "@/components/ui/live";
 import { keysFor } from "@/lib/shortcuts";
 import { useT, type MessageKey } from "@/lib/i18n";
 
@@ -125,6 +126,19 @@ export function TerminalView({
   const sessionId = "sessionId" in spec ? (spec.sessionId ?? null) : null;
   const accent = useSessionAccent(sessionId);
   const environment = useSessionEnvironment(sessionId);
+  const sessionName = useSessionName(sessionId);
+  // Announce connection-status *transitions* for the focused terminal to screen
+  // readers. Only the focused pane announces (so background panes and split
+  // panes stay quiet), and only on an actual change (ref-tracked), never on
+  // re-render — the pill itself is visual-only.
+  const prevStatus = useRef(status);
+  useEffect(() => {
+    const changed = prevStatus.current !== status;
+    prevStatus.current = status;
+    if (!changed || !focused) return;
+    const a = terminalStatusAnnouncement(t, status, sessionName ?? t("a11y.terminal"));
+    if (a) announce(a.message, { assertive: a.assertive });
+  }, [status, focused, sessionName, t]);
   const showAccent = status === "connected" && spec.kind !== "local" && !!accent;
   // Non-colour redundancy: name the environment so the strip is not colour-only.
   const envLabel = environment ? t(`env.${environment}` as MessageKey) : null;
