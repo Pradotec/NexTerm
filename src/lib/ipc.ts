@@ -7,6 +7,7 @@ import type {
   AppInfo,
   BulkSessionUpdate,
   ActivityEntry,
+  ActivityFilter,
   BandwidthEvent,
   DnsResult,
   HttpResponse,
@@ -356,9 +357,19 @@ export const api = {
   // History
   listCommandHistory: (limit = 500) => call<CommandRecord[]>("list_command_history", { limit }),
   clearCommandHistory: () => call<number>("clear_command_history"),
-  listActivity: (query: { category?: string; search?: string; from?: string; to?: string; limit?: number }) =>
-    call<ActivityEntry[]>("list_activity", { query }),
+  listActivity: (query: {
+    category?: string;
+    categories?: string[];
+    sessionId?: string;
+    search?: string;
+    from?: string;
+    to?: string;
+    limit?: number;
+  }) => call<ActivityEntry[]>("list_activity", { query }),
   clearActivity: () => call<number>("clear_activity"),
+  /** Serialises filtered activity to CSV/JSON; when `path` is given, also writes it there. */
+  exportActivity: (query: ActivityFilter, format: "csv" | "json", path?: string | null) =>
+    call<string>("export_activity", { query, format, path: path ?? null }),
 
   // Remote desktop
   async vncConnect(sessionId: string, secret: { password?: string } | null, onEvent: (e: VncEvent) => void, onFrame: (f: ArrayBuffer) => void) {

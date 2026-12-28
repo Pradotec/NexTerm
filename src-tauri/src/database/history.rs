@@ -219,6 +219,19 @@ impl Db {
         if let Some(c) = q.category.as_deref().filter(|c| !c.is_empty()) {
             qb.push(" AND category = ").push_bind(c.to_string());
         }
+        // Multi-category filter: keep rows whose category is in the given set.
+        // An empty set means "no filter" (same as not sending one).
+        if let Some(cats) = q.categories.as_ref().filter(|c| !c.is_empty()) {
+            qb.push(" AND category IN (");
+            let mut sep = qb.separated(", ");
+            for c in cats {
+                sep.push_bind(c.clone());
+            }
+            qb.push(")");
+        }
+        if let Some(sid) = q.session_id.as_deref().filter(|s| !s.is_empty()) {
+            qb.push(" AND session_id = ").push_bind(sid.to_string());
+        }
         if let Some(s) = q.search.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             let like = format!("%{}%", s.replace('%', "\\%").replace('_', "\\_"));
             qb.push(" AND (title LIKE ")

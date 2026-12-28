@@ -320,6 +320,7 @@ pub fn run() {
             commands::tools::clear_command_history,
             commands::tools::list_activity,
             commands::tools::clear_activity,
+            commands::audit::export_activity,
             commands::terminal::connect_telnet,
             commands::terminal::connect_rlogin,
             commands::terminal::open_serial,

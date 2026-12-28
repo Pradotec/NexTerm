@@ -398,6 +398,22 @@ pub async fn multi_exec_run(
         ) {
             return Err(AppError::Validation(format!("confirmation required — {reason}")));
         }
+    } else if let Some(reason) =
+        input.steps.iter().filter(|s| s.kind == MacroStepKind::Command).find_map(|s| dangerous_reason(&s.value))
+    {
+        // Audit trail: a command flagged as destructive was explicitly
+        // confirmed by the user. Log only the reason, never the command text.
+        let n = request.session_ids.len();
+        let _ = state
+            .db
+            .log_activity(
+                "system",
+                None,
+                &format!("Dangerous command confirmed on {n} server{}", if n == 1 { "" } else { "s" }),
+                Some(reason),
+                "warn",
+            )
+            .await;
     }
     let run_id = crate::models::new_id();
     let timeout = Duration::from_secs(request.timeout_secs.clamp(1, 3600));

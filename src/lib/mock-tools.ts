@@ -34,7 +34,7 @@ export function resetMockTools() {
   toolState.macros = [];
   toolState.snippets = [];
   toolState.commands = [];
-  toolState.activity = [];
+  toolState.activity = baseActivity();
   toolState.mounts = {};
   toolState.rdpInputs = [];
   toolState.rdpEvents = null;
@@ -72,6 +72,36 @@ function validateSnippetInput(input: Record<string, any>): Pick<Snippet, "name" 
 
 function log(category: ActivityEntry["category"], title: string, detail: string | null, status: string) {
   toolState.activity.unshift({ id: uid("a"), category, sessionId: null, title, detail, status, createdAt: now() });
+}
+
+/** A few demo audit entries so the audit view (and its tests) always show content. */
+export function baseActivity(): ActivityEntry[] {
+  const iso = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+  return [
+    { id: "ba1", category: "tunnel", sessionId: null, title: "Tunnel 'Postgres prod' started", detail: "127.0.0.1:15432 → 127.0.0.1:5432", status: "ok", createdAt: iso(8) },
+    { id: "ba2", category: "transfer", sessionId: null, title: "Uploaded release.tar.gz", detail: "/local/release.tar.gz → /srv/app", status: "ok", createdAt: iso(20) },
+    { id: "ba3", category: "system", sessionId: null, title: "Mounted 'web-01' at Z:", detail: null, status: "info", createdAt: iso(42) },
+    { id: "ba4", category: "multi_exec", sessionId: null, title: "Ran on 3 servers", detail: "uptime ; df -h", status: "info", createdAt: iso(66) },
+    { id: "ba5", category: "system", sessionId: null, title: "Dangerous command confirmed on 1 server", detail: "recursive forced delete (rm -rf)", status: "warn", createdAt: iso(90) },
+    { id: "ba6", category: "network", sessionId: null, title: "Ping 10.0.0.9", detail: "4 packets, 0% loss", status: "ok", createdAt: iso(130) },
+    { id: "ba7", category: "transfer", sessionId: null, title: "Downloaded backup.img", detail: "connection reset by peer", status: "error", createdAt: iso(180) },
+  ];
+}
+// Seed at module load so previews (which never call resetMockTools) have content.
+toolState.activity = baseActivity();
+
+/** Mirrors the backend ActivityQuery filtering (categories set, session, text, date range). */
+function filterActivity(query: Record<string, any>): ActivityEntry[] {
+  const cats: string[] | undefined = query.categories?.length ? query.categories : undefined;
+  const q = String(query.search ?? "").trim().toLowerCase();
+  return toolState.activity
+    .filter((a) => !query.category || a.category === query.category)
+    .filter((a) => !cats || cats.includes(a.category))
+    .filter((a) => !query.sessionId || a.sessionId === query.sessionId)
+    .filter((a) => !q || `${a.title} ${a.detail ?? ""}`.toLowerCase().includes(q))
+    .filter((a) => !query.from || a.createdAt >= query.from)
+    .filter((a) => !query.to || a.createdAt <= query.to)
+    .slice(0, query.limit ?? 1000);
 }
 
 const emit = (s: TunnelStatus) => {
@@ -282,11 +312,24 @@ export function toolHandlers(sessions: () => Session[]): Record<string, Handler>
       toolState.commands = [];
       return n;
     },
-    list_activity: ({ query }) => toolState.activity.filter((a) => !query?.category || a.category === query.category),
+    list_activity: ({ query }) => filterActivity(query ?? {}),
     clear_activity: () => {
       const n = toolState.activity.length;
       toolState.activity = [];
       return n;
+    },
+    export_activity: ({ query, format }) => {
+      const rows = filterActivity(query ?? {});
+      if (format === "json") return JSON.stringify(rows, null, 2);
+      const esc = (v: string | null) => {
+        const s = v ?? "";
+        return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+      };
+      const header = "time,category,title,detail,status,session";
+      const lines = rows.map((r) =>
+        [r.createdAt, r.category, r.title, r.detail, r.status, r.sessionId].map((v) => esc(v as string | null)).join(","),
+      );
+      return [header, ...lines].join("\r\n") + "\r\n";
     },
   };
 }

@@ -446,14 +446,43 @@ export interface EditorFile {
   readonly: boolean;
 }
 
+export type ActivityCategory =
+  | "tunnel"
+  | "macro"
+  | "multi_exec"
+  | "network"
+  | "monitoring"
+  | "transfer"
+  | "system";
+
+/** Every category, in the order shown in the audit view. */
+export const ACTIVITY_CATEGORIES: ActivityCategory[] = [
+  "tunnel",
+  "macro",
+  "multi_exec",
+  "network",
+  "monitoring",
+  "transfer",
+  "system",
+];
+
 export interface ActivityEntry {
   id: string;
-  category: "tunnel" | "macro" | "multi_exec" | "network" | "monitoring" | "transfer" | "system";
+  category: ActivityCategory;
   sessionId: string | null;
   title: string;
   detail: string | null;
   status: string;
   createdAt: string;
+}
+
+export interface ActivityFilter {
+  categories?: ActivityCategory[];
+  sessionId?: string;
+  search?: string;
+  from?: string;
+  to?: string;
+  limit?: number;
 }
 
 // ----------------------------------------------------------- ssh tools ---

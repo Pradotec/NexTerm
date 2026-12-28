@@ -18,6 +18,7 @@ export type ViewKind =
   | "terminal"
   | "settings"
   | "history"
+  | "audit"
   | "vault"
   | "ssh-keys"
   | "tunnels"
@@ -70,6 +71,7 @@ export const SINGLETON_TITLES: Partial<Record<ViewKind, string>> = {
   dashboard: "Dashboard",
   settings: "Settings",
   history: "History",
+  audit: "Audit Log",
   vault: "Credential Vault",
   "ssh-keys": "SSH Keys",
   tunnels: "Tunnels",

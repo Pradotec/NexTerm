@@ -1,6 +1,7 @@
 //! Strongly-typed IPC surface exposed to the frontend. Only the commands
 //! registered in `lib.rs` are callable; every input is validated in Rust.
 
+pub mod audit;
 pub mod credentials;
 pub mod files;
 pub mod folders;

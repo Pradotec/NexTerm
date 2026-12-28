@@ -559,3 +559,48 @@ async fn perf_many_sessions() {
         std::fs::metadata(&path).unwrap().len() / 1024
     );
 }
+
+#[tokio::test]
+async fn activity_log_filters_and_csv_export() {
+    use nexterm_lib::commands::audit::activity_to_csv;
+    let db = Db::open_memory().await.unwrap();
+    let s = db.create_session(ssh_input("web", "10.0.0.9")).await.unwrap();
+
+    db.log_activity("tunnel", Some(&s.id), "Tunnel started", Some("local:5432"), "ok").await.unwrap();
+    db.log_activity("transfer", Some(&s.id), "Uploaded report.csv", Some("a → b"), "ok").await.unwrap();
+    db.log_activity("transfer", None, "Downloaded big.iso", None, "error").await.unwrap();
+    db.log_activity("system", None, "Backup created", None, "ok").await.unwrap();
+
+    // Multi-category filter keeps only the requested categories.
+    let q = ActivityQuery { categories: Some(vec!["transfer".into(), "system".into()]), ..Default::default() };
+    let rows = db.list_activity(q).await.unwrap();
+    assert_eq!(rows.len(), 3);
+    assert!(rows.iter().all(|r| r.category == "transfer" || r.category == "system"));
+
+    // session_id filter restricts to one session.
+    let q = ActivityQuery { session_id: Some(s.id.clone()), ..Default::default() };
+    let rows = db.list_activity(q).await.unwrap();
+    assert_eq!(rows.len(), 2, "two rows reference the created session");
+
+    // Text search matches title/detail, newest first.
+    let q = ActivityQuery { search: Some("report".into()), ..Default::default() };
+    let rows = db.list_activity(q).await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].title, "Uploaded report.csv");
+
+    // Combined category + search.
+    let q = ActivityQuery {
+        categories: Some(vec!["transfer".into()]),
+        search: Some("Downloaded".into()),
+        ..Default::default()
+    };
+    let rows = db.list_activity(q).await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].status, "error");
+
+    // CSV export carries a header and one row per entry.
+    let all = db.list_activity(ActivityQuery::default()).await.unwrap();
+    let csv = activity_to_csv(&all);
+    assert!(csv.starts_with("time,category,title,detail,status,session\r\n"));
+    assert_eq!(csv.matches("\r\n").count(), all.len() + 1);
+}

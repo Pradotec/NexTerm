@@ -315,6 +315,26 @@ impl TransferManager {
             });
             if let (Some(db), Some(info)) = (&me.db, info) {
                 let _ = db.record_transfer(&info).await;
+                // Audit trail: record finished transfers (metadata only — never
+                // file contents). Queued/paused/running are not terminal states.
+                match info.status {
+                    TransferStatus::Completed | TransferStatus::Failed => {
+                        let verb = match info.direction {
+                            Direction::Upload => "Uploaded",
+                            Direction::Download => "Downloaded",
+                        };
+                        let status = if info.status == TransferStatus::Completed { "ok" } else { "error" };
+                        let title = format!("{verb} {}", info.name);
+                        let detail = match info.status {
+                            TransferStatus::Completed => Some(format!("{} → {}", info.source, info.destination)),
+                            _ => info.error.clone(),
+                        };
+                        let _ = db
+                            .log_activity("transfer", Some(&info.session_id), &title, detail.as_deref(), status)
+                            .await;
+                    }
+                    _ => {}
+                }
             }
         });
     }

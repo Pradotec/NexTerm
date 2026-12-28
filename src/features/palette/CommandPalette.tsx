@@ -19,6 +19,7 @@ import {
   FolderTree,
   LayoutTemplate,
   ScrollText,
+  ClipboardList,
   Send,
   Zap,
 } from "lucide-react";
@@ -158,6 +159,7 @@ export function CommandPalette() {
                 <Action icon={<Network />} label={t("palette.goNetwork")} onSelect={() => run(() => ws.openView("network-tools"))} />
                 <Action icon={<ScrollText />} label={t("palette.goSnippets")} onSelect={() => run(() => ws.openView("snippets"))} />
                 <Action icon={<History />} label={t("palette.goHistory")} onSelect={() => run(() => ws.openView("history"))} />
+                <Action icon={<ClipboardList />} label={t("palette.goAudit")} onSelect={() => run(() => ws.openView("audit"))} />
                 <Action icon={<ShieldCheck />} label={t("palette.goVault")} onSelect={() => run(() => ws.openView("vault"))} />
                 <Action icon={<Settings />} label={t("palette.openSettings")} shortcut={keysFor("settings")} onSelect={() => run(() => ws.openView("settings"))} />
               </Command.Group>

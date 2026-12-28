@@ -64,7 +64,12 @@ pub struct ActivityEntry {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ActivityQuery {
+    /// Single-category filter (kept for the History view's activity tab).
     pub category: Option<String>,
+    /// Multi-category filter (audit view): matches any of the given categories.
+    pub categories: Option<Vec<String>>,
+    /// Restrict to a single session.
+    pub session_id: Option<String>,
     pub search: Option<String>,
     pub from: Option<String>,
     pub to: Option<String>,

@@ -163,7 +163,16 @@ pub fn mounts_subscribe(state: State<'_, AppState>, on_event: Channel<MountStatu
 
 #[tauri::command]
 pub async fn unmount(state: State<'_, AppState>, mount_id: String) -> AppResult<()> {
-    state.mounts.unmount(&mount_id).await
+    // Capture target/session before the mount is torn down, for the audit log.
+    let info = state.mounts.statuses().into_iter().find(|s| s.id == mount_id);
+    state.mounts.unmount(&mount_id).await?;
+    if let Some(s) = info {
+        let _ = state
+            .db
+            .log_activity("system", Some(&s.session_id), &format!("Unmounted '{}'", s.session_name), None, "info")
+            .await;
+    }
+    Ok(())
 }
 
 /// Opens a mounted drive in the OS file manager.

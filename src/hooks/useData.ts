@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api } from "@/lib/ipc";
 import { errorMessage } from "@/lib/errors";
-import type { BulkSessionUpdate, CredentialInput, SessionInput, SnippetInput } from "@/types";
+import type { ActivityFilter, BulkSessionUpdate, CredentialInput, SessionInput, SnippetInput } from "@/types";
 
 export const qk = {
   sessions: ["sessions"] as const,
@@ -20,6 +20,7 @@ export const qk = {
   tunnels: ["tunnels"] as const,
   macros: ["macros"] as const,
   snippets: ["snippets"] as const,
+  activity: (f: unknown) => ["activity", f] as const,
 };
 
 export const useSessions = () => useQuery({ queryKey: qk.sessions, queryFn: api.listSessions });
@@ -33,6 +34,10 @@ export const useTunnels = () => useQuery({ queryKey: qk.tunnels, queryFn: api.li
 export const useMacros = () => useQuery({ queryKey: qk.macros, queryFn: api.listMacros });
 export const useSnippets = () => useQuery({ queryKey: qk.snippets, queryFn: api.listSnippets });
 export const useVaultInfo = () => useQuery({ queryKey: qk.vault, queryFn: api.vaultInfo, staleTime: Infinity });
+
+/** Audit-log entries matching `filter` (category set, session, text, date range). */
+export const useActivity = (filter: ActivityFilter) =>
+  useQuery({ queryKey: qk.activity(filter), queryFn: () => api.listActivity(filter) });
 
 /** Invalidates everything derived from sessions/folders. */
 export function useInvalidateSessions() {

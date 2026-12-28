@@ -43,6 +43,7 @@ import { useI18n, useT } from "@/lib/i18n";
 const Home = lazy(() => import("@/features/home/Home").then((m) => ({ default: m.Home })));
 const SettingsView = lazy(() => import("@/features/settings/SettingsView").then((m) => ({ default: m.SettingsView })));
 const HistoryView = lazy(() => import("@/features/history/HistoryView").then((m) => ({ default: m.HistoryView })));
+const AuditView = lazy(() => import("@/features/audit/AuditView").then((m) => ({ default: m.AuditView })));
 const VaultView = lazy(() => import("@/features/vault/VaultView").then((m) => ({ default: m.VaultView })));
 const SftpView = lazy(() => import("@/features/sftp/SftpView").then((m) => ({ default: m.SftpView })));
 const SshKeysView = lazy(() => import("@/features/ssh-keys/SshKeysView").then((m) => ({ default: m.SshKeysView })));
@@ -83,6 +84,8 @@ function TabContent({ tab, visible }: { tab: Tab; visible: boolean }) {
       return <SettingsView />;
     case "history":
       return <HistoryView />;
+    case "audit":
+      return <AuditView />;
     case "vault":
       return <VaultView />;
     case "sftp":
