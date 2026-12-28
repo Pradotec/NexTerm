@@ -408,6 +408,13 @@ export const en = {
   "settings.security.verifyTransfers": "Verify transfers (checksum)",
   "settings.security.verifyTransfersHint":
     "After each SFTP upload or download, compare the SHA-256 of both copies and flag any mismatch. Guarantees integrity but re-reads the whole file.",
+  "settings.security.maxConcurrent": "Max concurrent transfers",
+  "settings.security.maxConcurrentHint":
+    "How many file transfers run at the same time (1–16). Changes apply to newly started transfers; transfers already running keep going.",
+  "settings.security.bandwidthLimit": "Bandwidth limit",
+  "settings.security.bandwidthLimitHint":
+    "Cap the total speed of all active transfers combined. 0 means unlimited. Applies to SFTP and FTP, and to S3 downloads.",
+  "settings.security.bandwidthUnit": "MB/s (0 = unlimited)",
   "settings.security.clipboardShare": "Share the clipboard with remote desktops",
   "settings.security.clipboardShareHint":
     "RDP in a tab: text copied on either side is available on the other. Off: copy and send by hand.",

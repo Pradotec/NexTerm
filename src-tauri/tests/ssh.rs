@@ -1189,3 +1189,125 @@ async fn mosh_end_to_end() {
     }
     assert!(events.lock().unwrap().iter().any(|e| matches!(e, TerminalEvent::Exit { .. })), "mosh-client did not exit");
 }
+
+/// Concurrency limit: with `transfer.maxConcurrent = 1` several queued SFTP
+/// uploads must run strictly one at a time. A modest global bandwidth cap makes
+/// each upload last long enough that the serialisation is observable by polling.
+#[tokio::test(flavor = "multi_thread")]
+async fn sftp_max_concurrent_serialises_transfers() {
+    use nexterm_lib::sftp::{RemoteConn, SftpConn};
+    use nexterm_lib::transfer::{ConflictPolicy, Direction, TransferManager, TransferStatus};
+
+    let Some(server) = start_sshd() else {
+        eprintln!("sshd not available — skipping SFTP max-concurrent test");
+        return;
+    };
+    let db = Db::open_memory().await.unwrap();
+    trust_first(&db, &server).await;
+
+    // One concurrent copy; ~4 MB/s aggregate cap so uploads are observably slow.
+    let mut s = std::collections::HashMap::new();
+    s.insert("transfer.maxConcurrent".to_string(), serde_json::json!(1));
+    s.insert("transfer.maxBytesPerSec".to_string(), serde_json::json!(4_000_000u64));
+    db.set_settings(s).await.unwrap();
+
+    let (h, _) = ssh::connect(&db, target(&server, "id_plain", None), None).await.unwrap();
+    let conn = Arc::new(SftpConn::open("c1".into(), "s1".into(), "conc".into(), h, Vec::new()).await.unwrap());
+    let rconn = Arc::new(RemoteConn::Sftp(conn.clone()));
+    let tm = TransferManager::new(Some(db.clone()));
+
+    let local = tempfile::tempdir().unwrap();
+    let remote = tempfile::tempdir().unwrap();
+    let rdir = remote.path().to_string_lossy().into_owned();
+    let payload: Vec<u8> = (0..1_000_000u32).map(|i| (i % 251) as u8).collect();
+    let mut sources = Vec::new();
+    for i in 0..4 {
+        let p = local.path().join(format!("f{i}.bin"));
+        std::fs::write(&p, &payload).unwrap();
+        sources.push(p.to_string_lossy().into_owned());
+    }
+    let ids =
+        tm.enqueue(rconn.clone(), Direction::Upload, sources, rdir.clone(), ConflictPolicy::Replace, false).unwrap();
+
+    // Poll while the batch runs, recording the peak number simultaneously Running.
+    let mut max_running = 0usize;
+    let deadline = Instant::now() + Duration::from_secs(90);
+    loop {
+        let all = tm.list();
+        let running = all.iter().filter(|t| ids.contains(&t.id) && t.status == TransferStatus::Running).count();
+        max_running = max_running.max(running);
+        let finished = all
+            .iter()
+            .filter(|t| {
+                ids.contains(&t.id)
+                    && matches!(
+                        t.status,
+                        TransferStatus::Completed | TransferStatus::Failed | TransferStatus::Cancelled
+                    )
+            })
+            .count();
+        if finished == ids.len() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "transfers timed out: {all:?}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let done = wait_transfers(&tm, &ids).await;
+    for d in &done {
+        assert_eq!(d.status, TransferStatus::Completed, "{:?}", d.error);
+    }
+    assert_eq!(max_running, 1, "maxConcurrent=1 must serialise transfers, observed {max_running} at once");
+    conn.close().await;
+}
+
+/// Global bandwidth cap: several concurrent SFTP uploads sharing one 2 MB/s
+/// token bucket must take noticeably longer than the unthrottled time — i.e. the
+/// cap applies to the *aggregate*, not per transfer.
+#[tokio::test(flavor = "multi_thread")]
+async fn sftp_bandwidth_cap_bounds_aggregate_throughput() {
+    use nexterm_lib::sftp::{RemoteConn, SftpConn};
+    use nexterm_lib::transfer::{ConflictPolicy, Direction, TransferManager, TransferStatus};
+
+    let Some(server) = start_sshd() else {
+        eprintln!("sshd not available — skipping SFTP bandwidth-cap test");
+        return;
+    };
+    let db = Db::open_memory().await.unwrap();
+    trust_first(&db, &server).await;
+
+    // Allow 3 concurrent copies but cap the shared throughput at 2 MB/s.
+    let mut s = std::collections::HashMap::new();
+    s.insert("transfer.maxConcurrent".to_string(), serde_json::json!(3));
+    s.insert("transfer.maxBytesPerSec".to_string(), serde_json::json!(2_000_000u64));
+    db.set_settings(s).await.unwrap();
+
+    let (h, _) = ssh::connect(&db, target(&server, "id_plain", None), None).await.unwrap();
+    let conn = Arc::new(SftpConn::open("c1".into(), "s1".into(), "bw".into(), h, Vec::new()).await.unwrap());
+    let rconn = Arc::new(RemoteConn::Sftp(conn.clone()));
+    let tm = TransferManager::new(Some(db.clone()));
+
+    let local = tempfile::tempdir().unwrap();
+    let remote = tempfile::tempdir().unwrap();
+    let rdir = remote.path().to_string_lossy().into_owned();
+    let payload: Vec<u8> = (0..1_000_000u32).map(|i| (i % 251) as u8).collect();
+    let mut sources = Vec::new();
+    for i in 0..3 {
+        let p = local.path().join(format!("b{i}.bin"));
+        std::fs::write(&p, &payload).unwrap();
+        sources.push(p.to_string_lossy().into_owned());
+    }
+
+    let start = Instant::now();
+    let ids =
+        tm.enqueue(rconn.clone(), Direction::Upload, sources, rdir.clone(), ConflictPolicy::Replace, false).unwrap();
+    let done = wait_transfers(&tm, &ids).await;
+    let elapsed = start.elapsed();
+    for d in &done {
+        assert_eq!(d.status, TransferStatus::Completed, "{:?}", d.error);
+    }
+    // 3 MB at 2 MB/s is ~1.5 s (minus the ~0.5 MB initial burst); well above the
+    // sub-200 ms an unthrottled loopback transfer would take. A per-transfer cap
+    // would finish ~3x faster, so this lower bound proves the cap is aggregate.
+    assert!(elapsed >= Duration::from_millis(600), "bandwidth cap not enforced on the aggregate: {elapsed:?}");
+    conn.close().await;
+}

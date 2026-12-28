@@ -16,7 +16,7 @@ use russh_sftp::protocol::OpenFlags;
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWriteExt, ReadBuf};
-use tokio::sync::{watch, Semaphore};
+use tokio::sync::watch;
 
 use crate::database::Db;
 use crate::error::{AppError, AppResult};
@@ -25,10 +25,37 @@ use crate::ftp::FtpConn;
 use crate::s3::S3Conn;
 use crate::sftp::{rjoin, rname, RemoteConn, SftpConn};
 
+mod gate;
+mod ratelimit;
+
+use gate::ConcurrencyGate;
+use ratelimit::RateLimiter;
+
 pub const PART_SUFFIX: &str = ".nxpart";
 const CHUNK: usize = 256 * 1024;
+/// Default number of copy jobs run at once when `transfer.maxConcurrent` is
+/// unset. Overridable at runtime; see [`MIN_CONCURRENT`]/[`MAX_CONCURRENT_LIMIT`].
 const MAX_CONCURRENT: usize = 3;
+/// Clamp bounds for the configurable concurrency setting.
+const MIN_CONCURRENT: u64 = 1;
+const MAX_CONCURRENT_LIMIT: u64 = 16;
 const MAX_ITEMS: usize = 200_000;
+
+/// Reads `transfer.maxConcurrent` from a settings map, clamped to
+/// `[MIN_CONCURRENT, MAX_CONCURRENT_LIMIT]`, defaulting to [`MAX_CONCURRENT`].
+fn concurrency_from_settings(settings: &HashMap<String, serde_json::Value>) -> usize {
+    settings
+        .get("transfer.maxConcurrent")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(MAX_CONCURRENT as u64)
+        .clamp(MIN_CONCURRENT, MAX_CONCURRENT_LIMIT) as usize
+}
+
+/// Reads `transfer.maxBytesPerSec` (aggregate bandwidth cap in bytes/second)
+/// from a settings map; `0` or unset means unlimited.
+fn bandwidth_from_settings(settings: &HashMap<String, serde_json::Value>) -> u64 {
+    settings.get("transfer.maxBytesPerSec").and_then(|v| v.as_u64()).unwrap_or(0)
+}
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -89,7 +116,7 @@ pub struct TransferInfo {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Control {
+pub(crate) enum Control {
     Run,
     Pause,
     Cancel,
@@ -120,7 +147,12 @@ pub struct TransferManager {
     jobs: Arc<Mutex<HashMap<String, Job>>>,
     order: Arc<Mutex<Vec<String>>>,
     subscriber: Arc<Mutex<Option<Channel<TransferInfo>>>>,
-    slots: Arc<Semaphore>,
+    /// Admission control for how many copy jobs run at once. Limit is refreshed
+    /// from `transfer.maxConcurrent` as each job is scheduled.
+    gate: Arc<ConcurrencyGate>,
+    /// Shared bandwidth limiter across every active transfer. Rate is refreshed
+    /// from `transfer.maxBytesPerSec` as each job is scheduled; `0` = unlimited.
+    limiter: Arc<RateLimiter>,
     db: Option<Db>,
 }
 
@@ -130,8 +162,21 @@ impl TransferManager {
             jobs: Default::default(),
             order: Default::default(),
             subscriber: Default::default(),
-            slots: Arc::new(Semaphore::new(MAX_CONCURRENT)),
+            gate: Arc::new(ConcurrencyGate::new(MAX_CONCURRENT)),
+            limiter: Arc::new(RateLimiter::new()),
             db,
+        }
+    }
+
+    /// Re-reads the concurrency and bandwidth settings and applies them to the
+    /// shared gate and limiter. Called before each job is admitted, so changing a
+    /// setting affects newly scheduled jobs (and, for concurrency, parked
+    /// waiters when the limit is raised) while in-flight jobs continue untouched.
+    async fn refresh_limits(&self) {
+        let Some(db) = &self.db else { return };
+        if let Ok(settings) = db.get_settings().await {
+            self.gate.set_limit(concurrency_from_settings(&settings));
+            self.limiter.set_rate(bandwidth_from_settings(&settings));
         }
     }
 
@@ -232,7 +277,10 @@ impl TransferManager {
     fn spawn(&self, id: String, resume: bool) {
         let me = self.clone();
         tauri::async_runtime::spawn(async move {
-            let _permit = me.slots.clone().acquire_owned().await;
+            // Pick up the latest concurrency/bandwidth settings before queuing
+            // for a slot, so a job scheduled after a settings change honours it.
+            me.refresh_limits().await;
+            let _permit = me.gate.acquire().await;
             // Cancelled while queued?
             let ctl = match me.jobs.lock().unwrap().get(&id) {
                 Some(j) => j.ctl.subscribe(),
@@ -286,7 +334,7 @@ impl TransferManager {
                 j.verify,
             )
         };
-        let ep = Endpoints { conn: conn.clone(), direction };
+        let ep = Endpoints { conn: conn.clone(), direction, limiter: self.limiter.clone() };
         let plan = match plan {
             Some(p) => p,
             None => {
@@ -958,6 +1006,8 @@ pub fn numbered_name(name: &str, n: u32) -> String {
 struct Endpoints {
     conn: Arc<RemoteConn>,
     direction: Direction,
+    /// Shared global bandwidth limiter (unlimited when the cap is 0).
+    limiter: Arc<RateLimiter>,
 }
 
 impl Endpoints {
@@ -1153,6 +1203,14 @@ impl Endpoints {
                     if n == 0 {
                         break;
                     }
+                    // Throttle to the shared bandwidth cap (no-op when unlimited).
+                    if let Err(e) = self.limiter.acquire(n as u64, ctl).await {
+                        let _ = w.shutdown().await;
+                        if matches!(e, AppError::Cancelled) {
+                            let _ = sftp.remove_file(part.clone()).await;
+                        }
+                        return Err(e);
+                    }
                     w.write_all(&buf[..n]).await?;
                     done += n as u64;
                     progress(done, n as u64);
@@ -1207,6 +1265,14 @@ impl Endpoints {
                     if n == 0 {
                         break;
                     }
+                    // Throttle to the shared bandwidth cap (no-op when unlimited).
+                    if let Err(e) = self.limiter.acquire(n as u64, ctl).await {
+                        drop(w);
+                        if matches!(e, AppError::Cancelled) {
+                            let _ = tokio::fs::remove_file(&part).await;
+                        }
+                        return Err(e);
+                    }
                     w.write_all(&buf[..n]).await?;
                     done += n as u64;
                     progress(done, n as u64);
@@ -1258,6 +1324,14 @@ impl Endpoints {
                     if n == 0 {
                         break;
                     }
+                    // Throttle to the shared bandwidth cap (no-op when unlimited).
+                    if let Err(e) = self.limiter.acquire(n as u64, ctl).await {
+                        let _ = ftp.abort(data).await;
+                        if matches!(e, AppError::Cancelled) {
+                            let _ = ftp.rm(&part).await;
+                        }
+                        return Err(e);
+                    }
                     data.write_all(&buf[..n]).await?;
                     done += n as u64;
                     progress(done, n as u64);
@@ -1286,6 +1360,15 @@ impl Endpoints {
                     if n == 0 {
                         break;
                     }
+                    // Throttle to the shared bandwidth cap (no-op when unlimited).
+                    if let Err(e) = self.limiter.acquire(n as u64, ctl).await {
+                        let _ = ftp.abort(data).await;
+                        drop(w);
+                        if matches!(e, AppError::Cancelled) {
+                            let _ = tokio::fs::remove_file(&part).await;
+                        }
+                        return Err(e);
+                    }
                     w.write_all(&buf[..n]).await?;
                     done += n as u64;
                     progress(done, n as u64);
@@ -1308,7 +1391,9 @@ impl Endpoints {
     /// `.nxpart` and rename into place. S3 PUT has no resume, so a retried
     /// upload restarts from the beginning; pausing mid-upload is not possible
     /// (the check runs between read chunks, which S3 drives internally), so a
-    /// pause takes effect only once the current object finishes.
+    /// pause takes effect only once the current object finishes. For the same
+    /// reason the shared bandwidth cap is applied to S3 downloads but not to S3
+    /// uploads (whose read loop is driven synchronously inside the SDK).
     async fn copy_file_s3(
         &self,
         conn: &Arc<S3Conn>,
@@ -1348,6 +1433,14 @@ impl Endpoints {
                     }
                     match stream.next().await {
                         Some(Ok(chunk)) => {
+                            // Throttle to the shared bandwidth cap (no-op when unlimited).
+                            if let Err(e) = self.limiter.acquire(chunk.len() as u64, ctl).await {
+                                drop(w);
+                                if matches!(e, AppError::Cancelled) {
+                                    let _ = tokio::fs::remove_file(&part).await;
+                                }
+                                return Err(e);
+                            }
                             w.write_all(&chunk).await?;
                             done += chunk.len() as u64;
                             progress(done, chunk.len() as u64);

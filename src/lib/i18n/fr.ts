@@ -414,6 +414,13 @@ export const fr: Record<MessageKey, string> = {
   "settings.security.verifyTransfers": "Vérifier l’intégrité (somme de contrôle)",
   "settings.security.verifyTransfersHint":
     "Après chaque envoi ou téléchargement SFTP, compare le SHA-256 des deux copies et signale toute différence. Garantit l’intégrité mais relit le fichier entier.",
+  "settings.security.maxConcurrent": "Transferts simultanés max",
+  "settings.security.maxConcurrentHint":
+    "Nombre de transferts de fichiers exécutés en même temps (1 à 16). Les changements s’appliquent aux nouveaux transferts ; ceux en cours se poursuivent.",
+  "settings.security.bandwidthLimit": "Limite de bande passante",
+  "settings.security.bandwidthLimitHint":
+    "Limite la vitesse totale de tous les transferts actifs combinés. 0 signifie illimité. S’applique au SFTP et au FTP, ainsi qu’aux téléchargements S3.",
+  "settings.security.bandwidthUnit": "Mo/s (0 = illimité)",
   "settings.security.clipboardShare": "Partager le presse-papiers avec les bureaux à distance",
   "settings.security.clipboardShareHint":
     "RDP dans un onglet : le texte copié d’un côté est disponible de l’autre. Désactivé : copie et envoi manuels.",

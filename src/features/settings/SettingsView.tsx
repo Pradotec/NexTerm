@@ -65,6 +65,31 @@ function NumberSetting({ k, min, max, step = 1 }: { k: keyof Settings; min: numb
   );
 }
 
+/** Bytes per second in one megabyte-per-second, using the decimal convention
+ * (1 MB/s = 1,000,000 B/s) so the displayed value is intuitive. */
+const BYTES_PER_MB = 1_000_000;
+
+/** Bandwidth-cap input shown in MB/s but stored as bytes/second. 0 = unlimited. */
+function BandwidthSetting({ k, max = 10000 }: { k: keyof Settings; max?: number }) {
+  const [value, set] = useSetting(k);
+  const mb = (value as number) / BYTES_PER_MB;
+  return (
+    <Input
+      type="number"
+      aria-label={String(k)}
+      className="w-28"
+      min={0}
+      max={max}
+      step={0.5}
+      value={Number.isFinite(mb) ? mb : 0}
+      onChange={(e) => {
+        const n = Number(e.target.value);
+        if (!Number.isNaN(n) && n >= 0 && n <= max) set(Math.round(n * BYTES_PER_MB) as never);
+      }}
+    />
+  );
+}
+
 /** Full-width editor for the global output-trigger list (Settings → Terminal). */
 function GlobalTriggers() {
   const t = useT();
@@ -269,6 +294,15 @@ export function SettingsView() {
               </Row>
               <Row label={t("settings.security.verifyTransfers")} hint={t("settings.security.verifyTransfersHint")}>
                 <BoolSetting k="transfer.verifyChecksum" />
+              </Row>
+              <Row label={t("settings.security.maxConcurrent")} hint={t("settings.security.maxConcurrentHint")}>
+                <NumberSetting k="transfer.maxConcurrent" min={1} max={16} />
+              </Row>
+              <Row label={t("settings.security.bandwidthLimit")} hint={t("settings.security.bandwidthLimitHint")}>
+                <div className="flex items-center gap-2">
+                  <BandwidthSetting k="transfer.maxBytesPerSec" />
+                  <span className="text-[0.82rem] text-muted">{t("settings.security.bandwidthUnit")}</span>
+                </div>
               </Row>
               <Row
                 label={t("settings.security.clipboardShare")}

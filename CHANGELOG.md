@@ -8,6 +8,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ## [0.7.0] — 2026-12-28
 
 ### Added
+- **Transfer throttling:** new settings for the maximum number of concurrent transfers (1–16) and a global bandwidth limit (MB/s, 0 = unlimited), enforced by a shared token bucket across all running transfers.
 - **SFTP checksum verify:** an optional "Verify transfers" setting that compares the SHA-256 of each transferred file (remote hash computed over SSH) and flags any mismatch, without deleting the file.
 - **Directory sync:** one-way mirror in the dual-pane explorer (local↔remote), copying only missing/changed files after a confirmation that summarises what will change; deleting extraneous files is strictly opt-in.
 - **Quick connect:** type `user@host:port` (Ctrl+Shift+Q or the command palette) to connect on the spot without building a session first; the connection is saved under a "Quick connections" folder.

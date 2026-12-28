@@ -61,6 +61,10 @@ export interface Settings {
   "remoteDesktop.clipboardSync": boolean;
   /** Verify each SFTP transfer's integrity with a SHA-256 checksum (opt-in; costs a full re-read). */
   "transfer.verifyChecksum": boolean;
+  /** How many file-transfer jobs run at once (clamped 1–16). */
+  "transfer.maxConcurrent": number;
+  /** Global bandwidth cap for all active transfers, in bytes/second. 0 = unlimited. */
+  "transfer.maxBytesPerSec": number;
   /** Mount-as-drive VFS cache tuning (rclone). */
   "mount.cacheMode": "off" | "minimal" | "writes" | "full";
   "mount.cacheMaxSize": string;
@@ -110,6 +114,8 @@ export const DEFAULT_SETTINGS: Settings = {
   "security.clipboardClearSecs": 0,
   "remoteDesktop.clipboardSync": true,
   "transfer.verifyChecksum": false,
+  "transfer.maxConcurrent": 3,
+  "transfer.maxBytesPerSec": 0,
   "mount.cacheMode": "full",
   "mount.cacheMaxSize": "10G",
   "mount.readAhead": "128M",
