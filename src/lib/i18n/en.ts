@@ -474,6 +474,8 @@ export const en = {
   "design.desc.ember": "Warm charcoal with amber light, low and cosy.",
   "design.desc.forest": "Muted greens on near-black, easy on the eyes.",
   "design.desc.hive": "High-contrast amber on black, bold and punchy.",
+  "design.desc.timon": "Warm dark surfaces with a peach-champagne accent, calm rounded islands.",
+  "design.desc.timon-light": "Calm low-saturation beige with a copper-apricot accent and softly raised cards.",
   "design.desc.paper": "A clean light theme for bright rooms and daylight.",
 
   // --- Layout picker ---

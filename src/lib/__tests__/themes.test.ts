@@ -11,9 +11,9 @@ const contrast = (a: string, b: string) => {
 };
 
 describe("designs", () => {
-  it("offers seven designs with unique ids and six accents each", () => {
-    expect(DESIGNS).toHaveLength(7);
-    expect(new Set(DESIGNS.map((d) => d.id)).size).toBe(7);
+  it("offers nine designs with unique ids and six accents each", () => {
+    expect(DESIGNS).toHaveLength(9);
+    expect(new Set(DESIGNS.map((d) => d.id)).size).toBe(9);
     for (const d of DESIGNS) expect(d.accents).toHaveLength(6);
   });
 

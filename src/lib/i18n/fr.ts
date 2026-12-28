@@ -482,6 +482,8 @@ export const fr: Record<MessageKey, string> = {
   "design.desc.ember": "Anthracite chaud à la lumière ambrée, feutré et doux.",
   "design.desc.forest": "Verts atténués sur un presque-noir, reposants pour les yeux.",
   "design.desc.hive": "Ambre à fort contraste sur noir, franc et percutant.",
+  "design.desc.timon": "Surfaces sombres et chaudes rehaussées de pêche champagne, îlots arrondis et apaisés.",
+  "design.desc.timon-light": "Beige peu saturé et calme, accentuation cuivre-abricot et cartes délicatement surélevées.",
   "design.desc.paper": "Un thème clair et net pour les pièces lumineuses et la lumière du jour.",
 
   // --- Layout picker ---

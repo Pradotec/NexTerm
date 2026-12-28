@@ -48,6 +48,17 @@
   --radius-xl: 4px;
 }
 
+/* Timon: "rounded islands" — larger radii and fills carry the layout, so
+ * dividers soften. Scoped out of the classic layout, which stays square. */
+:root[data-design="timon"]:not([data-layout="classic"]),
+:root[data-design="timon-light"]:not([data-layout="classic"]) {
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+}
+
 @theme inline {
   --color-bg: var(--nx-bg);
   --color-sidebar: var(--nx-sidebar);

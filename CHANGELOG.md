@@ -6,6 +6,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Timon design:** a new warm design inspired by Timon AI — a dark peach-champagne variant and a light copper/beige variant, with rounded "island" panels. Both pass the WCAG contrast checks.
 - **Tunnel auto-reconnect:** SSH tunnels now re-establish themselves (through the jump chain) with bounded backoff when the connection drops, showing a "reconnecting" state and health dot; a tunnel you stop is never resurrected.
 
 ## [0.7.0] — 2026-12-28

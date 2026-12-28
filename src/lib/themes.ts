@@ -2,7 +2,7 @@
 // colours and the editor colours. The accent can be changed on top of any
 // design; `accents[0]` is the design's own accent.
 
-export type DesignId = "nexterm" | "midnight" | "graphite" | "ember" | "forest" | "hive" | "paper";
+export type DesignId = "nexterm" | "midnight" | "graphite" | "ember" | "forest" | "hive" | "timon" | "timon-light" | "paper";
 
 export interface TerminalPalette {
   foreground: string;
@@ -188,6 +188,58 @@ export const DESIGNS: Design[] = [
       foreground: "#ECECEC",
       ansi: ["#2A2A2A", "#F0544F", "#3FB950", "#F5C518", "#539BF5", "#B083F0", "#39C5BB", "#C9C9C9",
         "#767676", "#FF6B66", "#56D364", "#FFD438", "#6CB0FF", "#C9A0FF", "#56D4CA", "#F2F2F2"],
+    },
+  },
+  {
+    id: "timon",
+    name: "Timon",
+    description: "Warm dark surfaces with a peach-champagne accent, calm rounded islands.",
+    mode: "dark",
+    ui: {
+      bg: "#171310",
+      sidebar: "#1D1813",
+      secondary: "#241E18",
+      panel: "#2A231C",
+      border: "#3A2F25",
+      text: "#F4ECE4",
+      text2: "#C6B6A6",
+      muted: "#93806D",
+      success: "#9CC27A",
+      warning: "#E8B761",
+      error: "#E8705F",
+      chart2: "#D98E5C",
+    },
+    accents: ["#F9BB91", "#E8B761", "#E8705F", "#9CC27A", "#7FC8C0", "#C7A2E0"],
+    terminal: {
+      foreground: "#F4ECE4",
+      ansi: ["#2A231C", "#E8705F", "#9CC27A", "#E8B761", "#86B6D9", "#C7A2E0", "#7FC8C0", "#D8CBBD",
+        "#93806D", "#F28A79", "#B3D694", "#F2C97D", "#9EC6E6", "#D6B8ED", "#9BD8D1", "#F7EFE7"],
+    },
+  },
+  {
+    id: "timon-light",
+    name: "Timon Light",
+    description: "Calm low-saturation beige with a copper-apricot accent and softly raised cards.",
+    mode: "light",
+    ui: {
+      bg: "#F2ECE4",
+      sidebar: "#E9E1D6",
+      secondary: "#FBF7F1",
+      panel: "#FDFAF5",
+      border: "#D8CCBD",
+      text: "#2A211A",
+      text2: "#5C4F42",
+      muted: "#83735F",
+      success: "#4C7A2E",
+      warning: "#9A6A16",
+      error: "#C0392B",
+      chart2: "#B4683F",
+    },
+    accents: ["#AF6238", "#A06A1E", "#C0392B", "#4C7A2E", "#2C7F86", "#7C4DB8"],
+    terminal: {
+      foreground: "#2A211A",
+      ansi: ["#2A211A", "#C0392B", "#4C7A2E", "#9A6A16", "#2F6BB0", "#8250C0", "#1F7A80", "#6E6052",
+        "#83735F", "#A82E22", "#3D6726", "#875C12", "#255A96", "#6E42A6", "#1A686D", "#4A3F35"],
     },
   },
   {
