@@ -45,7 +45,10 @@ export function RightPanel() {
             )}
             <KV k="Last used" v={formatRelative(shown.lastConnectedAt)} />
             {shown.tags.length > 0 && <KV k="Tags" v={shown.tags.join(", ")} />}
-            {shown.description && <KV k="Notes" v={shown.description} />}
+            {shown.description && <KV k="Description" v={shown.description} />}
+            {shown.options.notes && (
+              <KV k="Notes" v={<span className="whitespace-pre-wrap break-words">{shown.options.notes}</span>} />
+            )}
           </>
         ) : (
           <p className="text-muted">Select a session or open a connection to see its details.</p>

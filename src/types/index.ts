@@ -39,6 +39,8 @@ export interface SessionOptions {
   pathStyle?: boolean;
   /** Terminal session logging override: null uses the global default. */
   logging?: "off" | "raw" | "clean" | null;
+  /** Free-text note (purpose, runbook steps, non-secret hints). Max 8 KiB. */
+  notes?: string | null;
 }
 
 /** A recorded terminal session log file (see list_session_logs). */

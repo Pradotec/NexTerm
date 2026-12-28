@@ -28,6 +28,12 @@ describe("matchesQuery", () => {
     expect(matchesQuery(s, "WEB 10.0")).toBe(true);
     expect(matchesQuery(s, "db")).toBe(false);
   });
+  it("matches free text inside the session note", () => {
+    const noted = session({ name: "edge", host: "h", options: { notes: "runbook: systemctl restart haproxy" } });
+    expect(matchesQuery(noted, "haproxy")).toBe(true);
+    expect(matchesQuery(noted, "runbook")).toBe(true);
+    expect(matchesQuery(noted, "postgres")).toBe(false);
+  });
   it("supports qualifiers", () => {
     expect(matchesQuery(s, "env:prod")).toBe(true);
     expect(matchesQuery(s, "env:stag")).toBe(false);

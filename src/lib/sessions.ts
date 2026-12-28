@@ -67,7 +67,7 @@ export function sessionAddress(s: Pick<Session, "protocol" | "host" | "port" | "
 }
 
 /**
- * Search syntax: free text matches name/host/user/tags/description;
+ * Search syntax: free text matches name/host/user/tags/description/notes;
  * `tag:x`, `env:prod`, `proto:ssh`, `is:fav` narrow results.
  */
 export function matchesQuery(s: Session, query: string, folderPath = ""): boolean {
@@ -92,7 +92,9 @@ export function matchesQuery(s: Session, query: string, folderPath = ""): boolea
           return (s.username ?? "").toLowerCase().includes(v);
       }
     }
-    const hay = [s.name, s.host, s.username ?? "", s.description ?? "", folderPath, ...s.tags].join(" ").toLowerCase();
+    const hay = [s.name, s.host, s.username ?? "", s.description ?? "", s.options.notes ?? "", folderPath, ...s.tags]
+      .join(" ")
+      .toLowerCase();
     return hay.includes(t);
   });
 }

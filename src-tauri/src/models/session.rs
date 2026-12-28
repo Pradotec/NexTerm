@@ -183,6 +183,11 @@ pub struct SessionOptions {
     /// Terminal session logging override: "off" | "raw" | "clean".
     /// `None` uses the global `terminal.logging` setting.
     pub logging: Option<String>,
+    /// Free-text note attached to the session (purpose, runbook steps,
+    /// non-secret credential hints). Shown in details and searchable.
+    /// Empty/whitespace is normalized to `None`; capped at 8 KiB.
+    #[serde(default)]
+    pub notes: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -395,6 +400,12 @@ impl SessionInput {
                 return Err(AppError::Validation("logging must be off, raw or clean".into()));
             }
         }
+        o.notes = trim_opt(o.notes.take());
+        if let Some(n) = &o.notes {
+            if n.len() > 8192 {
+                return Err(AppError::Validation("notes are too long (max 8192)".into()));
+            }
+        }
         if self.protocol == Protocol::Local {
             self.auth_method = AuthMethod::None;
         }
@@ -468,11 +479,41 @@ mod tests {
 
     #[test]
     fn options_roundtrip_and_forward_compat() {
-        let o: SessionOptions = serde_json::from_str(r#"{"keepaliveSecs":30,"unknownFuture":1}"#).unwrap();
+        let o: SessionOptions =
+            serde_json::from_str(r#"{"keepaliveSecs":30,"notes":"deploy: run ./up.sh","unknownFuture":1}"#).unwrap();
         assert_eq!(o.keepalive_secs, Some(30));
+        assert_eq!(o.notes.as_deref(), Some("deploy: run ./up.sh"));
         let s = serde_json::to_string(&o).unwrap();
         let back: SessionOptions = serde_json::from_str(&s).unwrap();
         assert_eq!(o, back);
+
+        // Rows written before notes existed still deserialize (field defaults to None).
+        let legacy: SessionOptions = serde_json::from_str(r#"{"keepaliveSecs":30}"#).unwrap();
+        assert_eq!(legacy.notes, None);
+    }
+
+    #[test]
+    fn validate_normalizes_and_caps_notes() {
+        // A real note survives, keeping its internal line breaks.
+        let mut i = input();
+        i.options.notes = Some("  purpose: edge proxy\nrunbook: systemctl restart nginx  ".into());
+        let v = i.validate().unwrap();
+        assert_eq!(v.options.notes.as_deref(), Some("purpose: edge proxy\nrunbook: systemctl restart nginx"));
+
+        // Whitespace-only notes are trimmed away to None.
+        let mut i = input();
+        i.options.notes = Some("   \n\t  ".into());
+        assert_eq!(i.validate().unwrap().options.notes, None);
+
+        // Over-long notes (> 8 KiB) are rejected.
+        let mut i = input();
+        i.options.notes = Some("x".repeat(8193));
+        assert!(i.validate().is_err());
+
+        // At the cap it is accepted.
+        let mut i = input();
+        i.options.notes = Some("x".repeat(8192));
+        assert_eq!(i.validate().unwrap().options.notes.as_deref().map(str::len), Some(8192));
     }
 
     #[test]

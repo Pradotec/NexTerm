@@ -740,8 +740,17 @@ export function SessionEditor() {
                   {t("editor.favorite")}
                 </label>
               </div>
-              <Field label={t("editor.notes")} htmlFor="s-desc">
+              <Field label={t("editor.description")} htmlFor="s-desc">
                 <Textarea id="s-desc" rows={2} value={v.description ?? ""} onChange={(e) => set("description", e.target.value || null)} />
+              </Field>
+              <Field label={t("editor.notes")} htmlFor="s-notes" hint={t("editor.notesHint")}>
+                <Textarea
+                  id="s-notes"
+                  rows={5}
+                  value={v.options.notes ?? ""}
+                  onChange={(e) => setOpt({ notes: e.target.value || null })}
+                  placeholder={t("editor.notesPlaceholder")}
+                />
               </Field>
             </Section>
           </DialogBody>

@@ -84,6 +84,25 @@ describe("session management UI", () => {
     expect(await screen.findByText("db-primary")).toBeInTheDocument();
   });
 
+  it("saves a per-session note and finds the session by its note text", async () => {
+    const user = userEvent.setup();
+    renderApp();
+    await createSession(user, "edge", "edge.lan");
+    useUi.getState().openEditor({ mode: "edit", id: mockState.sessions[0].id });
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText("Notes"), "runbook: systemctl restart haproxy");
+    await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(mockState.sessions[0].options.notes).toBe("runbook: systemctl restart haproxy");
+
+    const tree = await screen.findByRole("tree", { name: "Sessions" });
+    await user.type(screen.getByLabelText("Filter sessions"), "haproxy");
+    expect(await within(tree).findByText("edge")).toBeInTheDocument();
+    await user.clear(screen.getByLabelText("Filter sessions"));
+    await user.type(screen.getByLabelText("Filter sessions"), "nonexistentnote");
+    await waitFor(() => expect(within(tree).queryByText("edge")).not.toBeInTheDocument());
+  });
+
   it("filters sessions from the sidebar search", async () => {
     const user = userEvent.setup();
     renderApp();
