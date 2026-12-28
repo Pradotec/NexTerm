@@ -12,6 +12,8 @@ import { DesignPicker } from "./DesignPicker";
 import { LayoutPicker } from "./LayoutPicker";
 import { SessionIconPicker, HomePicker, BlockStylePicker } from "./AppearanceExtras";
 import { cn } from "@/lib/utils";
+import { api } from "@/lib/ipc";
+import { errorMessage } from "@/lib/errors";
 import { writeClipboard } from "@/lib/clipboard";
 import { BackupSettings, FullBackupSettings, UpdateCheck } from "@/features/maintenance/Maintenance";
 import { useT, type MessageKey } from "@/lib/i18n";
@@ -197,6 +199,25 @@ export function SettingsView() {
               </Row>
               <Row label={t("settings.terminal.termType")}>
                 <SelectSetting k="terminal.defaultTerminalType" options={["xterm-256color", "xterm", "vt100", "linux", "screen-256color"].map((v) => ({ value: v, label: v }))} />
+              </Row>
+              <Row label={t("settings.terminal.logging")} hint={t("settings.terminal.loggingHint")}>
+                <SelectSetting
+                  k="terminal.logging"
+                  options={[
+                    { value: "off", label: t("settings.terminal.loggingOff") },
+                    { value: "raw", label: t("settings.terminal.loggingRaw") },
+                    { value: "clean", label: t("settings.terminal.loggingClean") },
+                  ]}
+                />
+              </Row>
+              <Row label={t("settings.terminal.logsFolder")} hint={t("settings.terminal.logsFolderHint")}>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => api.openLogsFolder().catch((e) => toast.error(errorMessage(e)))}
+                >
+                  {t("settings.terminal.openLogsFolder")}
+                </Button>
               </Row>
             </>
           )}

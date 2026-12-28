@@ -276,6 +276,8 @@ const handlers: Record<string, Handler> = {
     updatesConfigured: false,
   }),
   list_shells: () => [{ id: "preview", name: "Preview shell", program: "preview", args: [], isDefault: true }],
+  open_logs_folder: () => undefined,
+  list_session_logs: () => [],
   open_local_terminal: ({ onEvent }) => mockTerminal(onEvent, "Preview shell"),
   connect_ssh: ({ onEvent }) => {
     if (!demoMode) fail("ssh", "SSH connections are only available in the NexTerm desktop application");

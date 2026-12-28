@@ -46,6 +46,8 @@ export interface Settings {
   "terminal.serverStatusIntervalSecs": number;
   /** The SSH file explorer follows the terminal's `cd` (when the shell reports it). */
   "terminal.filesFollowCwd": boolean;
+  /** Record terminal session output to a log file by default (per-session overridable). */
+  "terminal.logging": "off" | "raw" | "clean";
   "connections.defaultSshPort": number;
   "connections.timeoutSecs": number;
   "connections.keepaliveSecs": number;
@@ -93,6 +95,7 @@ export const DEFAULT_SETTINGS: Settings = {
   "terminal.serverStatusBar": true,
   "terminal.serverStatusIntervalSecs": 3,
   "terminal.filesFollowCwd": true,
+  "terminal.logging": "off",
   "connections.defaultSshPort": 22,
   "connections.timeoutSecs": 15,
   "connections.keepaliveSecs": 30,

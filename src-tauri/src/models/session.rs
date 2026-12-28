@@ -180,6 +180,9 @@ pub struct SessionOptions {
     /// S3: path-style addressing (host/bucket) instead of virtual-hosted
     /// (bucket.host). Required by MinIO and most non-AWS providers.
     pub path_style: bool,
+    /// Terminal session logging override: "off" | "raw" | "clean".
+    /// `None` uses the global `terminal.logging` setting.
+    pub logging: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -386,6 +389,12 @@ impl SessionInput {
         }
         o.shell = trim_opt(o.shell.take());
         o.working_directory = trim_opt(o.working_directory.take());
+        o.logging = trim_opt(o.logging.take());
+        if let Some(l) = &o.logging {
+            if !matches!(l.as_str(), "off" | "raw" | "clean") {
+                return Err(AppError::Validation("logging must be off, raw or clean".into()));
+            }
+        }
         if self.protocol == Protocol::Local {
             self.auth_method = AuthMethod::None;
         }

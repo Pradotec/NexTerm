@@ -92,6 +92,8 @@ export function SessionEditor() {
   const serialPorts = useQuery({ queryKey: ["serial-ports"], queryFn: api.listSerialPorts, enabled: v.protocol === "serial", staleTime: 10_000 });
   const isNet = v.protocol !== "local" && v.protocol !== "serial" && v.protocol !== "s3";
   const isSsh = v.protocol === "ssh" || v.protocol === "sftp";
+  // Protocols that open an interactive terminal whose output can be logged.
+  const isTerminal = v.protocol === "ssh" || v.protocol === "local" || v.protocol === "telnet" || v.protocol === "rlogin" || v.protocol === "serial";
   const protoMeta = PROTOCOLS.find((p) => p.value === v.protocol);
   const env = v.options.env ?? [];
 
@@ -668,6 +670,23 @@ export function SessionEditor() {
                   <Plus /> {t("editor.addVariable")}
                 </Button>
                 {isSsh && <p className="text-[0.8rem] text-muted">{t("editor.acceptEnvNote")}</p>}
+              </Section>
+            )}
+
+            {isTerminal && (
+              <Section title={t("editor.sectionLogging")}>
+                <Field label={t("editor.logging")} htmlFor="s-logging" hint={t("editor.loggingHint")}>
+                  <Select
+                    id="s-logging"
+                    value={v.options.logging ?? ""}
+                    onChange={(e) => setOpt({ logging: (e.target.value || null) as SessionInput["options"]["logging"] })}
+                  >
+                    <option value="">{t("editor.loggingDefault")}</option>
+                    <option value="off">{t("editor.loggingOff")}</option>
+                    <option value="raw">{t("editor.loggingRaw")}</option>
+                    <option value="clean">{t("editor.loggingClean")}</option>
+                  </Select>
+                </Field>
               </Section>
             )}
 

@@ -61,7 +61,7 @@ import type {
   SessionInput,
   ShellInfo,
   TerminalEvent,
-  TerminalInfo, BackupInfo, FullBackupInfo, CrashReport, RdpViewInfo, RdpViewEvent, RdpInput } from "@/types";
+  TerminalInfo, BackupInfo, FullBackupInfo, CrashReport, RdpViewInfo, RdpViewEvent, RdpInput, SessionLogFile } from "@/types";
 
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   try {
@@ -141,6 +141,8 @@ export const api = {
   // System
   appInfo: () => call<AppInfo>("app_info"),
   listShells: () => call<ShellInfo[]>("list_shells"),
+  openLogsFolder: () => call<void>("open_logs_folder"),
+  listSessionLogs: () => call<SessionLogFile[]>("list_session_logs"),
 
   // Terminals
   async openLocalTerminal(

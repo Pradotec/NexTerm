@@ -6,6 +6,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Session logging:** record a terminal session's output to a file (Settings → Terminal, or per session in the session editor), either raw (with colours) or clean (ANSI stripped). Logs go to the app's `logs/` folder (openable from Settings), one file per connection. Off by default.
 - **Mount auto-reconnect:** a mounted drive whose rclone process exits unexpectedly now remounts automatically with bounded exponential backoff (up to 5 tries), showing a "Reconnecting…" state; a user-initiated unmount never triggers a retry.
 
 ### Fixed

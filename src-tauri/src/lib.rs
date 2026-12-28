@@ -244,6 +244,8 @@ pub fn run() {
             commands::history::recent_sessions,
             commands::system::app_info,
             commands::system::list_shells,
+            commands::logs::open_logs_folder,
+            commands::logs::list_session_logs,
             commands::terminal::open_local_terminal,
             commands::terminal::connect_ssh,
             commands::terminal::test_ssh_connection,

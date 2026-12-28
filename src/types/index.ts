@@ -37,6 +37,16 @@ export interface SessionOptions {
   bucket?: string | null;
   /** S3: path-style addressing (needed by MinIO and most non-AWS providers). */
   pathStyle?: boolean;
+  /** Terminal session logging override: null uses the global default. */
+  logging?: "off" | "raw" | "clean" | null;
+}
+
+/** A recorded terminal session log file (see list_session_logs). */
+export interface SessionLogFile {
+  name: string;
+  path: string;
+  bytes: number;
+  modified: string | null;
 }
 
 export interface Session {

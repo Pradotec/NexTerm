@@ -12,6 +12,7 @@ use crate::security::secrets::SecretStore;
 use crate::ssh::{self, ShellOptions, SshAuth, SshTarget};
 use crate::state::AppState;
 use crate::terminal::local::{spawn_local, LocalSpawn};
+use crate::terminal::logging::{resolve_logging_mode, LoggingMode, SessionLogger};
 use crate::terminal::shells::detect_shells;
 use crate::terminal::{rlogin, serial, telnet};
 use crate::terminal::{ConnectionStatus, OutputSink, TermInput, TerminalEvent, TerminalInfo, TerminalManager};
@@ -23,28 +24,70 @@ fn clamp_size(cols: u16, rows: u16) -> (u16, u16) {
     (cols.clamp(2, MAX_COLS), rows.clamp(1, MAX_ROWS))
 }
 
-/// Builds the output sink: forwards events to the frontend channel, and on
-/// exit unregisters the terminal and records history.
+/// Builds the output sink: forwards events to the frontend channel, tees output
+/// to the session log file when logging is enabled, and on exit unregisters the
+/// terminal and records history.
 fn make_sink(
     channel: Channel<TerminalEvent>,
     terminals: TerminalManager,
     terminal_id: String,
     db: Db,
     session: Option<Session>,
+    logger: Option<Arc<SessionLogger>>,
 ) -> OutputSink {
     Arc::new(move |ev: TerminalEvent| {
-        if let TerminalEvent::Exit { code } = &ev {
-            terminals.unregister(&terminal_id);
-            if let Some(s) = session.clone() {
-                let db = db.clone();
-                let msg = code.map(|c| format!("exit status {c}"));
-                tauri::async_runtime::spawn(async move {
-                    let _ = db.record_connection_event(&s, "disconnected", msg.as_deref()).await;
-                });
+        match &ev {
+            // Tee decoded output into the log file before forwarding it.
+            TerminalEvent::Data { data } => {
+                if let Some(log) = &logger {
+                    log.write(data);
+                }
             }
+            TerminalEvent::Exit { code } => {
+                terminals.unregister(&terminal_id);
+                if let Some(s) = session.clone() {
+                    let db = db.clone();
+                    let msg = code.map(|c| format!("exit status {c}"));
+                    tauri::async_runtime::spawn(async move {
+                        let _ = db.record_connection_event(&s, "disconnected", msg.as_deref()).await;
+                    });
+                }
+                // The logger (an Arc held only by this sink) is dropped when the
+                // sink is, closing the file; nothing else needs to happen here.
+            }
+            TerminalEvent::Status { .. } => {}
         }
         let _ = channel.send(ev);
     })
+}
+
+/// Resolves the logging mode for a session (per-session override over the global
+/// `terminal.logging` setting) and, when enabled, opens its log file. Failures
+/// to open the file are logged and treated as "no logging" so a connection is
+/// never blocked by a logging problem.
+async fn session_logger(state: &AppState, session: Option<&Session>) -> Option<Arc<SessionLogger>> {
+    let session = session?;
+    let global = state
+        .db
+        .get_settings()
+        .await
+        .ok()
+        .and_then(|s| s.get("terminal.logging").and_then(|v| v.as_str().map(str::to_owned)));
+    let mode = resolve_logging_mode(session.options.logging.as_deref(), global.as_deref());
+    if mode == LoggingMode::Off {
+        return None;
+    }
+    let dir = state.paths.data_dir.join("logs");
+    match SessionLogger::create(&dir, &session.name, mode) {
+        Ok(logger) => {
+            tracing::info!(session = %session.name, path = %logger.path().display(), "session logging enabled");
+            Some(Arc::new(logger))
+        }
+        Err(e) => {
+            tracing::warn!(session = %session.name, error = %e, "could not open session log file");
+            None
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -107,7 +150,8 @@ pub async fn open_local_terminal(
 
     let id = new_id();
     let info = TerminalInfo { id: id.clone(), kind: "local".into(), session_id: request.session_id.clone(), title };
-    let sink = make_sink(on_event, state.terminals.clone(), id.clone(), state.db.clone(), session.clone());
+    let logger = session_logger(&state, session.as_ref()).await;
+    let sink = make_sink(on_event, state.terminals.clone(), id.clone(), state.db.clone(), session.clone(), logger);
     let tx = spawn_local(LocalSpawn { program, args, cwd, env, cols, rows }, sink, Box::new(|| {}))?;
     state.terminals.register(info.clone(), tx);
     if let Some(s) = &session {
@@ -305,7 +349,9 @@ pub async fn connect_ssh(
         session_id: Some(session.id.clone()),
         title: session.name.clone(),
     };
-    let sink = make_sink(on_event, state.terminals.clone(), id.clone(), state.db.clone(), Some(session.clone()));
+    let logger = session_logger(&state, Some(&session)).await;
+    let sink =
+        make_sink(on_event, state.terminals.clone(), id.clone(), state.db.clone(), Some(session.clone()), logger);
     let opts = ShellOptions {
         term: session.options.terminal_type.clone().unwrap_or_else(|| "xterm-256color".into()),
         cols,
@@ -381,7 +427,9 @@ async fn connect_mosh(
         session_id: Some(session.id.clone()),
         title: session.name.clone(),
     };
-    let sink = make_sink(on_event, state.terminals.clone(), id.clone(), state.db.clone(), Some(session.clone()));
+    let logger = session_logger(state, Some(session)).await;
+    let sink =
+        make_sink(on_event, state.terminals.clone(), id.clone(), state.db.clone(), Some(session.clone()), logger);
     let mut env = vec![("MOSH_KEY".to_string(), connect.key)];
     env.extend(ssh::mosh::client_locale_env());
     env.extend(session.options.env.iter().map(|e| (e.name.clone(), e.value.clone())));
@@ -520,7 +568,9 @@ pub async fn connect_telnet(
     let _ = state.db.record_connection_event(&session, "attempt", None).await;
     let timeout = Duration::from_secs(session.options.connect_timeout_secs.unwrap_or(15) as u64);
     let id = new_id();
-    let sink = make_sink(on_event, state.terminals.clone(), id.clone(), state.db.clone(), Some(session.clone()));
+    let logger = session_logger(&state, Some(&session)).await;
+    let sink =
+        make_sink(on_event, state.terminals.clone(), id.clone(), state.db.clone(), Some(session.clone()), logger);
     let term = session.options.terminal_type.clone().unwrap_or_else(|| "xterm-256color".into());
     let result: AppResult<_> = async {
         match resolve_jump(&state.db, state.vault.as_ref(), &session).await? {
@@ -581,7 +631,9 @@ pub async fn connect_rlogin(
     let _ = state.db.record_connection_event(&session, "attempt", None).await;
     let timeout = Duration::from_secs(session.options.connect_timeout_secs.unwrap_or(15) as u64);
     let id = new_id();
-    let sink = make_sink(on_event, state.terminals.clone(), id.clone(), state.db.clone(), Some(session.clone()));
+    let logger = session_logger(&state, Some(&session)).await;
+    let sink =
+        make_sink(on_event, state.terminals.clone(), id.clone(), state.db.clone(), Some(session.clone()), logger);
     let term = session.options.terminal_type.clone().unwrap_or_else(|| "xterm-256color".into());
     let user = session.username.clone().unwrap_or_default();
     let result: AppResult<_> = async {
@@ -645,7 +697,9 @@ pub async fn open_serial(
         .ok_or_else(|| AppError::Validation("the session has no serial port".into()))?;
     let baud = session.options.baud_rate.unwrap_or(115_200);
     let id = new_id();
-    let sink = make_sink(on_event, state.terminals.clone(), id.clone(), state.db.clone(), Some(session.clone()));
+    let logger = session_logger(&state, Some(&session)).await;
+    let sink =
+        make_sink(on_event, state.terminals.clone(), id.clone(), state.db.clone(), Some(session.clone()), logger);
     let _ = state.db.record_connection_event(&session, "attempt", None).await;
     let tx = match tokio::task::spawn_blocking(move || serial::start(&port, baud, sink))
         .await
