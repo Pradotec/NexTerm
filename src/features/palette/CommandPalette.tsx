@@ -4,8 +4,10 @@ import { Dialog as D } from "radix-ui";
 import {
   Folder,
   Globe,
+  HardDrive,
   History,
   LayoutDashboard,
+  Network,
   Plus,
   RotateCcw,
   Settings,
@@ -152,6 +154,8 @@ export function CommandPalette() {
                 ))}
                 <Action icon={<Maximize />} label={t("palette.toggleFullscreen")} shortcut={keysFor("fullscreen")} onSelect={() => run(() => windowControls.toggleFullscreen())} />
                 <Action icon={<LayoutDashboard />} label={t("palette.goDashboard")} onSelect={() => run(() => ws.openView("dashboard"))} />
+                <Action icon={<HardDrive />} label={t("palette.goMounts")} onSelect={() => run(() => ws.openView("mounts"))} />
+                <Action icon={<Network />} label={t("palette.goNetwork")} onSelect={() => run(() => ws.openView("network-tools"))} />
                 <Action icon={<ScrollText />} label={t("palette.goSnippets")} onSelect={() => run(() => ws.openView("snippets"))} />
                 <Action icon={<History />} label={t("palette.goHistory")} onSelect={() => run(() => ws.openView("history"))} />
                 <Action icon={<ShieldCheck />} label={t("palette.goVault")} onSelect={() => run(() => ws.openView("vault"))} />

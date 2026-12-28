@@ -1,20 +1,68 @@
 import { useEffect, useMemo, useState } from "react";
-import { Download, ExternalLink, HardDrive, Square, TriangleAlert } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  ClipboardCopy,
+  Download,
+  ExternalLink,
+  HardDrive,
+  SlidersHorizontal,
+  Square,
+  TriangleAlert,
+} from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/ipc";
 import { toAppError } from "@/lib/errors";
+import { writeClipboard } from "@/lib/clipboard";
 import { useSessions } from "@/hooks/useData";
 import { useMountStatus } from "@/stores/mounts";
-import { useSettings } from "@/stores/settings";
+import { useSettings, type Settings } from "@/stores/settings";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/input";
 import { Badge, EmptyState } from "@/components/ui/misc";
 import { Card, PageHeader, StatusDot } from "@/components/ui/page";
 import { confirmDialog } from "@/components/ui/prompt";
-import { formatRelative } from "@/lib/utils";
+import { cn, formatRelative } from "@/lib/utils";
 import { mountSessionAsDrive } from "@/features/mounts/mount";
 import { useT, type MessageKey } from "@/lib/i18n";
 import type { MountDependencies, MountState, MountStatus, Session } from "@/types";
+
+/**
+ * Named VFS cache tunings applied to NEW mounts. Each writes the raw
+ * `mount.*` settings the backend reads; the raw fields stay available under
+ * "Advanced". "Low latency" is the benchmarked default (readAhead 128M).
+ */
+type CachePresetId = "lowLatency" | "throughput" | "offline" | "minimal";
+interface CacheProfile {
+  cacheMode: Settings["mount.cacheMode"];
+  cacheMaxSize: string;
+  readAhead: string;
+}
+const CACHE_PRESETS: Record<CachePresetId, CacheProfile> = {
+  lowLatency: { cacheMode: "full", cacheMaxSize: "10G", readAhead: "128M" },
+  throughput: { cacheMode: "full", cacheMaxSize: "20G", readAhead: "512M" },
+  offline: { cacheMode: "full", cacheMaxSize: "100G", readAhead: "256M" },
+  minimal: { cacheMode: "writes", cacheMaxSize: "2G", readAhead: "32M" },
+};
+const PRESET_ORDER: CachePresetId[] = ["lowLatency", "throughput", "offline", "minimal"];
+const PRESET_LABEL: Record<CachePresetId, MessageKey> = {
+  lowLatency: "mounts.presetLowLatency",
+  throughput: "mounts.presetThroughput",
+  offline: "mounts.presetOffline",
+  minimal: "mounts.presetMinimal",
+};
+
+/** The preset whose values match the current settings exactly, or null (custom). */
+function activePreset(s: Settings): CachePresetId | null {
+  return (
+    PRESET_ORDER.find(
+      (id) =>
+        CACHE_PRESETS[id].cacheMode === s["mount.cacheMode"] &&
+        CACHE_PRESETS[id].cacheMaxSize === s["mount.cacheMaxSize"] &&
+        CACHE_PRESETS[id].readAhead === s["mount.readAhead"],
+    ) ?? null
+  );
+}
 
 const STATE_LABEL: Record<MountState, MessageKey> = {
   mounting: "mounts.stateMounting",
@@ -104,41 +152,138 @@ function CacheSettings() {
   const t = useT();
   const values = useSettings((s) => s.values);
   const update = useSettings((s) => s.update);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const current = activePreset(values);
+
+  const applyPreset = (id: CachePresetId) =>
+    update({
+      "mount.cacheMode": CACHE_PRESETS[id].cacheMode,
+      "mount.cacheMaxSize": CACHE_PRESETS[id].cacheMaxSize,
+      "mount.readAhead": CACHE_PRESETS[id].readAhead,
+    });
+
   return (
     <Card className="mx-auto mb-4 max-w-6xl p-4">
-      <p className="mb-3 font-medium text-fg">{t("mounts.cacheTitle")}</p>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <Field label={t("mounts.cacheMode")} htmlFor="m-cache-mode">
-          <Select
-            id="m-cache-mode"
-            value={values["mount.cacheMode"]}
-            onChange={(e) => update({ "mount.cacheMode": e.target.value as (typeof values)["mount.cacheMode"] })}
-          >
-            <option value="off">off</option>
-            <option value="minimal">minimal</option>
-            <option value="writes">writes</option>
-            <option value="full">full</option>
-          </Select>
-        </Field>
-        <Field label={t("mounts.cacheMaxSize")} htmlFor="m-cache-size">
-          <Input
-            id="m-cache-size"
-            value={values["mount.cacheMaxSize"]}
-            onChange={(e) => update({ "mount.cacheMaxSize": e.target.value })}
-            placeholder="10G"
-          />
-        </Field>
-        <Field label={t("mounts.readAhead")} htmlFor="m-read-ahead">
-          <Input
-            id="m-read-ahead"
-            value={values["mount.readAhead"]}
-            onChange={(e) => update({ "mount.readAhead": e.target.value })}
-            placeholder="128M"
-          />
-        </Field>
+      <p className="mb-1 font-medium text-fg">{t("mounts.cacheTitle")}</p>
+      <p className="mb-3 text-[0.8rem] text-muted">{t("mounts.presetAppliesNew")}</p>
+
+      <div
+        role="radiogroup"
+        aria-label={t("mounts.cacheProfile")}
+        className="inline-flex flex-wrap gap-1 rounded-lg border border-border bg-secondary/50 p-1"
+      >
+        {PRESET_ORDER.map((id) => {
+          const selected = current === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              onClick={() => applyPreset(id)}
+              className={cn(
+                "flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[0.85rem] font-medium transition-colors",
+                selected ? "bg-accent text-white shadow-sm" : "text-fg-2 hover:bg-hover hover:text-fg",
+              )}
+            >
+              {selected && <Check className="size-3.5" />}
+              {t(PRESET_LABEL[id])}
+            </button>
+          );
+        })}
+        {current === null && (
+          <span className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[0.85rem] font-medium text-accent">
+            <Check className="size-3.5" />
+            {t("mounts.presetCustom")}
+          </span>
+        )}
       </div>
-      <p className="mt-2 text-[0.8rem] text-muted">{t("mounts.cacheHint")}</p>
+
+      <button
+        type="button"
+        onClick={() => setAdvancedOpen((v) => !v)}
+        aria-expanded={advancedOpen}
+        className="mt-3 flex items-center gap-1.5 text-[0.82rem] text-fg-2 hover:text-fg"
+      >
+        <SlidersHorizontal className="size-3.5" />
+        {t("mounts.advanced")}
+        <ChevronDown className={cn("size-3.5 transition-transform", advancedOpen && "rotate-180")} />
+      </button>
+
+      {advancedOpen && (
+        <>
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <Field label={t("mounts.cacheMode")} htmlFor="m-cache-mode">
+              <Select
+                id="m-cache-mode"
+                value={values["mount.cacheMode"]}
+                onChange={(e) => update({ "mount.cacheMode": e.target.value as (typeof values)["mount.cacheMode"] })}
+              >
+                <option value="off">off</option>
+                <option value="minimal">minimal</option>
+                <option value="writes">writes</option>
+                <option value="full">full</option>
+              </Select>
+            </Field>
+            <Field label={t("mounts.cacheMaxSize")} htmlFor="m-cache-size">
+              <Input
+                id="m-cache-size"
+                value={values["mount.cacheMaxSize"]}
+                onChange={(e) => update({ "mount.cacheMaxSize": e.target.value })}
+                placeholder="10G"
+              />
+            </Field>
+            <Field label={t("mounts.readAhead")} htmlFor="m-read-ahead">
+              <Input
+                id="m-read-ahead"
+                value={values["mount.readAhead"]}
+                onChange={(e) => update({ "mount.readAhead": e.target.value })}
+                placeholder="128M"
+              />
+            </Field>
+          </div>
+          <p className="mt-2 text-[0.8rem] text-muted">{t("mounts.cacheHint")}</p>
+        </>
+      )}
     </Card>
+  );
+}
+
+/** A failed mount's error: truncated by default, expandable to the full text with a copy button. */
+function MountError({ message }: { message: string }) {
+  const t = useT();
+  const [expanded, setExpanded] = useState(false);
+  const copy = async () => {
+    try {
+      await writeClipboard(message);
+      toast.success(t("mounts.errorCopied"));
+    } catch (e) {
+      toast.error(toAppError(e).message);
+    }
+  };
+  return (
+    <div className="mt-0.5 max-w-[360px] text-[0.78rem] text-error">
+      <p className={cn(!expanded && "truncate")}>{message}</p>
+      <div className="mt-0.5 flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          aria-expanded={expanded}
+          className="text-[0.75rem] text-fg-2 underline-offset-2 hover:text-fg hover:underline"
+        >
+          {expanded ? t("mounts.errorHide") : t("mounts.errorDetails")}
+        </button>
+        <button
+          type="button"
+          onClick={copy}
+          aria-label={t("mounts.errorCopy")}
+          className="inline-flex items-center gap-1 text-[0.75rem] text-fg-2 hover:text-fg"
+        >
+          <ClipboardCopy className="size-3" />
+          {t("mounts.errorCopy")}
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -246,11 +391,7 @@ export function MountsView() {
                         <StatusDot state={stateDot(m.state)} />
                         <span className="text-fg-2">{t(STATE_LABEL[m.state])}</span>
                       </div>
-                      {m.state === "error" && m.error && (
-                        <div className="max-w-[320px] truncate text-[0.78rem] text-error" title={m.error}>
-                          {m.error}
-                        </div>
-                      )}
+                      {m.state === "error" && m.error && <MountError message={m.error} />}
                     </td>
                     <td className="px-3 text-right whitespace-nowrap">
                       {m.state === "mounted" && (

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -84,6 +84,50 @@ describe("MountsView", () => {
     await waitFor(() => expect(screen.getByText("Mounted")).toBeInTheDocument());
     // The mount is tracked in the mock backend.
     expect(Object.values(toolState.mounts)).toHaveLength(1);
+  });
+
+  it("applies a cache preset to the underlying settings", async () => {
+    wrap(<MountsView />);
+    // Default settings match the "Low latency" preset.
+    const throughput = await screen.findByRole("radio", { name: "Throughput" });
+    expect(throughput).toHaveAttribute("aria-checked", "false");
+    await userEvent.click(throughput);
+    await waitFor(() => {
+      const v = useSettings.getState().values;
+      expect(v["mount.cacheMode"]).toBe("full");
+      expect(v["mount.readAhead"]).toBe("512M");
+      expect(v["mount.cacheMaxSize"]).toBe("20G");
+    });
+    expect(screen.getByRole("radio", { name: "Throughput" })).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("expands and copies a failed mount's error", async () => {
+    const longError = "rclone mount failed: " + "connection reset by peer; ".repeat(10);
+    useMountStatus.setState({
+      statuses: {
+        m1: {
+          id: "m1",
+          sessionId: "s1",
+          sessionName: "sftp-box",
+          state: "error",
+          target: "Z:",
+          pid: null,
+          startedAt: null,
+          error: longError,
+        },
+      },
+      subscribed: true,
+    });
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+
+    wrap(<MountsView />);
+    const details = await screen.findByRole("button", { name: "Details" });
+    await userEvent.click(details);
+    expect(await screen.findByRole("button", { name: "Hide" })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Copy error" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(longError));
   });
 
   it("unmounts a mounted drive", async () => {

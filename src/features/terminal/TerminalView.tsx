@@ -9,9 +9,9 @@ import { Button } from "@/components/ui/button";
 import { getPaneSession } from "./session";
 import { openSnippetSend } from "@/features/snippets/quickSend";
 import { HostKeyDialog, SecretPrompt } from "./prompts";
-import { useSessionAccent } from "./sessionColor";
+import { useSessionAccent, useSessionEnvironment } from "./sessionColor";
 import { keysFor } from "@/lib/shortcuts";
-import { useT } from "@/lib/i18n";
+import { useT, type MessageKey } from "@/lib/i18n";
 
 /**
  * Visual host for a pane session. The xterm instance and its connection live
@@ -116,7 +116,10 @@ export function TerminalView({
   // out from staging and dev at a glance. Local shells have no accent.
   const sessionId = "sessionId" in spec ? (spec.sessionId ?? null) : null;
   const accent = useSessionAccent(sessionId);
+  const environment = useSessionEnvironment(sessionId);
   const showAccent = status === "connected" && spec.kind !== "local" && !!accent;
+  // Non-colour redundancy: name the environment so the strip is not colour-only.
+  const envLabel = environment ? t(`env.${environment}` as MessageKey) : null;
   const runSearch = (dir: 1 | -1) => {
     if (!query) return;
     if (dir === 1) session.search.findNext(query);
@@ -162,7 +165,9 @@ export function TerminalView({
           <div
             className="h-[3px] w-full shrink-0"
             style={{ backgroundColor: accent! }}
-            aria-hidden
+            role="img"
+            aria-label={envLabel ? t("term.envStrip", { env: envLabel }) : undefined}
+            title={envLabel ? t("term.envStrip", { env: envLabel }) : undefined}
             data-testid="terminal-accent"
           />
         )}

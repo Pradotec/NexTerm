@@ -3,6 +3,17 @@ import { environmentColor } from "@/lib/sessionIcons";
 import type { Environment } from "@/types";
 
 /**
+ * The environment of a session (production, staging, …), or null when unknown.
+ * Lets the UI give a non-colour cue (text / aria-label) alongside the accent
+ * colour, so the environment is legible to colour-blind and screen-reader users.
+ */
+export function useSessionEnvironment(sessionId: string | null | undefined): Environment | null {
+  const { data: sessions } = useSessions();
+  if (!sessionId) return null;
+  return (sessions?.find((s) => s.id === sessionId)?.environment as Environment) ?? null;
+}
+
+/**
  * The accent colour for a session: its custom colour when set, otherwise its
  * environment colour (production red, staging amber, …). Returns null when the
  * session is unknown. Used to tint a connected terminal so you can tell at a
