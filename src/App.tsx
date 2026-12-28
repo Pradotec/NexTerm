@@ -16,6 +16,7 @@ import { HistoryView } from "@/features/history/HistoryView";
 import { VaultView } from "@/features/vault/VaultView";
 import { SessionEditor } from "@/features/sessions/SessionEditor";
 import { CommandPalette } from "@/features/palette/CommandPalette";
+import { QuickConnectHost } from "@/features/quickconnect/QuickConnect";
 import { SftpView } from "@/features/sftp/SftpView";
 import { EditorView } from "@/features/editor/EditorView";
 import { SshKeysView } from "@/features/ssh-keys/SshKeysView";
@@ -184,6 +185,7 @@ export default function App() {
       </div>
       <SessionEditor />
       <CommandPalette />
+      <QuickConnectHost />
       <PromptHost />
       <SshPromptHost />
       <MacroShortcutHost />

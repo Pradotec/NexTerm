@@ -14,6 +14,7 @@ export type ShortcutId =
   | "nextTab"
   | "prevTab"
   | "newSsh"
+  | "quickConnect"
   | "searchSessions"
   | "syncInput"
   | "fullscreen"
@@ -34,6 +35,7 @@ export const SHORTCUTS: Record<ShortcutId, { keys: string; label: string; global
   nextTab: { keys: "Ctrl+Tab", label: "Next tab", global: true },
   prevTab: { keys: "Ctrl+Shift+Tab", label: "Previous tab", global: true },
   newSsh: { keys: "Ctrl+Shift+N", label: "New SSH session", global: true },
+  quickConnect: { keys: "Ctrl+Shift+Q", label: "Quick connect", global: true },
   searchSessions: { keys: "Ctrl+Shift+F", label: "Search sessions", global: false },
   syncInput: { keys: "Ctrl+Shift+S", label: "Toggle synchronized input", global: true },
   fullscreen: { keys: "F11", label: "Full screen", global: true },

@@ -18,6 +18,7 @@ import {
   LayoutTemplate,
   ScrollText,
   Send,
+  Zap,
 } from "lucide-react";
 import { useUi } from "@/stores/ui";
 import { useWorkspace } from "@/stores/workspace";
@@ -27,6 +28,7 @@ import { folderPath, sessionAddress } from "@/lib/sessions";
 import { ProtocolIcon } from "@/features/sessions/SessionIcon";
 import { connectSession, openLocalShell } from "@/features/sessions/connect";
 import { openSnippetSend } from "@/features/snippets/quickSend";
+import { openQuickConnect } from "@/features/quickconnect/QuickConnect";
 import { Kbd } from "@/components/ui/misc";
 import { shortcutLabel } from "@/lib/utils";
 import { windowControls } from "@/lib/window";
@@ -113,6 +115,7 @@ export function CommandPalette() {
                 ))}
               </Command.Group>
               <Command.Group heading={t("palette.groupActions")} className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[0.75rem] [&_[cmdk-group-heading]]:text-muted [&_[cmdk-group-heading]]:uppercase">
+                <Action icon={<Zap />} label={t("palette.quickConnect")} shortcut={keysFor("quickConnect")} onSelect={() => run(openQuickConnect)} />
                 <Action icon={<Plus />} label={t("palette.newSsh")} shortcut={keysFor("newSsh")} onSelect={() => run(() => openEditor({ mode: "new" }))} />
                 <Action icon={<Plus />} label={t("palette.newLocalSaved")} onSelect={() => run(() => openEditor({ mode: "new", protocol: "local" }))} />
                 {(shells.data ?? []).map((sh) => (

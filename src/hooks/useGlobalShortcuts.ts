@@ -6,6 +6,7 @@ import { useWorkspace } from "@/stores/workspace";
 import { useTerminals } from "@/stores/terminals";
 import { useSettings } from "@/stores/settings";
 import { openLocalShell } from "@/features/sessions/connect";
+import { openQuickConnect } from "@/features/quickconnect/QuickConnect";
 import { windowControls } from "@/lib/window";
 import { toast } from "sonner";
 
@@ -44,6 +45,9 @@ export function useGlobalShortcuts() {
           break;
         case "newSsh":
           ui.openEditor({ mode: "new" });
+          break;
+        case "quickConnect":
+          openQuickConnect();
           break;
         case "searchSessions":
           window.dispatchEvent(new Event("nexterm:focus-session-search"));

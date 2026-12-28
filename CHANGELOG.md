@@ -8,6 +8,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ## [0.7.0] — 2026-12-28
 
 ### Added
+- **Quick connect:** type `user@host:port` (Ctrl+Shift+Q or the command palette) to connect on the spot without building a session first; the connection is saved under a "Quick connections" folder.
 - **Multi-hop ProxyJump:** chain several jump hosts to reach a target (ordered add/remove/reorder in the session editor; each hop is a saved SSH session or inline host). Every hop's host key is verified, and `~/.ssh/config` `ProxyJump a,b,c` imports as a full chain. The old single bastion still works.
 - **SSH compression:** an optional per-session zlib compression toggle (negotiated only if the server offers it).
 - **Output triggers:** per-session and global regex rules that fire a toast and/or flash the matched line in the terminal (Settings → Terminal, or per session). Includes ReDoS guards (pattern length cap, catastrophic-pattern rejection, line-scan cap, toast debounce).
