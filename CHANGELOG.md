@@ -8,6 +8,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ## [0.7.0] — 2026-12-28
 
 ### Added
+- **First-run onboarding:** a friendly welcome on first launch (create or quick-connect, import from ~/.ssh/config / MobaXterm / PuTTY, set up the vault, pick a design) that never shows again once you have sessions, plus a small one-time "What's new" card per version.
 - **Broadcast groups:** synchronized input can now target a subset of panes — assign panes to groups A–D (from the sync bar or a pane's context menu) and typing mirrors only within the same group; the plain sync toggle still broadcasts to all.
 - **Split-pane layouts:** quick "2 columns", "2 rows" and "2×2 grid" presets (ribbon, pane menu, command palette) that arrange the active tab without unmounting existing terminals.
 - **Two-way directory sync:** a "⇄ Sync" mode in the dual-pane explorer that copies newer files both ways and lists conflicts (both sides changed) for you to resolve per file — keep local, keep remote, keep both, or skip. It never deletes anything.

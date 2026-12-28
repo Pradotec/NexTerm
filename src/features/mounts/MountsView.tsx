@@ -6,6 +6,7 @@ import {
   Download,
   ExternalLink,
   HardDrive,
+  Plus,
   SlidersHorizontal,
   Square,
   TriangleAlert,
@@ -15,6 +16,7 @@ import { api } from "@/lib/ipc";
 import { toAppError } from "@/lib/errors";
 import { writeClipboard } from "@/lib/clipboard";
 import { useSessions } from "@/hooks/useData";
+import { useUi } from "@/stores/ui";
 import { useMountStatus } from "@/stores/mounts";
 import { useSettings, type Settings } from "@/stores/settings";
 import { Button } from "@/components/ui/button";
@@ -306,6 +308,7 @@ export function MountsView() {
   };
   useEffect(refreshDeps, []);
 
+  const openEditor = useUi((s) => s.openEditor);
   const mountable: Session[] = useMemo(
     () => (sessions.data ?? []).filter((s) => s.protocol === "ssh" || s.protocol === "sftp" || s.protocol === "s3"),
     [sessions.data],
@@ -353,10 +356,14 @@ export function MountsView() {
                   <Button onClick={() => mountSessionAsDrive(mountable[0])} disabled={!deps?.ready}>
                     <HardDrive /> {t("mounts.mountFirst", { name: mountable[0].name })}
                   </Button>
-                ) : undefined
+                ) : (
+                  <Button variant="secondary" onClick={() => openEditor({ mode: "new", protocol: "sftp" })}>
+                    <Plus /> {t("mounts.addMountable")}
+                  </Button>
+                )
               }
             >
-              {t("mounts.emptyDesc")}
+              {mountable.length > 0 ? t("mounts.emptyDesc") : t("mounts.emptyNoneDesc")}
             </EmptyState>
           ) : (
             <table className="w-full text-left">

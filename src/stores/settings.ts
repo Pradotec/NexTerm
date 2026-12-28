@@ -76,6 +76,10 @@ export interface Settings {
   "dashboard.hiddenWidgets": string[];
   /** User remaps: shortcut id -> combo such as `Ctrl+Alt+T`. Missing ids use the default. */
   "keyboard.shortcuts": Record<string, string>;
+  /** First-run onboarding dismissed/completed. Shown once (see features/onboarding). */
+  "onboarding.done": boolean;
+  /** App version the "what's new" panel was last shown for. Empty = never tracked. */
+  "app.lastSeenVersion": string;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -125,6 +129,8 @@ export const DEFAULT_SETTINGS: Settings = {
   "workspace.restoreTabs": true,
   "dashboard.hiddenWidgets": [],
   "keyboard.shortcuts": {},
+  "onboarding.done": false,
+  "app.lastSeenVersion": "",
 };
 
 interface SettingsStore {

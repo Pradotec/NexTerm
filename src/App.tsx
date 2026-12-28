@@ -28,6 +28,7 @@ import { Button } from "@/components/ui/button";
 import { openLocalShell } from "@/features/sessions/connect";
 import { SquareTerminal } from "lucide-react";
 import { CrashNotice, ViewErrorBoundary } from "@/features/maintenance/Maintenance";
+import { OnboardingHost, WhatsNewHost } from "@/features/onboarding/Onboarding";
 import { prefersDarkScheme, resolveDesign } from "@/lib/themes";
 import { Ribbon } from "@/layouts/Ribbon";
 import { DockArea } from "@/layouts/dock/DockArea";
@@ -247,6 +248,8 @@ export default function App() {
       <SnippetQuickSendHost />
       <CrashNotice />
       <VaultUnlockHost />
+      <OnboardingHost />
+      <WhatsNewHost />
       <Toaster
         theme={resolveDesign(theme, followSystem, prefersDarkScheme()).mode}
         position="bottom-right"

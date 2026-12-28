@@ -23,7 +23,7 @@ function setLanguage(lang: "system" | "en" | "fr") {
   // App loads settings from the backend on mount, so seed the backend too —
   // otherwise its load would clobber the store value with the default ("system").
   mockState.settings["appearance.language"] = lang;
-  useSettings.setState({ values: { ...DEFAULT_SETTINGS, "appearance.language": lang }, loaded: true });
+  useSettings.setState({ values: { ...DEFAULT_SETTINGS, "appearance.language": lang, "onboarding.done": true }, loaded: true });
   useI18n.setState({ lang: resolveLanguage(lang) });
 }
 

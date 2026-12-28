@@ -34,7 +34,7 @@ beforeEach(() => {
     sidebarSection: "all",
     paletteOpen: false,
   });
-  useSettings.setState({ values: DEFAULT_SETTINGS, loaded: true });
+  useSettings.setState({ values: { ...DEFAULT_SETTINGS, "onboarding.done": true }, loaded: true });
   useDock.getState().reset(LAYOUTS[0]);
 });
 

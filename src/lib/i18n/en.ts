@@ -1302,6 +1302,9 @@ export const en = {
   "mounts.summary": "{active} active",
   "mounts.emptyTitle": "No drives mounted",
   "mounts.emptyDesc": "Mount an SFTP or S3 session as a real drive to browse it in your file manager.",
+  "mounts.emptyNoneDesc":
+    "Mount an SFTP or S3 session as a real drive to browse it in your file manager. Create an SSH, SFTP or S3 session first.",
+  "mounts.addMountable": "New session",
   "mounts.mountFirst": "Mount {name}",
   "mounts.colSession": "Session",
   "mounts.colTarget": "Drive / mountpoint",
@@ -1912,6 +1915,39 @@ export const en = {
   "trigger.toast.matched": "{name}: pattern '{pattern}' matched",
   "trigger.toast.disabled": "Trigger '{name}' disabled: invalid pattern",
   "trigger.toast.session": "Session",
+
+  // --- First-run onboarding ---
+  "onboarding.title": "Get started with NexTerm",
+  "onboarding.subtitle": "A few quick ways to set up your workspace.",
+  "onboarding.intro": "One workspace for every server. Pick a step below — you can always do the rest later.",
+  "onboarding.step1Title": "Create your first session",
+  "onboarding.step1Desc": "Save a server to connect to in one click, or connect on the spot with quick connect.",
+  "onboarding.newSession": "New session",
+  "onboarding.quickConnect": "Quick connect",
+  "onboarding.step2Title": "Import existing sessions",
+  "onboarding.step2Desc": "Already have servers elsewhere? Bring them in with a preview before anything is saved.",
+  "onboarding.importSsh": "From ~/.ssh/config",
+  "onboarding.importMoba": "From MobaXterm",
+  "onboarding.importPutty": "From PuTTY",
+  "onboarding.step3Title": "Set up the vault",
+  "onboarding.step3Desc": "Store passwords, passphrases and tokens safely — secrets go to your OS keychain, never plain text.",
+  "onboarding.openVault": "Open the vault",
+  "onboarding.step4Title": "Make it yours",
+  "onboarding.step4Desc": "Choose a design, layout and home screen in Settings to fit how you work.",
+  "onboarding.openSettings": "Open Settings",
+  "onboarding.skip": "Skip for now",
+  "onboarding.done": "Done",
+
+  // --- "What's new" panel ---
+  "whatsnew.title": "What's new in {version}",
+  "whatsnew.intro": "Here are the headline changes.",
+  "whatsnew.gotIt": "Got it",
+  "whatsnew.dismiss": "Dismiss",
+  "whatsnew.v070.broadcast": "Broadcast groups: mirror typing to a subset of panes.",
+  "whatsnew.v070.splitPanes": "Split-pane layout presets: 2 columns, 2 rows, 2×2 grid.",
+  "whatsnew.v070.twoWaySync": "Two-way directory sync with per-file conflict resolution.",
+  "whatsnew.v070.audit": "Audit log: a filterable activity timeline with CSV/JSON export.",
+  "whatsnew.v070.putty": "Import sessions from a PuTTY .reg export.",
 } as const;
 
 export type MessageKey = keyof typeof en;

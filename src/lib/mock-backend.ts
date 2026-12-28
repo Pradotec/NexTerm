@@ -19,13 +19,25 @@ interface MockState {
   fileVault?: { password: string | null; unlocked: boolean };
 }
 
+/** Version reported by the mock `app_info`, shared with the default settings so
+ *  the onboarding/what's-new UI treats the mock user as already-onboarded. */
+export const MOCK_APP_VERSION = "0.7.0";
+
+/** A fresh, already-onboarded settings map for the mock backend: full-App tests
+ *  represent a returning user, so the first-run onboarding modal stays hidden.
+ *  The dedicated onboarding test opts back into first-run explicitly. */
+const defaultMockSettings = (): Record<string, unknown> => ({
+  "onboarding.done": true,
+  "app.lastSeenVersion": MOCK_APP_VERSION,
+});
+
 const now = () => new Date().toISOString();
 const uid = () =>
   typeof crypto !== "undefined" && "randomUUID" in crypto
     ? crypto.randomUUID()
     : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
-export const mockState: MockState = { sessions: [], folders: [], settings: {}, credentials: [], layouts: {} };
+export const mockState: MockState = { sessions: [], folders: [], settings: defaultMockSettings(), credentials: [], layouts: {} };
 
 export function resetMockBackend() {
   resetMockFiles();
@@ -33,7 +45,7 @@ export function resetMockBackend() {
   resetMockNet();
   mockState.sessions = [];
   mockState.folders = [];
-  mockState.settings = {};
+  mockState.settings = defaultMockSettings();
   mockState.credentials = [];
   mockState.layouts = {};
   delete mockState.fileVault;
@@ -330,7 +342,7 @@ const handlers: Record<string, Handler> = {
   recent_sessions: () => mockState.sessions.filter((s) => s.lastConnectedAt),
   app_info: () => ({
     name: "NexTerm",
-    version: "0.7.0",
+    version: MOCK_APP_VERSION,
     os: demoMode ? "windows" : "preview",
     arch: demoMode ? "x86_64" : "",
     dataDir: demoMode ? "C:\\Users\\admin\\AppData\\Roaming\\NexTerm" : "(preview)",

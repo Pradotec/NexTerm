@@ -1323,6 +1323,9 @@ export const fr: Record<MessageKey, string> = {
   "mounts.summary": "{active} actif(s)",
   "mounts.emptyTitle": "Aucun lecteur monté",
   "mounts.emptyDesc": "Montez une session SFTP ou S3 comme lecteur réel pour la parcourir dans votre gestionnaire de fichiers.",
+  "mounts.emptyNoneDesc":
+    "Montez une session SFTP ou S3 comme lecteur réel pour la parcourir dans votre gestionnaire de fichiers. Créez d'abord une session SSH, SFTP ou S3.",
+  "mounts.addMountable": "Nouvelle session",
   "mounts.mountFirst": "Monter {name}",
   "mounts.colSession": "Session",
   "mounts.colTarget": "Lecteur / point de montage",
@@ -1939,4 +1942,42 @@ export const fr: Record<MessageKey, string> = {
   "trigger.toast.matched": "{name} : le motif « {pattern} » correspond",
   "trigger.toast.disabled": "Déclencheur « {name} » désactivé : motif invalide",
   "trigger.toast.session": "Session",
+
+  // --- Prise en main (premier lancement) ---
+  "onboarding.title": "Prise en main de NexTerm",
+  "onboarding.subtitle": "Quelques moyens rapides de configurer votre espace de travail.",
+  "onboarding.intro":
+    "Un seul espace de travail pour tous vos serveurs. Choisissez une étape ci-dessous — vous pourrez faire le reste plus tard.",
+  "onboarding.step1Title": "Créer votre première session",
+  "onboarding.step1Desc":
+    "Enregistrez un serveur pour vous y connecter en un clic, ou connectez-vous immédiatement avec la connexion rapide.",
+  "onboarding.newSession": "Nouvelle session",
+  "onboarding.quickConnect": "Connexion rapide",
+  "onboarding.step2Title": "Importer des sessions existantes",
+  "onboarding.step2Desc":
+    "Vous avez déjà des serveurs ailleurs ? Importez-les, avec un aperçu avant tout enregistrement.",
+  "onboarding.importSsh": "Depuis ~/.ssh/config",
+  "onboarding.importMoba": "Depuis MobaXterm",
+  "onboarding.importPutty": "Depuis PuTTY",
+  "onboarding.step3Title": "Configurer le coffre-fort",
+  "onboarding.step3Desc":
+    "Conservez mots de passe, phrases secrètes et jetons en sécurité — les secrets vont dans le trousseau du système, jamais en clair.",
+  "onboarding.openVault": "Ouvrir le coffre-fort",
+  "onboarding.step4Title": "Personnaliser",
+  "onboarding.step4Desc":
+    "Choisissez un thème, une disposition et un écran d'accueil dans les Réglages, adaptés à votre façon de travailler.",
+  "onboarding.openSettings": "Ouvrir les Réglages",
+  "onboarding.skip": "Plus tard",
+  "onboarding.done": "Terminé",
+
+  // --- Panneau « Nouveautés » ---
+  "whatsnew.title": "Nouveautés de la version {version}",
+  "whatsnew.intro": "Voici les principaux changements.",
+  "whatsnew.gotIt": "Compris",
+  "whatsnew.dismiss": "Fermer",
+  "whatsnew.v070.broadcast": "Groupes de diffusion : reproduire la saisie vers un sous-ensemble de volets.",
+  "whatsnew.v070.splitPanes": "Dispositions de volets prédéfinies : 2 colonnes, 2 lignes, grille 2×2.",
+  "whatsnew.v070.twoWaySync": "Synchronisation bidirectionnelle des dossiers avec résolution des conflits fichier par fichier.",
+  "whatsnew.v070.audit": "Journal d'audit : une chronologie d'activité filtrable, exportable en CSV/JSON.",
+  "whatsnew.v070.putty": "Importer des sessions depuis un export .reg de PuTTY.",
 };
