@@ -51,6 +51,9 @@ import type {
   TransferRecord,
   SyncSummary,
   SyncRunResult,
+  BidiSummary,
+  BidiRunResult,
+  ConflictResolution,
   Credential,
   CredentialInput,
   DashboardStats,
@@ -265,6 +268,14 @@ export const api = {
     remoteDir: string,
     deleteExtraneous: boolean,
   ) => call<SyncRunResult>("sftp_sync_run", { sftpId, direction, localDir, remoteDir, deleteExtraneous }),
+  sftpSyncPlanBidi: (sftpId: string, localDir: string, remoteDir: string) =>
+    call<BidiSummary>("sftp_sync_plan_bidi", { sftpId, localDir, remoteDir }),
+  sftpSyncRunBidi: (
+    sftpId: string,
+    localDir: string,
+    remoteDir: string,
+    resolutions: Record<string, ConflictResolution>,
+  ) => call<BidiRunResult>("sftp_sync_run_bidi", { sftpId, localDir, remoteDir, resolutions }),
   async transfersSubscribe(onEvent: (t: TransferInfo) => void) {
     const onEventChannel = await createChannel<TransferInfo>(onEvent);
     return call<TransferInfo[]>("transfers_subscribe", { onEvent: onEventChannel });

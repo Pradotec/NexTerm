@@ -4,6 +4,7 @@ import {
   ArrowLeftRight,
   Columns2,
   FolderSync,
+  RefreshCw,
   HardDrive,
   Loader2,
   PanelBottom,
@@ -30,6 +31,7 @@ import { PermissionsDialog, PropertiesDialog } from "./dialogs";
 import { uploadDropped } from "./osDrop";
 import { useTransferStarter } from "./useTransferStarter";
 import { SyncDialog, type SyncRequest } from "./SyncDialog";
+import { BidiSyncDialog } from "./BidiSyncDialog";
 
 type Status = "connecting" | "connected" | "error" | "cancelled";
 
@@ -44,6 +46,7 @@ export function SftpView({ tab }: { tab: Tab }) {
   const [permEntry, setPermEntry] = useState<{ entry: FileEntry; remote: boolean } | null>(null);
   const [propsEntry, setPropsEntry] = useState<FileEntry | null>(null);
   const [syncReq, setSyncReq] = useState<SyncRequest | null>(null);
+  const [bidiReq, setBidiReq] = useState<{ localDir: string; remoteDir: string } | null>(null);
   const [localRefresh, setLocalRefresh] = useState(0);
   const [remoteRefresh, setRemoteRefresh] = useState(0);
   const localPath = useRef<string>("");
@@ -228,6 +231,21 @@ export function SftpView({ tab }: { tab: Tab }) {
                   <ArrowLeftRight className="size-3.5" /> {t("sync.toLocal")}
                 </Button>
               </Tooltip>
+              <Tooltip content={t("sync.tipBidi")}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-6 gap-1 text-[0.78rem]"
+                  onClick={() =>
+                    setBidiReq({
+                      localDir: localPath.current || localHome || "/",
+                      remoteDir: remotePath.current || info?.home || "/",
+                    })
+                  }
+                >
+                  <RefreshCw className="size-3.5" /> {t("sync.twoWay")}
+                </Button>
+              </Tooltip>
               <span className="mx-1 h-4 w-px bg-border" />
             </>
           )}
@@ -294,6 +312,15 @@ export function SftpView({ tab }: { tab: Tab }) {
         onClose={() => setSyncReq(null)}
         onStarted={() => {
           setShowTransfers(true);
+          setLocalRefresh((n) => n + 1);
+          setRemoteRefresh((n) => n + 1);
+        }}
+      />
+      <BidiSyncDialog
+        sftpId={info.id}
+        request={bidiReq}
+        onClose={() => setBidiReq(null)}
+        onDone={() => {
           setLocalRefresh((n) => n + 1);
           setRemoteRefresh((n) => n + 1);
         }}

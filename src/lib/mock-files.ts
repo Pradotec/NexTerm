@@ -407,6 +407,44 @@ export const fileHandlers: Record<string, Handler> = {
     }
     return { transferIds, deleted, toCopy: plan.toCopy, toUpdate: plan.toUpdate };
   },
+  sftp_sync_plan_bidi: ({ sftpId, localDir, remoteDir }) => {
+    const localD = lookup(local, localDir);
+    const remoteD = lookup(rootFor(sftpId), remoteDir);
+    const names = new Set<string>();
+    for (const [name, n] of localD?.children ?? new Map()) if (!n.dir) names.add(name);
+    for (const [name, n] of remoteD?.children ?? new Map()) if (!n.dir) names.add(name);
+    const items: Array<{ rel: string; action: string; localSize: number | null; remoteSize: number | null }> = [];
+    let push = 0, pull = 0, conflicts = 0, unchanged = 0, bytes = 0;
+    for (const name of [...names].sort((a, b) => a.localeCompare(b))) {
+      const l = localD?.children?.get(name);
+      const r = remoteD?.children?.get(name);
+      const ls = l ? (l.size ?? 0) : null;
+      const rs = r ? (r.size ?? 0) : null;
+      let action: string;
+      if (l && !r) { action = "push"; push++; bytes += ls ?? 0; }
+      else if (!l && r) { action = "pull"; pull++; bytes += rs ?? 0; }
+      else if ((ls ?? 0) === (rs ?? 0)) { action = "skip"; unchanged++; }
+      else { action = "conflict"; conflicts++; }
+      items.push({ rel: name, action, localSize: ls, remoteSize: rs });
+    }
+    return { push, pull, conflicts, unchanged, bytes, items };
+  },
+  sftp_sync_run_bidi: ({ sftpId, localDir, remoteDir, resolutions }) => {
+    const plan = (fileHandlers.sftp_sync_plan_bidi as Handler)({ sftpId, localDir, remoteDir }) as {
+      items: Array<{ rel: string; action: string }>;
+    };
+    const res = (resolutions ?? {}) as Record<string, string>;
+    let pushed = 0, pulled = 0, conflicts = 0, skipped = 0;
+    for (const it of plan.items) {
+      const act = it.action === "conflict" ? (res[it.rel] ?? "skip") : it.action;
+      if (act === "push" || act === "local") pushed++;
+      else if (act === "pull" || act === "remote") pulled++;
+      else if (act === "both") { pushed++; pulled++; }
+      else if (it.action === "conflict") { conflicts++; }
+      else skipped++;
+    }
+    return { transferIds: [], pushed, pulled, conflicts, skipped };
+  },
   transfers_subscribe: ({ onEvent }) => {
     subscriber = onEvent as Channel;
     return [...transfers.values()];

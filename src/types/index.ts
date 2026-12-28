@@ -425,6 +425,33 @@ export interface SyncRunResult {
   toUpdate: number;
 }
 
+export type BidiAction = "push" | "pull" | "conflict" | "skip";
+export type ConflictResolution = "local" | "remote" | "both" | "skip";
+
+export interface BidiPlanItem {
+  rel: string;
+  action: BidiAction;
+  localSize: number | null;
+  remoteSize: number | null;
+}
+
+export interface BidiSummary {
+  push: number;
+  pull: number;
+  conflicts: number;
+  unchanged: number;
+  bytes: number;
+  items: BidiPlanItem[];
+}
+
+export interface BidiRunResult {
+  transferIds: string[];
+  pushed: number;
+  pulled: number;
+  conflicts: number;
+  skipped: number;
+}
+
 export interface TransferRecord {
   id: string;
   sessionId: string | null;
