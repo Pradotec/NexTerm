@@ -1,0 +1,59 @@
+name: E2E (Playwright)
+
+# Browser end-to-end tests: they build the web UI and drive the real app
+# (served by `vite preview`, backed by the in-browser mock backend) in a
+# headless Chromium. They are deliberately kept OFF the PR-gating `ci.yml`:
+# a browser suite is slower and more prone to environment flakiness than the
+# jsdom unit tests, so it should never block a pull request. It runs on pushes
+# to the long-lived branches and on demand instead.
+on:
+  push:
+    branches: [main, dev]
+  workflow_dispatch:
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    name: Playwright (ubuntu-22.04)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      # Install only the Chromium browser (the suite is chromium-only) plus its
+      # system dependencies. Pinned implicitly to the installed Playwright version.
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      # The config's webServer runs `npm run build && vite preview`, so no
+      # separate build step is needed. Specs launch headless with --no-sandbox.
+      - name: Run E2E
+        run: npm run e2e
+        env:
+          CI: "1"
+
+      - name: Upload Playwright report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: e2e/playwright-report/
+          retention-days: 14
+
+      - name: Upload traces/screenshots on failure
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-test-results
+          path: e2e/test-results/
+          retention-days: 14

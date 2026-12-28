@@ -1,5 +1,6 @@
 /// <reference types="vitest/config" />
 import { defineConfig } from "vite";
+import { configDefaults } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "node:path";
@@ -33,6 +34,9 @@ export default defineConfig({
     globals: true,
     setupFiles: ["./src/test/setup.ts"],
     css: false,
+    // The e2e/ folder holds Playwright specs (own runner + webServer); keep them
+    // out of the jsdom unit-test run. `npm run e2e` drives those separately.
+    exclude: [...configDefaults.exclude, "e2e/**"],
     // Several tests render the whole <App/> (xterm, lazy views, onboarding). Under
     // the suite's parallel CPU load that can exceed vitest's 5s default and flake,
     // so give heavy renders headroom; fast tests are unaffected.
