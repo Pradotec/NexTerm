@@ -555,9 +555,11 @@ export interface Tunnel {
 
 export type TunnelInput = Omit<Tunnel, "id" | "createdAt" | "updatedAt">;
 
+export type TunnelState = "stopped" | "starting" | "running" | "reconnecting" | "error";
+
 export interface TunnelStatus {
   id: string;
-  state: "stopped" | "starting" | "running" | "error";
+  state: TunnelState;
   error: string | null;
   activeConnections: number;
   totalConnections: number;

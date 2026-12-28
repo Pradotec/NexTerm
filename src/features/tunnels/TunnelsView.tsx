@@ -26,6 +26,7 @@ const KIND_LABEL: Record<Exclude<TunnelKind, "dynamic">, MessageKey> = {
 const STATE_LABEL: Record<string, MessageKey> = {
   running: "tunnels.stateRunning",
   starting: "tunnels.stateStarting",
+  reconnecting: "tunnels.stateReconnecting",
   error: "tunnels.stateError",
   stopped: "tunnels.stateStopped",
 };
@@ -166,6 +167,7 @@ function stateDot(s?: TunnelStatus) {
     case "running":
       return "ok" as const;
     case "starting":
+    case "reconnecting":
       return "busy" as const;
     case "error":
       return "error" as const;
@@ -238,7 +240,7 @@ export function TunnelsView() {
               <tbody>
                 {list.map((t) => {
                   const st = statuses[t.id];
-                  const active = st?.state === "running" || st?.state === "starting";
+                  const active = st?.state === "running" || st?.state === "starting" || st?.state === "reconnecting";
                   return (
                     <tr key={t.id} className="border-b border-border/60 last:border-0 hover:bg-hover" data-testid="tunnel-row">
                       <td className="px-4 py-2.5">
@@ -271,6 +273,9 @@ export function TunnelsView() {
                           <span className="text-fg-2">{tr(STATE_LABEL[st?.state ?? "stopped"] ?? "tunnels.stateStopped")}</span>
                           {st?.state === "running" && <span className="text-[0.78rem] text-muted">{tr("tunnels.activeConns", { count: st.activeConnections })}</span>}
                         </div>
+                        {st?.state === "reconnecting" && st.error && (
+                          <div className="max-w-[260px] truncate text-[0.78rem] text-warning" title={st.error}>{st.error}</div>
+                        )}
                         {st?.state === "error" && st.error && <div className="max-w-[260px] truncate text-[0.78rem] text-error" title={st.error}>{st.error}</div>}
                       </td>
                       <td className="px-3 text-right whitespace-nowrap">

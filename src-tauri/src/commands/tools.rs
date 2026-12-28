@@ -17,7 +17,7 @@ use crate::security::dangerous::dangerous_reason;
 use crate::ssh::{self, ForwardMap};
 use crate::state::AppState;
 use crate::terminal::TermInput;
-use crate::tunnels::{TunnelManager, TunnelStatus};
+use crate::tunnels::{ReconnectCtx, TunnelManager, TunnelStatus};
 
 // ------------------------------------------------------------ ssh keys ---
 
@@ -214,8 +214,11 @@ pub(crate) async fn start_tunnel_inner(state: &AppState, id: &str, secret: Optio
         let target = resolve_target(&state.db, state.vault.as_ref(), &session, secret).await?;
         let jumps = resolve_chain(&state.db, state.vault.as_ref(), &session).await?;
         let forwards = ForwardMap::default();
+        // Keep the resolved path (credentials included) so the supervisor can
+        // rebuild the connection, through the jump chain, if it drops.
+        let reconnect = ReconnectCtx { db: state.db.clone(), target: target.clone(), jumps: jumps.clone() };
         let (handle, jumps) = ssh::connect_chain_with_forwards(&state.db, target, jumps, forwards.clone()).await?;
-        state.tunnels.start(t.clone(), listener, handle, jumps, forwards).await
+        state.tunnels.start(t.clone(), listener, handle, jumps, forwards, Some(reconnect)).await
     }
     .await;
     let detail = match t.kind {

@@ -1325,6 +1325,7 @@ export const fr: Record<MessageKey, string> = {
   "tunnels.deleteConfirmMsg": "Un tunnel actif est d’abord arrêté.",
   "tunnels.stateRunning": "actif",
   "tunnels.stateStarting": "démarrage",
+  "tunnels.stateReconnecting": "reconnexion…",
   "tunnels.stateError": "erreur",
   "tunnels.stateStopped": "arrêté",
   "tunnels.activeConns": "{count} active(s)",

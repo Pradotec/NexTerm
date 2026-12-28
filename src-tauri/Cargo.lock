@@ -4079,6 +4079,7 @@ dependencies = [
  "ironrdp-session",
  "ironrdp-tokio",
  "keyring",
+ "libc",
  "portable-pty",
  "rand 0.10.5",
  "regex",

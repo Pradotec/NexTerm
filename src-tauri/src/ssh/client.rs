@@ -13,6 +13,10 @@ use crate::models::HostKeyPrompt;
 use crate::terminal::{ConnectionStatus, OutputSink, TermInput, TerminalEvent, Utf8Decoder};
 
 /// Authentication material, resolved from the vault just before connecting.
+///
+/// `Clone` so a long-lived supervisor (e.g. an auto-reconnecting tunnel) can
+/// keep the resolved target and rebuild the connection without re-prompting.
+#[derive(Clone)]
 pub enum SshAuth {
     Password(String),
     Key { path: String, passphrase: Option<String> },
@@ -34,7 +38,7 @@ impl std::fmt::Debug for SshAuth {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct SshTarget {
     pub host: String,
     pub port: u16,

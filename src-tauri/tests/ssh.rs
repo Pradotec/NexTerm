@@ -24,9 +24,94 @@ struct Sshd {
 
 impl Drop for Sshd {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        kill_sshd(&mut self.child);
     }
+}
+
+impl Sshd {
+    /// Kills the server, including any forked per-connection children, so
+    /// forwarded connections actually drop.
+    fn kill_now(&mut self) {
+        kill_sshd(&mut self.child);
+    }
+
+    /// Brings the server back up on the same port and config, so a dropped
+    /// connection can be re-established.
+    fn respawn(&mut self) {
+        let sshd = find("sshd", &["/usr/sbin/sshd"]).expect("sshd");
+        self.child = spawn_sshd_child(&sshd, &self.dir.path().join("sshd_config")).expect("respawn sshd");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while std::net::TcpStream::connect(("127.0.0.1", self.port)).is_err() {
+            assert!(Instant::now() < deadline, "sshd did not come back up on port {}", self.port);
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+}
+
+/// Spawns `sshd -D` for the given config. On Unix it runs in its own process
+/// group so the master and every forked per-connection child can be killed
+/// together (a plain kill of the master leaves connection children running).
+fn spawn_sshd_child(sshd: &Path, config: &Path) -> Option<Child> {
+    let mut cmd = Command::new(sshd);
+    cmd.args(["-D", "-e", "-f"]).arg(config).stdout(Stdio::null()).stderr(Stdio::inherit());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    cmd.spawn().ok()
+}
+
+/// Kills an sshd started by [`spawn_sshd_child`], along with every forked
+/// per-connection child. sshd's connection children call `setsid`, so they leave
+/// the master's process group; a plain kill (or killpg) of the master would leave
+/// the forwarded connection alive. Instead we walk `/proc` for the whole
+/// descendant tree (while the master is still alive to keep the ppid links) and
+/// SIGKILL all of it, so forwarded connections actually drop.
+fn kill_sshd(child: &mut Child) {
+    #[cfg(unix)]
+    {
+        let master = child.id() as i32;
+        let mut victims = descendant_pids(master);
+        victims.push(master);
+        for pid in victims {
+            unsafe {
+                libc::kill(pid, libc::SIGKILL);
+            }
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// Collects every descendant pid of `root` by reading `PPid` from `/proc`.
+#[cfg(unix)]
+fn descendant_pids(root: i32) -> Vec<i32> {
+    use std::collections::HashMap;
+    let mut children: HashMap<i32, Vec<i32>> = HashMap::new();
+    if let Ok(rd) = std::fs::read_dir("/proc") {
+        for entry in rd.flatten() {
+            let Some(pid) = entry.file_name().to_str().and_then(|s| s.parse::<i32>().ok()) else { continue };
+            if let Ok(status) = std::fs::read_to_string(format!("/proc/{pid}/status")) {
+                if let Some(ppid) =
+                    status.lines().find_map(|l| l.strip_prefix("PPid:")).and_then(|v| v.trim().parse::<i32>().ok())
+                {
+                    children.entry(ppid).or_default().push(pid);
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    let mut stack = vec![root];
+    while let Some(p) = stack.pop() {
+        if let Some(cs) = children.get(&p) {
+            for &c in cs {
+                out.push(c);
+                stack.push(c);
+            }
+        }
+    }
+    out
 }
 
 fn find(bin: &str, extra: &[&str]) -> Option<PathBuf> {
@@ -71,13 +156,7 @@ fn start_sshd() -> Option<Sshd> {
         d = d.display()
     );
     std::fs::write(d.join("sshd_config"), config).unwrap();
-    let child = Command::new(&sshd)
-        .args(["-D", "-e", "-f"])
-        .arg(d.join("sshd_config"))
-        .stdout(Stdio::null())
-        .stderr(Stdio::inherit())
-        .spawn()
-        .ok()?;
+    let child = spawn_sshd_child(&sshd, &d.join("sshd_config"))?;
     let deadline = Instant::now() + Duration::from_secs(10);
     while std::net::TcpStream::connect(("127.0.0.1", port)).is_err() {
         if Instant::now() > deadline {
@@ -668,7 +747,7 @@ async fn tunnels_end_to_end() {
     let clash = TunnelManager::bind_local(&t).await;
     assert!(matches!(clash, Err(AppError::Conflict(_))), "{:?}", clash.err());
     let (h, _) = ssh::connect(&db, target(&server, "id_plain", None), None).await.unwrap();
-    tm.start(t, Some(listener), h, Vec::new(), ForwardMap::default()).await.unwrap();
+    tm.start(t, Some(listener), h, Vec::new(), ForwardMap::default(), None).await.unwrap();
     assert_eq!(roundtrip(lport, b"hello-local").await, b"hello-local");
 
     // 2. Dynamic SOCKS5.
@@ -676,7 +755,7 @@ async fn tunnels_end_to_end() {
     let t = tunnel("socks", TunnelKind::Dynamic, sport, None);
     let listener = TunnelManager::bind_local(&t).await.unwrap();
     let (h, _) = ssh::connect(&db, target(&server, "id_plain", None), None).await.unwrap();
-    tm.start(t, Some(listener), h, Vec::new(), ForwardMap::default()).await.unwrap();
+    tm.start(t, Some(listener), h, Vec::new(), ForwardMap::default(), None).await.unwrap();
     let mut c = tokio::net::TcpStream::connect(("127.0.0.1", sport)).await.unwrap();
     c.write_all(&[5, 1, 0]).await.unwrap();
     let mut r = [0u8; 2];
@@ -700,7 +779,7 @@ async fn tunnels_end_to_end() {
     let forwards = ForwardMap::default();
     let (h, _) =
         ssh::connect_with_forwards(&db, target(&server, "id_plain", None), None, forwards.clone()).await.unwrap();
-    tm.start(t, None, h, Vec::new(), forwards).await.unwrap();
+    tm.start(t, None, h, Vec::new(), forwards, None).await.unwrap();
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(roundtrip(rport, b"hello-remote").await, b"hello-remote");
 
@@ -712,6 +791,122 @@ async fn tunnels_end_to_end() {
     tm.stop("local");
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert!(tokio::net::TcpListener::bind(("127.0.0.1", lport)).await.is_ok());
+    tm.stop_all();
+}
+
+/// Auto-reconnect: a local forward against a real sshd recovers when the server
+/// dies and comes back, and a user stop is never resurrected.
+#[tokio::test(flavor = "multi_thread")]
+async fn tunnel_auto_reconnect_end_to_end() {
+    use nexterm_lib::models::{Tunnel, TunnelKind};
+    use nexterm_lib::ssh::ForwardMap;
+    use nexterm_lib::tunnels::{ReconnectCtx, TunnelManager, TunnelState};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let Some(mut server) = start_sshd() else {
+        eprintln!("sshd not available — skipping tunnel reconnect test");
+        return;
+    };
+    let db = Db::open_memory().await.unwrap();
+    trust_first(&db, &server).await;
+
+    // A local echo service standing in for a server-reachable TCP service.
+    let echo = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let echo_port = echo.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut s, _)) = echo.accept().await else { break };
+            tokio::spawn(async move {
+                let mut buf = [0u8; 1024];
+                while let Ok(n) = s.read(&mut buf).await {
+                    if n == 0 || s.write_all(&buf[..n]).await.is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+    });
+
+    async fn roundtrip(port: u16, msg: &[u8]) -> Option<Vec<u8>> {
+        let mut c = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.ok()?;
+        c.write_all(msg).await.ok()?;
+        let mut buf = vec![0u8; msg.len()];
+        c.read_exact(&mut buf).await.ok()?;
+        Some(buf)
+    }
+    // Polls the manager until the tunnel reaches a state the predicate accepts.
+    async fn wait_state(tm: &TunnelManager, id: &str, secs: u64, want: impl Fn(TunnelState) -> bool) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(secs);
+        loop {
+            if tm.statuses().iter().find(|s| s.id == id).map(|s| want(s.state)).unwrap_or(false) {
+                return true;
+            }
+            if Instant::now() > deadline {
+                return false;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+
+    let free_port = || std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let lport = free_port();
+    let t = Tunnel {
+        id: "reconnect".into(),
+        name: "reconnect".into(),
+        session_id: "s".into(),
+        kind: TunnelKind::Local,
+        bind_address: "127.0.0.1".into(),
+        bind_port: lport,
+        target_host: Some("127.0.0.1".into()),
+        target_port: Some(echo_port),
+        auto_start: false,
+        created_at: String::new(),
+        updated_at: String::new(),
+    };
+
+    // Short keepalive so a dead server is detected within a few seconds.
+    let mut tgt = target(&server, "id_plain", None);
+    tgt.keepalive = Some(Duration::from_secs(1));
+
+    let listener = TunnelManager::bind_local(&t).await.unwrap();
+    let forwards = ForwardMap::default();
+    let (h, jumps) = ssh::connect_chain_with_forwards(&db, tgt.clone(), Vec::new(), forwards.clone()).await.unwrap();
+    let ctx = ReconnectCtx { db: db.clone(), target: tgt.clone(), jumps: Vec::new() };
+    let tm = TunnelManager::default();
+    tm.start(t.clone(), Some(listener), h, jumps, forwards, Some(ctx)).await.unwrap();
+
+    // 1. The tunnel forwards before any disruption.
+    assert_eq!(roundtrip(lport, b"before").await.as_deref(), Some(&b"before"[..]));
+
+    // 2. Kill the server (whole group): the tunnel must notice and reconnect.
+    server.kill_now();
+    assert!(
+        wait_state(&tm, &t.id, 30, |s| s == TunnelState::Reconnecting).await,
+        "tunnel did not enter reconnecting after the server died"
+    );
+
+    // 3. Bring the server back on the same port: the tunnel recovers to running
+    //    and forwards again (budget is 1+2+4+8+16 s, so recovery fits well inside).
+    server.respawn();
+    assert!(
+        wait_state(&tm, &t.id, 60, |s| s == TunnelState::Running).await,
+        "tunnel did not recover to running after the server returned"
+    );
+    assert_eq!(
+        roundtrip(lport, b"after").await.as_deref(),
+        Some(&b"after"[..]),
+        "tunnel did not forward after recovery"
+    );
+
+    // 4. A user stop must never resurrect the tunnel, even if the server dies.
+    tm.stop(&t.id);
+    assert!(wait_state(&tm, &t.id, 5, |s| s == TunnelState::Stopped).await, "stop did not take effect");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    server.kill_now();
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    let state = tm.statuses().iter().find(|s| s.id == t.id).map(|s| s.state);
+    assert_eq!(state, Some(TunnelState::Stopped), "a user-stopped tunnel must not reconnect");
+
     tm.stop_all();
 }
 

@@ -1304,6 +1304,7 @@ export const en = {
   "tunnels.deleteConfirmMsg": "A running tunnel is stopped first.",
   "tunnels.stateRunning": "running",
   "tunnels.stateStarting": "starting",
+  "tunnels.stateReconnecting": "reconnecting…",
   "tunnels.stateError": "error",
   "tunnels.stateStopped": "stopped",
   "tunnels.activeConns": "{count} active",

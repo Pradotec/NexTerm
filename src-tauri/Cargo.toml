@@ -87,6 +87,9 @@ rust-s3 = { version = "0.39.2", default-features = false, features = ["tokio-rus
 
 [dev-dependencies]
 tempfile = "3"
+# Already in the tree (tokio/rustls); used only by integration tests to kill a
+# whole sshd process group so a forwarded connection actually drops.
+libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 # Same version as Tauri's own; only for dragging files out (OLE DoDragDrop).

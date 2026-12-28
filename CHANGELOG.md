@@ -5,6 +5,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Tunnel auto-reconnect:** SSH tunnels now re-establish themselves (through the jump chain) with bounded backoff when the connection drops, showing a "reconnecting" state and health dot; a tunnel you stop is never resurrected.
+
 ## [0.7.0] — 2026-12-28
 
 ### Added
