@@ -23,6 +23,7 @@ export type ViewKind =
   | "tunnels"
   | "mounts"
   | "macros"
+  | "snippets"
   | "network-tools"
   | "multi-exec"
   | "sessions"
@@ -74,6 +75,7 @@ export const SINGLETON_TITLES: Partial<Record<ViewKind, string>> = {
   tunnels: "Tunnels",
   mounts: "Mounted Drives",
   macros: "Macros",
+  snippets: "Snippets",
   "network-tools": "Network Tools",
   sessions: "Sessions",
   "multi-exec": "Multi-Execution",

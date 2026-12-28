@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   FileCode2,
   Rows3,
+  ScrollText,
   ArrowDownAZ,
   Clock,
   Download,
@@ -51,6 +52,7 @@ const NAV: { kind: SingletonKind; labelKey: MessageKey; icon: React.ReactNode }[
   { kind: "mounts", labelKey: "view.mounts", icon: <HardDrive /> },
   { kind: "multi-exec", labelKey: "view.multi-exec", icon: <Rows3 /> },
   { kind: "macros", labelKey: "view.macros", icon: <Workflow /> },
+  { kind: "snippets", labelKey: "view.snippets", icon: <ScrollText /> },
   { kind: "network-tools", labelKey: "view.network-tools", icon: <Network /> },
   { kind: "history", labelKey: "view.history", icon: <History /> },
   { kind: "vault", labelKey: "view.vault", icon: <ShieldCheck /> },

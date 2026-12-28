@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, ClipboardPaste, Columns2, Copy, Eraser, Loader2, RotateCw, Rows2, Search, TextSelect, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ClipboardPaste, Columns2, Copy, Eraser, Loader2, RotateCw, Rows2, Search, Send, TextSelect, X } from "lucide-react";
 import { useTerminals } from "@/stores/terminals";
 import { useWorkspace, type TerminalSpec } from "@/stores/workspace";
 import { qk } from "@/hooks/useData";
 import { ContextMenu } from "@/components/ui/menu";
 import { Button } from "@/components/ui/button";
 import { getPaneSession } from "./session";
+import { openSnippetSend } from "@/features/snippets/quickSend";
 import { HostKeyDialog, SecretPrompt } from "./prompts";
 import { useSessionAccent } from "./sessionColor";
 import { keysFor } from "@/lib/shortcuts";
@@ -135,6 +136,15 @@ export function TerminalView({
         { label: t("term.selectAll"), icon: <TextSelect />, onSelect: () => session.term.selectAll() },
         { label: t("term.find"), icon: <Search />, shortcut: "Ctrl+Shift+F", onSelect: () => setSearchOpen(true) },
         { label: t("term.clear"), icon: <Eraser />, onSelect: () => session.term.clear() },
+        { separator: true },
+        {
+          label: t("snippets.sendTitle"),
+          icon: <Send />,
+          onSelect: () => {
+            ws.focusPane(tabId, paneId);
+            openSnippetSend();
+          },
+        },
         { separator: true },
         { label: t("term.splitRight"), icon: <Columns2 />, shortcut: keysFor("splitRight"), onSelect: () => ws.splitPane(tabId, paneId, "horizontal") },
         { label: t("term.splitDown"), icon: <Rows2 />, shortcut: keysFor("splitDown"), onSelect: () => ws.splitPane(tabId, paneId, "vertical") },

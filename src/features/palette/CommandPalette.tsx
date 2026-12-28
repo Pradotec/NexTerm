@@ -16,6 +16,8 @@ import {
   Maximize,
   FolderTree,
   LayoutTemplate,
+  ScrollText,
+  Send,
 } from "lucide-react";
 import { useUi } from "@/stores/ui";
 import { useWorkspace } from "@/stores/workspace";
@@ -24,6 +26,7 @@ import { useFolders, useSessions, useShells } from "@/hooks/useData";
 import { folderPath, sessionAddress } from "@/lib/sessions";
 import { ProtocolIcon } from "@/features/sessions/SessionIcon";
 import { connectSession, openLocalShell } from "@/features/sessions/connect";
+import { openSnippetSend } from "@/features/snippets/quickSend";
 import { Kbd } from "@/components/ui/misc";
 import { shortcutLabel } from "@/lib/utils";
 import { windowControls } from "@/lib/window";
@@ -117,6 +120,7 @@ export function CommandPalette() {
                 ))}
                 <Action icon={<Globe />} label={t("palette.newBrowser")} onSelect={() => run(() => ws.openBrowser())} />
                 <Action icon={<RotateCcw />} label={t("palette.reopenTab")} shortcut={keysFor("reopenTab")} onSelect={() => run(ws.reopenClosedTab)} />
+                <Action icon={<Send />} label={t("snippets.sendTitle")} onSelect={() => run(() => openSnippetSend())} />
                 <Action icon={<Radio />} label={t("palette.toggleSync")} shortcut={keysFor("syncInput")} onSelect={() => run(toggleSync)} />
                 <Action
                   icon={<FolderTree />}
@@ -145,6 +149,7 @@ export function CommandPalette() {
                 ))}
                 <Action icon={<Maximize />} label={t("palette.toggleFullscreen")} shortcut={keysFor("fullscreen")} onSelect={() => run(() => windowControls.toggleFullscreen())} />
                 <Action icon={<LayoutDashboard />} label={t("palette.goDashboard")} onSelect={() => run(() => ws.openView("dashboard"))} />
+                <Action icon={<ScrollText />} label={t("palette.goSnippets")} onSelect={() => run(() => ws.openView("snippets"))} />
                 <Action icon={<History />} label={t("palette.goHistory")} onSelect={() => run(() => ws.openView("history"))} />
                 <Action icon={<ShieldCheck />} label={t("palette.goVault")} onSelect={() => run(() => ws.openView("vault"))} />
                 <Action icon={<Settings />} label={t("palette.openSettings")} shortcut={keysFor("settings")} onSelect={() => run(() => ws.openView("settings"))} />

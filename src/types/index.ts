@@ -475,6 +475,19 @@ export interface Macro {
 
 export type MacroInput = Pick<Macro, "name" | "description" | "shortcut" | "protocols" | "steps">;
 
+export interface Snippet {
+  id: string;
+  name: string;
+  command: string;
+  description: string | null;
+  /** Optional free-text grouping (nullable). */
+  folder: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type SnippetInput = Pick<Snippet, "name" | "command" | "description" | "folder">;
+
 export type ExecStatus = "pending" | "connecting" | "running" | "ok" | "failed" | "skipped";
 
 export interface ExecEvent {

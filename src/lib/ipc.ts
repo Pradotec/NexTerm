@@ -29,6 +29,8 @@ import type {
   Macro,
   MacroInput,
   MacroStep,
+  Snippet,
+  SnippetInput,
   SshKey,
   Tunnel,
   TunnelInput,
@@ -326,6 +328,12 @@ export const api = {
   saveMacro: (id: string | null, input: MacroInput) => call<Macro>("save_macro", { id, input }),
   deleteMacro: (id: string) => call<void>("delete_macro", { id }),
   logMacroRun: (name: string, targets: number) => call<void>("log_macro_run", { name, targets }),
+
+  // Command snippets library
+  listSnippets: () => call<Snippet[]>("list_snippets"),
+  createSnippet: (input: SnippetInput) => call<Snippet>("create_snippet", { input }),
+  updateSnippet: (id: string, input: SnippetInput) => call<Snippet>("update_snippet", { id, input }),
+  deleteSnippet: (id: string) => call<void>("delete_snippet", { id }),
 
   // History
   listCommandHistory: (limit = 500) => call<CommandRecord[]>("list_command_history", { limit }),

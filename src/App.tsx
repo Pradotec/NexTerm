@@ -24,6 +24,8 @@ import { MountsView } from "@/features/mounts/MountsView";
 import { MultiExecView } from "@/features/multi-exec/MultiExecView";
 import { MacrosView } from "@/features/macros/MacrosView";
 import { MacroShortcutHost } from "@/features/macros/MacroShortcuts";
+import { SnippetsView } from "@/features/snippets/SnippetsView";
+import { SnippetQuickSendHost } from "@/features/snippets/quickSend";
 import { RemoteDesktopView } from "@/features/remote-desktop/RemoteDesktopView";
 import { MonitorView } from "@/features/monitoring/MonitorView";
 import { NetworkToolsView } from "@/features/network/NetworkToolsView";
@@ -70,6 +72,8 @@ function TabContent({ tab, visible }: { tab: Tab; visible: boolean }) {
       return <MultiExecView />;
     case "macros":
       return <MacrosView />;
+    case "snippets":
+      return <SnippetsView />;
     case "remote-desktop":
       return <RemoteDesktopView tab={tab} />;
     case "monitor":
@@ -183,6 +187,7 @@ export default function App() {
       <PromptHost />
       <SshPromptHost />
       <MacroShortcutHost />
+      <SnippetQuickSendHost />
       <CrashNotice />
       <VaultUnlockHost />
       <Toaster

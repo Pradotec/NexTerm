@@ -2,7 +2,7 @@
 // previews only. Nothing here touches the network.
 
 import { encodeFrame } from "@/features/remote-desktop/frames";
-import type { ActivityEntry, CommandRecord, ExecEvent, Macro, MountStatus, Session, SshKey, Tunnel, TunnelStatus } from "@/types";
+import type { ActivityEntry, CommandRecord, ExecEvent, Macro, MountStatus, Session, Snippet, SshKey, Tunnel, TunnelStatus } from "@/types";
 
 type Handler = (args: Record<string, any>) => unknown;
 type Chan<T> = { onmessage: (t: T) => void };
@@ -16,6 +16,7 @@ export const toolState = {
   tunnels: [] as Tunnel[],
   status: {} as Record<string, TunnelStatus>,
   macros: [] as Macro[],
+  snippets: [] as Snippet[],
   commands: [] as CommandRecord[],
   activity: [] as ActivityEntry[],
   mounts: {} as Record<string, MountStatus>,
@@ -31,6 +32,7 @@ export function resetMockTools() {
   toolState.tunnels = [];
   toolState.status = {};
   toolState.macros = [];
+  toolState.snippets = [];
   toolState.commands = [];
   toolState.activity = [];
   toolState.mounts = {};
@@ -54,6 +56,19 @@ export const dangerousReason = (cmds: string[]) => {
   for (const c of cmds) for (const [re, why] of DANGEROUS) if (re.test(c)) return why;
   return null;
 };
+
+/** Mirrors the backend SnippetInput validation (trim, non-empty, fold blanks to null). */
+function validateSnippetInput(input: Record<string, any>): Pick<Snippet, "name" | "command" | "description" | "folder"> {
+  const name = String(input.name ?? "").trim();
+  if (!name) fail("validation", "snippet name is required");
+  const command = String(input.command ?? "").trim();
+  if (!command) fail("validation", "snippet command is required");
+  const opt = (v: unknown) => {
+    const s = String(v ?? "").trim();
+    return s ? s : null;
+  };
+  return { name, command, description: opt(input.description), folder: opt(input.folder) };
+}
 
 function log(category: ActivityEntry["category"], title: string, detail: string | null, status: string) {
   toolState.activity.unshift({ id: uid("a"), category, sessionId: null, title, detail, status, createdAt: now() });
@@ -247,6 +262,20 @@ export function toolHandlers(sessions: () => Session[]): Record<string, Handler>
     },
     delete_macro: ({ id }) => void (toolState.macros = toolState.macros.filter((m) => m.id !== id)),
     log_macro_run: ({ name, targets }) => log("macro", `Macro '${name}' sent to ${targets} terminal(s)`, null, "info"),
+    list_snippets: () => [...toolState.snippets].sort((a, b) => a.name.localeCompare(b.name)),
+    create_snippet: ({ input }) => {
+      const i = validateSnippetInput(input);
+      const s: Snippet = { ...i, id: uid("sn"), createdAt: now(), updatedAt: now() };
+      toolState.snippets.push(s);
+      return s;
+    },
+    update_snippet: ({ id, input }) => {
+      const i = validateSnippetInput(input);
+      const s = toolState.snippets.find((x) => x.id === id) ?? fail("not_found", `snippet ${id}`);
+      Object.assign(s, i, { updatedAt: now() });
+      return s;
+    },
+    delete_snippet: ({ id }) => void (toolState.snippets = toolState.snippets.filter((s) => s.id !== id)),
     list_command_history: () => toolState.commands,
     clear_command_history: () => {
       const n = toolState.commands.length;
@@ -287,6 +316,13 @@ export function seedDemoTools(sessions: Session[]) {
     { id: "m1", name: "Nginx reload", description: "Test the config, then reload", shortcut: "Ctrl+Alt+N", protocols: ["ssh"], steps: [{ kind: "command", value: "sudo nginx -t" }, { kind: "delay", value: "500" }, { kind: "command", value: "sudo systemctl reload nginx" }, { kind: "command", value: "systemctl status nginx --no-pager | head -5" }], createdAt: iso(5000), updatedAt: iso(100) },
     { id: "m2", name: "Disk & memory check", description: null, shortcut: null, protocols: ["ssh", "local"], steps: [{ kind: "command", value: "df -h /" }, { kind: "command", value: "free -m" }], createdAt: iso(8000), updatedAt: iso(8000) },
     { id: "m3", name: "Apt upgrade (staging)", description: null, shortcut: "Ctrl+Alt+U", protocols: ["ssh"], steps: [{ kind: "command", value: "sudo apt-get update" }, { kind: "command", value: "sudo apt-get -y upgrade" }], createdAt: iso(9000), updatedAt: iso(9000) },
+  ];
+  toolState.snippets = [
+    { id: "sn1", name: "Tail nginx errors", command: "sudo tail -f /var/log/nginx/error.log", description: "Follow the nginx error log live", folder: "Web", createdAt: iso(7000), updatedAt: iso(300) },
+    { id: "sn2", name: "SSH to this host", command: "ssh {{user}}@{{host}} -p {{port}}", description: "Open a nested SSH session using the current connection", folder: "SSH", createdAt: iso(9000), updatedAt: iso(9000) },
+    { id: "sn3", name: "Disk usage (top 20)", command: "du -ahx / 2>/dev/null | sort -rh | head -n 20", description: null, folder: "Diagnostics", createdAt: iso(12000), updatedAt: iso(12000) },
+    { id: "sn4", name: "Docker: running containers", command: "docker ps --format 'table {{.Names}}\\t{{.Status}}\\t{{.Ports}}'", description: "Only expands NexTerm {{placeholders}}, not Go templates", folder: "Docker", createdAt: iso(15000), updatedAt: iso(15000) },
+    { id: "sn5", name: "Who is logged in", command: "w", description: null, folder: null, createdAt: iso(20000), updatedAt: iso(20000) },
   ];
   toolState.activity = [
     { id: "a1", category: "tunnel", sessionId: null, title: "Tunnel 'Postgres prod' started", detail: "127.0.0.1:15432 → 127.0.0.1:5432", status: "ok", createdAt: iso(35) },

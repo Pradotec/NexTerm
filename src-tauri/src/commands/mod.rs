@@ -13,6 +13,7 @@ pub mod network;
 pub mod remote;
 pub mod sessions;
 pub mod settings;
+pub mod snippets;
 pub mod system;
 pub mod terminal;
 pub mod tools;
