@@ -415,7 +415,7 @@ export interface MountDependencies {
   ready: boolean;
 }
 
-export type MountState = "mounting" | "mounted" | "error" | "unmounted";
+export type MountState = "mounting" | "mounted" | "reconnecting" | "error" | "unmounted";
 
 export interface MountStatus {
   id: string;

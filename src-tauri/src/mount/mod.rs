@@ -25,13 +25,15 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde::Serialize;
 use tauri::ipc::Channel;
 use tokio::io::{AsyncBufReadExt, BufReader};
-use tokio::process::Command;
-use tokio::sync::oneshot;
+use tokio::process::{Child, Command};
+use tokio::sync::Notify;
 
 use crate::error::{AppError, AppResult};
 
@@ -306,6 +308,18 @@ impl Backend {
                 }
                 e
             }
+        }
+    }
+
+    /// The secret values that could appear in this backend's rclone process and
+    /// must therefore be masked out of any diagnostic line (see [`Redactor`]).
+    /// For SFTP that is the obscured password actually handed to rclone (the
+    /// plaintext is never passed to the child, so it cannot reach rclone's
+    /// stderr); for S3 it is the access key id and the secret access key.
+    fn secret_values(&self) -> Vec<String> {
+        match self {
+            Backend::Sftp { pass_obscured, .. } => pass_obscured.iter().cloned().collect(),
+            Backend::S3 { access_key, secret_key, .. } => vec![access_key.clone(), secret_key.clone()],
         }
     }
 }
@@ -597,6 +611,9 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 pub enum MountState {
     Mounting,
     Mounted,
+    /// The rclone child exited unexpectedly after the drive was mounted; a
+    /// bounded, backing-off remount is in progress.
+    Reconnecting,
     Error,
     Unmounted,
 }
@@ -616,7 +633,13 @@ pub struct MountStatus {
 }
 
 struct Running {
-    kill: Option<oneshot::Sender<()>>,
+    /// Set to `true` by [`MountManager::unmount`]/[`MountManager::unmount_all`]
+    /// before the child is stopped, so the supervisor can tell a user-initiated
+    /// unmount (no retry) from an unexpected exit (retry with backoff).
+    intentional: Arc<AtomicBool>,
+    /// Wakes the supervisor out of its wait/backoff as soon as an unmount is
+    /// requested.
+    stop: Arc<Notify>,
     /// The mountpoint (Unix) used to run `fusermount`/`umount` before killing.
     target: MountTarget,
 }
@@ -630,13 +653,65 @@ pub struct MountManager {
     subscriber: Arc<Mutex<Option<Channel<MountStatus>>>>,
 }
 
-/// Drops any stderr line that could carry a secret, before it is surfaced.
-fn safe_line(line: &str) -> Option<String> {
-    let lower = line.to_ascii_lowercase();
-    if lower.contains("pass") || lower.contains("secret") || lower.contains("key") || lower.contains("token") {
-        return None;
+/// How many times an unexpectedly-dropped mount is remounted before giving up.
+const MAX_RECONNECTS: u32 = 5;
+
+/// Masks known secret *values* out of a diagnostic line while keeping the line
+/// itself, so genuine errors ("host key mismatch", "NoSuchBucket", "no such
+/// host", "AccessDenied") still reach the user instead of being swallowed by a
+/// keyword filter. Built from the concrete secrets of a single mount.
+#[derive(Clone, Default)]
+pub struct Redactor {
+    /// Secret values to mask, longest first so a secret containing a shorter one
+    /// is fully masked.
+    secrets: Vec<String>,
+}
+
+impl Redactor {
+    /// Builds a redactor from a mount's secret values. Empty strings are ignored.
+    pub fn new(mut secrets: Vec<String>) -> Self {
+        secrets.retain(|s| !s.is_empty());
+        secrets.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+        secrets.dedup();
+        Self { secrets }
     }
-    Some(line.chars().take(400).collect())
+
+    /// Returns `line` with every known secret value replaced by `***` and the
+    /// result truncated to a sane length. The line is always kept.
+    pub fn redact(&self, line: &str) -> String {
+        let mut out = line.to_string();
+        for s in &self.secrets {
+            if out.contains(s.as_str()) {
+                out = out.replace(s.as_str(), "***");
+            }
+        }
+        out.chars().take(400).collect()
+    }
+}
+
+/// Pure readiness predicate for a Unix FUSE mountpoint: once a filesystem is
+/// mounted, the mountpoint's device id (`st_dev`) differs from its parent
+/// directory's. This holds even when the mounted remote is completely empty, so
+/// an empty S3 bucket or empty SFTP home still flips Mounting → Mounted (the old
+/// non-empty `read_dir` check left those stuck in Mounting forever).
+#[cfg(unix)]
+fn unix_mountpoint_ready(dev_of_target: u64, dev_of_parent: u64) -> bool {
+    dev_of_target != dev_of_parent
+}
+
+/// Backoff before reconnect `attempt` (0-based): 1s, 2s, 4s, 8s, 16s, capped at
+/// 16s. Pure and unit-tested.
+fn reconnect_backoff(attempt: u32) -> Duration {
+    Duration::from_secs((1u64 << attempt.min(4)).min(16))
+}
+
+/// Whether another remount should be attempted after a child exit. A
+/// user-initiated unmount (`intentional`) never retries; neither does a mount
+/// that never became ready (a config/auth failure, surfaced immediately as an
+/// error rather than hidden behind retries); retries are bounded by
+/// `max_retries`. Pure and unit-tested.
+fn should_reconnect(intentional: bool, ever_ready: bool, attempt: u32, max_retries: u32) -> bool {
+    !intentional && ever_ready && attempt < max_retries
 }
 
 impl MountManager {
@@ -674,7 +749,9 @@ impl MountManager {
 
     /// Spawns `rclone mount` for `spec` and tracks it. The process runs in the
     /// foreground (no `--daemon`); killing it unmounts the drive on Windows and
-    /// is paired with an explicit `fusermount`/`umount` on Unix.
+    /// is paired with an explicit `fusermount`/`umount` on Unix. A supervisor
+    /// task confirms readiness, streams status, and — on an *unexpected* exit of
+    /// a mount that had become ready — remounts with bounded exponential backoff.
     pub fn mount(&self, rclone: &Path, spec: MountSpec) -> AppResult<MountStatus> {
         if self.is_mounted(&spec.id) {
             return Err(AppError::Validation("this session is already mounted".into()));
@@ -685,65 +762,108 @@ impl MountManager {
         }
         std::fs::create_dir_all(&spec.cache_dir)?;
 
-        let (args, env) = build_command(&spec);
-        let mut cmd = Command::new(rclone);
-        cmd.args(&args)
-            .env_clear_secrets(&env)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true);
-        let mut child = cmd.spawn().map_err(|e| AppError::Other(format!("cannot start rclone: {e}")))?;
+        // Spawn the first child synchronously so a bad binary / permission error
+        // is reported to the caller instead of being swallowed by the supervisor.
+        let rclone = rclone.to_path_buf();
+        let child = spawn_rclone(&rclone, &spec).map_err(|e| AppError::Other(format!("cannot start rclone: {e}")))?;
 
-        let pid = child.id();
         let status = MountStatus {
             id: spec.id.clone(),
             session_id: spec.session_id.clone(),
             session_name: spec.session_name.clone(),
             state: MountState::Mounting,
             target: spec.target.display(),
-            pid,
+            pid: child.id(),
             started_at: Some(chrono::Utc::now().to_rfc3339()),
             error: None,
         };
         self.set(status.clone());
 
-        // Surface a trimmed, secret-free tail of stderr for error reporting.
-        let tail = Arc::new(Mutex::new(std::collections::VecDeque::<String>::new()));
-        if let Some(err) = child.stderr.take() {
-            let tail = tail.clone();
-            tokio::spawn(async move {
-                let mut lines = BufReader::new(err).lines();
-                while let Ok(Some(l)) = lines.next_line().await {
-                    if let Some(l) = safe_line(&l) {
+        let intentional = Arc::new(AtomicBool::new(false));
+        let stop = Arc::new(Notify::new());
+        self.running.lock().unwrap().insert(
+            spec.id.clone(),
+            Running { intentional: intentional.clone(), stop: stop.clone(), target: spec.target.clone() },
+        );
+
+        let me = self.clone();
+        tokio::spawn(async move {
+            me.supervise(rclone, spec, child, intentional, stop).await;
+        });
+
+        Ok(status)
+    }
+
+    /// Readiness-confirm → run → reconnect loop for one tracked mount. Owns the
+    /// child across reconnect attempts and always removes the mount from the
+    /// registry before returning.
+    async fn supervise(
+        &self,
+        rclone: PathBuf,
+        spec: MountSpec,
+        initial_child: Child,
+        intentional: Arc<AtomicBool>,
+        stop: Arc<Notify>,
+    ) {
+        let id = spec.id.clone();
+        let target = spec.target.clone();
+        let redactor = Redactor::new(spec.backend.secret_values());
+
+        let mut attempt: u32 = 0;
+        let mut ever_ready = false;
+        let mut pending_child: Option<Child> = Some(initial_child);
+
+        loop {
+            // (Re)spawn the child for this attempt.
+            let mut child = match pending_child.take() {
+                Some(c) => c,
+                None => match spawn_rclone(&rclone, &spec) {
+                    Ok(c) => {
+                        self.update(&id, |s| s.pid = c.id());
+                        c
+                    }
+                    Err(e) => {
+                        // Spawning failed mid-reconnect: back off or give up.
+                        if intentional.load(Ordering::SeqCst) || attempt >= MAX_RECONNECTS {
+                            self.finish_error(&id, format!("could not restart rclone: {e}"));
+                            return;
+                        }
+                        attempt += 1;
+                        if self.backoff_or_stop(&id, attempt, &intentional, &stop).await {
+                            return;
+                        }
+                        continue;
+                    }
+                },
+            };
+
+            // Per-attempt secret-redacted stderr tail for error reporting.
+            let tail = Arc::new(Mutex::new(std::collections::VecDeque::<String>::new()));
+            if let Some(err) = child.stderr.take() {
+                let tail = tail.clone();
+                let redactor = redactor.clone();
+                tokio::spawn(async move {
+                    let mut lines = BufReader::new(err).lines();
+                    while let Ok(Some(l)) = lines.next_line().await {
                         let mut t = tail.lock().unwrap();
-                        t.push_back(l);
+                        t.push_back(redactor.redact(&l));
                         if t.len() > 20 {
                             t.pop_front();
                         }
                     }
-                }
-            });
-        }
+                });
+            }
 
-        let (kill_tx, kill_rx) = oneshot::channel();
-        self.running
-            .lock()
-            .unwrap()
-            .insert(spec.id.clone(), Running { kill: Some(kill_tx), target: spec.target.clone() });
-
-        // Confirm the mount became ready, then watch for the process exiting.
-        let me = self.clone();
-        let id = spec.id.clone();
-        let target = spec.target.clone();
-        tokio::spawn(async move {
-            // Poll briefly for readiness while the child is still alive.
+            // Poll for readiness while the child is alive and no stop is pending.
             let mut ready = false;
             for _ in 0..40 {
-                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                tokio::time::sleep(Duration::from_millis(250)).await;
+                if intentional.load(Ordering::SeqCst) {
+                    break;
+                }
                 match child.try_wait() {
                     Ok(Some(_)) => break, // exited early: handled below
-                    Ok(None) => {}        // still running
+                    Ok(None) => {}
                     Err(_) => break,
                 }
                 if target_ready(&target) {
@@ -752,49 +872,102 @@ impl MountManager {
                 }
             }
             if ready {
-                me.update(&id, |s| s.state = MountState::Mounted);
-            }
-            let status = tokio::select! {
-                s = child.wait() => s.ok(),
-                _ = kill_rx => {
-                    let _ = child.kill().await;
-                    let _ = child.wait().await;
-                    None
-                }
-            };
-            me.running.lock().unwrap().remove(&id);
-            let exited_with_error = status.map(|s| !s.success()).unwrap_or(false);
-            if exited_with_error {
-                let last = tail.lock().unwrap().back().cloned();
-                me.update(&id, |s| {
-                    s.state = MountState::Error;
-                    s.error = Some(last.unwrap_or_else(|| "rclone exited unexpectedly".into()));
-                    s.pid = None;
+                ever_ready = true;
+                attempt = 0; // a healthy mount resets the backoff budget
+                let pid = child.id();
+                self.update(&id, |s| {
+                    s.state = MountState::Mounted;
+                    s.error = None;
+                    s.pid = pid;
                 });
-            } else {
-                me.update(&id, |s| {
+            }
+
+            // Wait for the child to exit or for an unmount request. The exit
+            // status itself is not surfaced raw; the redacted stderr tail carries
+            // the human-readable detail.
+            tokio::select! {
+                _ = child.wait() => {}
+                _ = stop.notified() => {}
+            }
+
+            // An unmount request (intentional) always wins, even if it raced the
+            // child's own exit.
+            if intentional.load(Ordering::SeqCst) {
+                let _ = child.kill().await; // no-op if already exited
+                let _ = child.wait().await;
+                self.running.lock().unwrap().remove(&id);
+                self.update(&id, |s| {
                     s.state = MountState::Unmounted;
                     s.pid = None;
                 });
+                return;
             }
-        });
 
-        Ok(status)
+            // Unexpected exit. Clear any stale mountpoint before deciding.
+            if let MountTarget::Path(p) = &target {
+                unmount_path(p).await;
+            }
+
+            if !should_reconnect(false, ever_ready, attempt, MAX_RECONNECTS) {
+                let last = tail.lock().unwrap().back().cloned();
+                self.finish_error(&id, last.unwrap_or_else(|| "rclone exited unexpectedly".into()));
+                return;
+            }
+
+            // Back off, then loop to respawn.
+            attempt += 1;
+            if self.backoff_or_stop(&id, attempt, &intentional, &stop).await {
+                return;
+            }
+        }
     }
 
-    /// Unmounts a tracked mount: on Unix runs `fusermount -u` / `umount` first
-    /// so the kernel releases the mountpoint cleanly, then stops the child.
+    /// Surfaces the "reconnecting" state, then sleeps for the attempt's backoff.
+    /// Returns `true` if an unmount was requested during the wait (caller must
+    /// return), having already recorded the Unmounted state.
+    async fn backoff_or_stop(&self, id: &str, attempt: u32, intentional: &Arc<AtomicBool>, stop: &Arc<Notify>) -> bool {
+        self.update(id, |s| {
+            s.state = MountState::Reconnecting;
+            s.pid = None;
+            s.error = Some(format!("reconnecting (attempt {attempt}/{MAX_RECONNECTS})"));
+        });
+        let delay = reconnect_backoff(attempt - 1);
+        tokio::select! {
+            _ = tokio::time::sleep(delay) => {}
+            _ = stop.notified() => {}
+        }
+        if intentional.load(Ordering::SeqCst) {
+            self.running.lock().unwrap().remove(id);
+            self.update(id, |s| {
+                s.state = MountState::Unmounted;
+                s.pid = None;
+            });
+            return true;
+        }
+        false
+    }
+
+    /// Records a terminal error state and drops the mount from the registry.
+    fn finish_error(&self, id: &str, msg: String) {
+        self.running.lock().unwrap().remove(id);
+        self.update(id, |s| {
+            s.state = MountState::Error;
+            s.error = Some(msg);
+            s.pid = None;
+        });
+    }
+
+    /// Unmounts a tracked mount: marks it intentional (so the supervisor does not
+    /// retry), wakes the supervisor, and on Unix runs `fusermount -u` / `umount`
+    /// so the kernel releases the mountpoint cleanly.
     pub async fn unmount(&self, id: &str) -> AppResult<()> {
         let target = {
-            let mut guard = self.running.lock().unwrap();
-            match guard.get_mut(id) {
+            let guard = self.running.lock().unwrap();
+            match guard.get(id) {
                 Some(r) => {
-                    let target = r.target.clone();
-                    if let Some(k) = r.kill.take() {
-                        // Signal the watcher to kill the child.
-                        let _ = k.send(());
-                    }
-                    Some(target)
+                    r.intentional.store(true, Ordering::SeqCst);
+                    r.stop.notify_one();
+                    Some(r.target.clone())
                 }
                 None => None,
             }
@@ -812,16 +985,16 @@ impl MountManager {
 
     /// Unmounts everything (called at app exit).
     pub fn unmount_all(&self) {
-        let ids: Vec<String> = self.running.lock().unwrap().keys().cloned().collect();
-        for id in ids {
-            // Best-effort synchronous teardown at shutdown.
-            let target = self.running.lock().unwrap().get_mut(&id).map(|r| {
-                if let Some(k) = r.kill.take() {
-                    let _ = k.send(());
-                }
-                r.target.clone()
-            });
-            if let Some(MountTarget::Path(p)) = target {
+        let items: Vec<(Arc<AtomicBool>, Arc<Notify>, MountTarget)> = {
+            let guard = self.running.lock().unwrap();
+            guard.values().map(|r| (r.intentional.clone(), r.stop.clone(), r.target.clone())).collect()
+        };
+        for (intentional, stop, target) in items {
+            intentional.store(true, Ordering::SeqCst);
+            stop.notify_one();
+            // Best-effort synchronous teardown at shutdown (kill_on_drop handles
+            // the child when the supervisor task is dropped with the runtime).
+            if let MountTarget::Path(p) = target {
                 unmount_path_blocking(&p);
             }
         }
@@ -832,14 +1005,98 @@ impl MountManager {
     }
 }
 
+/// Spawns one `rclone mount` child with secrets in the environment only.
+fn spawn_rclone(rclone: &Path, spec: &MountSpec) -> std::io::Result<Child> {
+    let (args, env) = build_command(spec);
+    let mut cmd = Command::new(rclone);
+    cmd.args(&args)
+        .env_clear_secrets(&env)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    cmd.spawn()
+}
+
+/// Best-effort cleanup of stale FUSE mountpoints left under `{data_dir}/mounts`
+/// by a previous hard crash (which shows as "Transport endpoint is not
+/// connected"). Called once at startup; safe when the mounts dir is absent.
+///
+/// On Unix, each entry under `mounts/` (except the app's `known_hosts` dir) that
+/// is a disconnected/stale mount or a leftover mountpoint is force-detached with
+/// the platform unmount tool and its now-empty directory removed. On non-Unix
+/// this is a no-op (WinFsp detaches on process death). Never blocks or errors
+/// the caller: every failure is logged and skipped.
+pub fn reconcile_orphan_mounts(data_dir: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let mounts_dir = data_dir.join("mounts");
+        let Ok(entries) = std::fs::read_dir(&mounts_dir) else {
+            return; // absent or unreadable: nothing to reconcile
+        };
+        let parent_dev = std::fs::metadata(&mounts_dir).map(|m| m.dev()).ok();
+        for entry in entries.flatten() {
+            let path = entry.path();
+            // The app keeps its known_hosts files here too; never touch them.
+            if path.file_name().is_some_and(|n| n == "known_hosts") {
+                continue;
+            }
+            // A regular file is never a mountpoint; leave it.
+            let dirent_is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(true);
+            // stat() fails (ENOTCONN) on a stale/disconnected FUSE mount.
+            let stale_or_mounted = match std::fs::metadata(&path) {
+                Err(_) => true,
+                Ok(m) => matches!(parent_dev, Some(pd) if m.dev() != pd),
+            };
+            if stale_or_mounted {
+                tracing::warn!(path = %path.display(), "clearing orphaned mountpoint left by a previous run");
+                unmount_path_blocking(&path);
+                let _ = std::fs::remove_dir(&path); // only if now empty
+            } else if dirent_is_dir {
+                // A plain leftover directory: remove only if empty.
+                let _ = std::fs::remove_dir(&path);
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = data_dir;
+    }
+}
+
 /// True when the mount target looks ready to browse.
 fn target_ready(target: &MountTarget) -> bool {
     match target {
         // On Windows the drive letter appears as a path once WinFsp attaches.
         MountTarget::DriveLetter(c) => Path::new(&format!("{c}:\\")).exists(),
-        // On Unix, the mountpoint lists at least the FUSE root once mounted.
-        MountTarget::Path(p) => std::fs::read_dir(p).map(|mut d| d.next().is_some()).unwrap_or(false),
+        #[cfg(unix)]
+        MountTarget::Path(p) => {
+            use std::os::unix::fs::MetadataExt;
+            // Primary signal: a FUSE mount gives the mountpoint a device id that
+            // differs from its parent — true even for an empty remote.
+            if let (Ok(here), Some(Ok(up))) = (std::fs::metadata(p), p.parent().map(std::fs::metadata)) {
+                if unix_mountpoint_ready(here.dev(), up.dev()) {
+                    return true;
+                }
+            }
+            // Fallback, only when the device-id check is inconclusive (parent
+            // not stat-able): a non-empty listing implies a live mount. The
+            // empty-remote case is already covered by the device-id check.
+            here_is_mount_fallback(p)
+        }
+        #[cfg(not(unix))]
+        MountTarget::Path(p) => std::fs::read_dir(p).is_ok(),
     }
+}
+
+/// Conservative Unix fallback used only when the device-id check is
+/// inconclusive: a mountpoint that lists at least one entry is almost certainly
+/// live. An empty remote is already handled by the device-id check above, so
+/// this never causes the empty-remote false-negative on its own.
+#[cfg(unix)]
+fn here_is_mount_fallback(p: &Path) -> bool {
+    std::fs::read_dir(p).map(|mut d| d.next().is_some()).unwrap_or(false)
 }
 
 /// Detaches a Unix mountpoint (async context).
@@ -1143,10 +1400,123 @@ ccdd1111111111111111111111111111111111111111111111111111111111ee  rclone-v1.65.0
     }
 
     #[test]
-    fn safe_line_drops_secret_bearing_lines() {
-        assert!(safe_line("Failed to create file system: couldn't connect: password rejected").is_none());
-        assert!(safe_line("NOTICE: mount ready").is_some());
-        assert!(safe_line("secret access key invalid").is_none());
+    fn redactor_masks_secret_values_but_keeps_diagnostics() {
+        let pass = obscure("hunter2");
+        let secret_key = "S3cr3tAccessKeyValue==";
+        let access_key = "AKIAEXAMPLE";
+        let r = Redactor::new(vec![pass.clone(), secret_key.into(), access_key.into(), String::new()]);
+
+        // Secret VALUES are masked wherever they appear.
+        let leaked = format!("auth using pass={pass} failed");
+        let red = r.redact(&leaked);
+        assert!(!red.contains(&pass), "obscured password leaked: {red}");
+        assert!(red.contains("***"));
+        let s3_leak = format!("signature for {secret_key} rejected (key {access_key})");
+        let red = r.redact(&s3_leak);
+        assert!(!red.contains(secret_key) && !red.contains(access_key), "s3 secret leaked: {red}");
+
+        // Genuine diagnostics are PRESERVED — the old keyword filter dropped the
+        // first two because they contain "key"/"pass".
+        for line in [
+            "ssh: handshake failed: knownhosts: key mismatch",
+            "Failed to create file system: couldn't connect: no such host",
+            "AccessDenied: Access Denied",
+            "NoSuchBucket: The specified bucket does not exist",
+        ] {
+            assert_eq!(r.redact(line), line, "diagnostic was altered/dropped: {line}");
+        }
+    }
+
+    #[test]
+    fn redactor_is_noop_without_secrets() {
+        let r = Redactor::new(vec![]);
+        assert_eq!(r.redact("plain line with password word"), "plain line with password word");
+    }
+
+    #[test]
+    fn backend_secret_values_cover_the_real_leak_vectors() {
+        let sftp = Backend::Sftp {
+            host: "h".into(),
+            port: 22,
+            user: "u".into(),
+            pass_obscured: Some("OBSCURED".into()),
+            key_file: None,
+            known_hosts_file: None,
+        };
+        assert_eq!(sftp.secret_values(), vec!["OBSCURED".to_string()]);
+        let s3 = Backend::S3 {
+            provider: "Other".into(),
+            access_key: "AKIA".into(),
+            secret_key: "sk".into(),
+            endpoint: None,
+            region: "r".into(),
+            force_path_style: true,
+            bucket: None,
+        };
+        assert_eq!(s3.secret_values(), vec!["AKIA".to_string(), "sk".to_string()]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn readiness_detects_mount_regardless_of_emptiness() {
+        // A mountpoint whose device id differs from its parent is mounted even if
+        // empty (the old non-empty read_dir check failed here).
+        assert!(unix_mountpoint_ready(42, 7));
+        // Same device id => nothing mounted yet (bare empty dir on the same fs).
+        assert!(!unix_mountpoint_ready(7, 7));
+    }
+
+    #[test]
+    fn backoff_schedule_is_capped_exponential() {
+        assert_eq!(reconnect_backoff(0), Duration::from_secs(1));
+        assert_eq!(reconnect_backoff(1), Duration::from_secs(2));
+        assert_eq!(reconnect_backoff(2), Duration::from_secs(4));
+        assert_eq!(reconnect_backoff(3), Duration::from_secs(8));
+        assert_eq!(reconnect_backoff(4), Duration::from_secs(16));
+        // Capped thereafter (never grows unbounded).
+        assert_eq!(reconnect_backoff(5), Duration::from_secs(16));
+        assert_eq!(reconnect_backoff(100), Duration::from_secs(16));
+    }
+
+    #[test]
+    fn reconnect_decision_respects_intent_readiness_and_budget() {
+        // A user-initiated unmount never retries.
+        assert!(!should_reconnect(true, true, 0, 5));
+        // A mount that never became ready (config/auth error) is not retried.
+        assert!(!should_reconnect(false, false, 0, 5));
+        // A healthy mount that dropped is retried within budget...
+        assert!(should_reconnect(false, true, 0, 5));
+        assert!(should_reconnect(false, true, 4, 5));
+        // ...but not beyond it.
+        assert!(!should_reconnect(false, true, 5, 5));
+        assert!(!should_reconnect(false, true, 6, 5));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn reconcile_orphan_mounts_is_safe_when_absent_and_removes_empty_dirs() {
+        // Absent mounts dir: must not panic or error.
+        let empty = std::env::temp_dir().join(format!("nexterm-mnt-absent-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&empty);
+        reconcile_orphan_mounts(&empty); // no-op, no panic
+
+        // A leftover empty mountpoint dir (same device, not actually mounted) is
+        // cleaned up; the known_hosts dir is preserved.
+        let base = std::env::temp_dir().join(format!("nexterm-mnt-rec-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let mounts = base.join("mounts");
+        std::fs::create_dir_all(mounts.join("stale-empty")).unwrap();
+        std::fs::create_dir_all(mounts.join("known_hosts")).unwrap();
+        std::fs::write(mounts.join("known_hosts").join("h_22"), b"key").unwrap();
+        std::fs::create_dir_all(mounts.join("has-files")).unwrap();
+        std::fs::write(mounts.join("has-files").join("f"), b"x").unwrap();
+
+        reconcile_orphan_mounts(&base);
+
+        assert!(!mounts.join("stale-empty").exists(), "empty leftover dir should be removed");
+        assert!(mounts.join("known_hosts").join("h_22").exists(), "known_hosts must be preserved");
+        assert!(mounts.join("has-files").exists(), "a non-empty dir is left intact");
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

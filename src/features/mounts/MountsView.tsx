@@ -19,6 +19,7 @@ import type { MountDependencies, MountState, MountStatus, Session } from "@/type
 const STATE_LABEL: Record<MountState, MessageKey> = {
   mounting: "mounts.stateMounting",
   mounted: "mounts.stateMounted",
+  reconnecting: "mounts.stateReconnecting",
   error: "mounts.stateError",
   unmounted: "mounts.stateUnmounted",
 };
@@ -28,6 +29,7 @@ function stateDot(s: MountState) {
     case "mounted":
       return "ok" as const;
     case "mounting":
+    case "reconnecting":
       return "busy" as const;
     case "error":
       return "error" as const;

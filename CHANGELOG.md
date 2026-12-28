@@ -5,6 +5,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Mount auto-reconnect:** a mounted drive whose rclone process exits unexpectedly now remounts automatically with bounded exponential backoff (up to 5 tries), showing a "Reconnecting…" state; a user-initiated unmount never triggers a retry.
+
+### Fixed
+- **Empty remotes now mount:** a mount of an empty SFTP home or empty S3 bucket no longer hangs in "Mounting…" — readiness is detected by the FUSE mountpoint itself, not by whether it has contents.
+- **Mount errors are readable:** the stderr filter no longer drops whole lines containing words like "key"/"pass"; it redacts only the secret values, so real diagnostics ("host key mismatch", "AccessDenied", "no such host") are surfaced. Secrets are still never logged.
+- **Stale mounts cleaned on startup:** orphaned "Transport endpoint not connected" mountpoints left by a crash are detected and cleared when the app starts.
+
 ### Changed
 - **Faster mounted drives:** the default VFS cache is now tuned for low latency — `--dir-cache-time` raised from 30s to 5m and `--attr-timeout` set to 5s (rclone's default is 1s). Benchmarked over a ~26ms link, warm navigation and re-reads of many small files are ~16× faster (2.5s → 0.15s for 300 files), with new remote files appearing within the cache window. Both remain configurable.
 

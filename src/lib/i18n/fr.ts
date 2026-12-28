@@ -1163,6 +1163,7 @@ export const fr: Record<MessageKey, string> = {
   "mounts.startedRel": "Monté {rel}",
   "mounts.stateMounting": "Montage…",
   "mounts.stateMounted": "Monté",
+  "mounts.stateReconnecting": "Reconnexion…",
   "mounts.stateError": "Erreur",
   "mounts.stateUnmounted": "Démonté",
   "mounts.open": "Ouvrir",

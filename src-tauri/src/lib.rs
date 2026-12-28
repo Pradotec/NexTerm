@@ -134,6 +134,15 @@ pub fn run() {
             let drag_dir = edit_dir.with_file_name("drag");
             let _ = std::fs::remove_dir_all(&drag_dir);
             let _ = std::fs::create_dir_all(&drag_dir);
+            // Clear any stale FUSE mountpoints left under {data_dir}/mounts by a
+            // previous hard crash ("Transport endpoint is not connected"). Runs
+            // off the startup path and never blocks or fails the app.
+            {
+                let data_dir = data_dir.clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = tokio::task::spawn_blocking(move || mount::reconcile_orphan_mounts(&data_dir)).await;
+                });
+            }
             app.manage(AppState {
                 transfers: transfer::TransferManager::new(Some(db.clone())),
                 db,

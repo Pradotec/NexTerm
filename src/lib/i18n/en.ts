@@ -1143,6 +1143,7 @@ export const en = {
   "mounts.startedRel": "Mounted {rel}",
   "mounts.stateMounting": "Mounting…",
   "mounts.stateMounted": "Mounted",
+  "mounts.stateReconnecting": "Reconnecting…",
   "mounts.stateError": "Error",
   "mounts.stateUnmounted": "Unmounted",
   "mounts.open": "Open",
