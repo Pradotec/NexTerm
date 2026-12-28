@@ -84,6 +84,35 @@ describe("session management UI", () => {
     expect(await screen.findByText("db-primary")).toBeInTheDocument();
   });
 
+  it("adds and removes a ProxyJump hop and toggles compression", async () => {
+    const user = userEvent.setup();
+    renderApp();
+    await createSession(user, "bastion", "b.lan");
+    await createSession(user, "app", "app.lan");
+    const app = mockState.sessions.find((s) => s.name === "app")!;
+    const bastion = mockState.sessions.find((s) => s.name === "bastion")!;
+
+    useUi.getState().openEditor({ mode: "edit", id: app.id });
+    let dialog = await screen.findByRole("dialog");
+    // Adding a hop defaults it to the first saved SSH session (bastion).
+    await user.click(within(dialog).getByRole("button", { name: "Add a jump host" }));
+    await user.click(within(dialog).getByRole("switch", { name: "Compression" }));
+    await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    let saved = mockState.sessions.find((s) => s.id === app.id)!;
+    expect(saved.options.jumpChain?.map((h) => h.sessionId)).toEqual([bastion.id]);
+    expect(saved.options.compression).toBe(true);
+
+    // Reopening shows the hop; removing it clears the chain.
+    useUi.getState().openEditor({ mode: "edit", id: app.id });
+    dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Remove this hop" }));
+    await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    saved = mockState.sessions.find((s) => s.id === app.id)!;
+    expect(saved.options.jumpChain ?? null).toBeNull();
+  });
+
   it("saves a per-session note and finds the session by its note text", async () => {
     const user = userEvent.setup();
     renderApp();
@@ -197,12 +226,35 @@ describe("OpenSSH config import", () => {
     // Unsupported settings are reported, not silently dropped.
     expect(within(dialog).getByText(/Not imported: ProxyCommand, LocalForward/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole("checkbox", { name: "Import legacy-nas" }));
+    await user.click(within(dialog).getByRole("checkbox", { name: "Import gw-chain" }));
     await user.click(within(dialog).getByRole("button", { name: "Import 2 hosts" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     const names = mockState.sessions.map((s) => s.name);
     expect(names).toEqual(expect.arrayContaining(["bastion", "app-01", "app-02"]));
     expect(names).not.toContain("legacy-nas");
+    expect(names).not.toContain("gw-chain");
     expect(mockState.sessions.find((s) => s.name === "app-01")?.tags).toEqual(["ssh-config"]);
+    // A single-hop ProxyJump is linked as the legacy single bastion.
+    const bastion = mockState.sessions.find((s) => s.name === "bastion")!;
+    expect(mockState.sessions.find((s) => s.name === "app-01")?.options.jumpHost?.sessionId).toBe(bastion.id);
+  });
+
+  it("imports a multi-hop ProxyJump chain (a,b) as an ordered jumpChain", async () => {
+    const user = userEvent.setup();
+    renderApp();
+    await createSession(user, "bastion", "bastion.example.com");
+    await user.click(within(sidebar()).getByRole("button", { name: "Sort and import/export" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Import from ~/.ssh/config…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Import from OpenSSH config" });
+    // Import only app-01 and gw-chain (gw-chain jumps through bastion,app-01).
+    await user.click(within(dialog).getByRole("checkbox", { name: "Import app-02" }));
+    await user.click(within(dialog).getByRole("checkbox", { name: "Import legacy-nas" }));
+    await user.click(within(dialog).getByRole("button", { name: "Import 2 hosts" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    const bastion = mockState.sessions.find((s) => s.name === "bastion")!;
+    const app01 = mockState.sessions.find((s) => s.name === "app-01")!;
+    const gw = mockState.sessions.find((s) => s.name === "gw-chain")!;
+    expect(gw.options.jumpChain?.map((h) => h.sessionId)).toEqual([bastion.id, app01.id]);
   });
 });
 

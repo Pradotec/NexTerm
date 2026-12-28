@@ -52,7 +52,9 @@ pub struct SftpConn {
     pub sftp: SftpSession,
     pub home: String,
     handle: Arc<SshHandle>,
-    jump: Option<SshHandle>,
+    /// ProxyJump chain handles kept alive for the connection's lifetime (hop 1
+    /// … last). Empty for a direct connection or a shared (borrowed) one.
+    jumps: Vec<SshHandle>,
     /// False when the connection belongs to a terminal: closing the browser
     /// then closes only the SFTP channel, not the terminal's connection.
     owns_connection: bool,
@@ -75,14 +77,14 @@ impl SftpConn {
         session_id: String,
         title: String,
         handle: SshHandle,
-        jump: Option<SshHandle>,
+        jumps: Vec<SshHandle>,
     ) -> AppResult<Self> {
-        Self::open_on(id, session_id, title, Arc::new(handle), jump, true).await
+        Self::open_on(id, session_id, title, Arc::new(handle), jumps, true).await
     }
 
     /// Opens an SFTP channel on a terminal's existing SSH connection.
     pub async fn open_shared(id: String, session_id: String, title: String, handle: Arc<SshHandle>) -> AppResult<Self> {
-        Self::open_on(id, session_id, title, handle, None, false).await
+        Self::open_on(id, session_id, title, handle, Vec::new(), false).await
     }
 
     async fn open_on(
@@ -90,7 +92,7 @@ impl SftpConn {
         session_id: String,
         title: String,
         handle: Arc<SshHandle>,
-        jump: Option<SshHandle>,
+        jumps: Vec<SshHandle>,
         owns_connection: bool,
     ) -> AppResult<Self> {
         let channel = handle.channel_open_session().await.map_err(|e| AppError::Ssh(e.to_string()))?;
@@ -101,7 +103,7 @@ impl SftpConn {
         let cfg = russh_sftp::client::Config { request_timeout_secs: 30, ..Default::default() };
         let sftp = SftpSession::new_with_config(channel.into_stream(), cfg).await?;
         let home = sftp.canonicalize(".").await.unwrap_or_else(|_| "/".into());
-        Ok(Self { id, session_id, title, sftp, home, handle, jump, owns_connection })
+        Ok(Self { id, session_id, title, sftp, home, handle, jumps, owns_connection })
     }
 
     pub fn owns_connection(&self) -> bool {
@@ -124,7 +126,7 @@ impl SftpConn {
             return;
         }
         let _ = self.handle.disconnect(russh::Disconnect::ByApplication, "", "en").await;
-        if let Some(j) = &self.jump {
+        for j in self.jumps.iter().rev() {
             let _ = j.disconnect(russh::Disconnect::ByApplication, "", "en").await;
         }
     }

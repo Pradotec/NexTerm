@@ -135,10 +135,79 @@ impl Environment {
 }
 
 /// Bastion / jump host settings, stored inside [`SessionOptions`].
+///
+/// This is the legacy single-bastion shape, kept for backward compatibility:
+/// rows written before multi-hop chains existed still deserialize into it, and
+/// it is read as a one-element [`SessionOptions::effective_jump_chain`].
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct JumpHost {
     pub session_id: Option<String>,
+}
+
+/// One hop in an ordered ProxyJump chain. A hop is either a reference to a
+/// saved SSH session (`session_id`) or inline connection details (`host` plus
+/// the usual auth fields). `session_id` wins when both are present.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct JumpHop {
+    /// A saved SSH session to connect through for this hop.
+    pub session_id: Option<String>,
+    /// Inline host for this hop (used only when `session_id` is empty).
+    pub host: Option<String>,
+    pub port: Option<u16>,
+    pub username: Option<String>,
+    pub auth_method: Option<AuthMethod>,
+    pub credential_id: Option<String>,
+    pub ssh_key_id: Option<String>,
+    pub private_key_path: Option<String>,
+}
+
+impl JumpHop {
+    /// A reference to a saved session, if this hop uses one.
+    pub fn session_ref(&self) -> Option<&str> {
+        self.session_id.as_deref().filter(|s| !s.is_empty())
+    }
+    /// An inline host, if this hop is configured inline (no saved session).
+    pub fn inline_host(&self) -> Option<&str> {
+        self.host.as_deref().filter(|h| !h.is_empty())
+    }
+    /// A hop with neither a saved session nor an inline host carries nothing
+    /// to connect to and is dropped before use.
+    pub fn is_empty(&self) -> bool {
+        self.session_ref().is_none() && self.inline_host().is_none()
+    }
+}
+
+/// Maximum number of hops in a ProxyJump chain. Guards against runaway or
+/// cyclic configurations building an unbounded tunnel.
+pub const MAX_JUMP_HOPS: usize = 8;
+
+/// Validates an ordered jump chain for the session `target_id`: enforces the
+/// hop cap, rejects a hop that references the target itself, and rejects the
+/// same saved session appearing twice (a cycle). Returns the ordered,
+/// non-empty hops to connect through, in order. Pure — unit-tested, no I/O.
+pub fn validate_jump_chain(chain: &[JumpHop], target_id: &str) -> AppResult<Vec<JumpHop>> {
+    let hops: Vec<JumpHop> = chain.iter().filter(|h| !h.is_empty()).cloned().collect();
+    if hops.len() > MAX_JUMP_HOPS {
+        return Err(AppError::Validation(format!(
+            "too many jump hops ({}; at most {MAX_JUMP_HOPS} are allowed)",
+            hops.len()
+        )));
+    }
+    let mut seen: Vec<String> = Vec::new();
+    for hop in &hops {
+        if let Some(id) = hop.session_ref() {
+            if id == target_id {
+                return Err(AppError::Validation("a session cannot be its own bastion".into()));
+            }
+            if seen.iter().any(|s| s == id) {
+                return Err(AppError::Validation("a jump host appears more than once in the chain".into()));
+            }
+            seen.push(id.to_string());
+        }
+    }
+    Ok(hops)
 }
 
 /// Protocol-specific options. Every field is optional so older rows keep
@@ -155,7 +224,14 @@ pub struct SessionOptions {
     pub shell: Option<String>,
     pub shell_args: Vec<String>,
     pub working_directory: Option<String>,
+    /// Legacy single bastion. Still read for backward compatibility; a present
+    /// value is surfaced as a one-element chain by `effective_jump_chain`.
     pub jump_host: Option<JumpHost>,
+    /// Ordered ProxyJump chain (hop 1 is dialed directly, the target is reached
+    /// through the last hop). When set and non-empty it takes precedence over
+    /// `jump_host`. Lives in the options JSON, so old rows need no migration.
+    #[serde(default)]
+    pub jump_chain: Option<Vec<JumpHop>>,
     pub agent_forwarding: bool,
     /// X11 forwarding to the local X server (SSH only).
     pub x11_forwarding: bool,
@@ -188,6 +264,30 @@ pub struct SessionOptions {
     /// Empty/whitespace is normalized to `None`; capped at 8 KiB.
     #[serde(default)]
     pub notes: Option<String>,
+    /// SSH only: request zlib transport compression. `None`/`false` leaves it
+    /// off (russh then offers only "none"). Helps on slow/high-latency links
+    /// with compressible output; adds CPU on fast local links.
+    #[serde(default)]
+    pub compression: Option<bool>,
+}
+
+impl SessionOptions {
+    /// The effective, ordered jump chain for this session. `jump_chain` wins
+    /// when it is present and has at least one usable hop; otherwise the legacy
+    /// single `jump_host` is surfaced as a one-element chain. Empty hops are
+    /// dropped. This is the single place that reconciles the old and new shapes.
+    pub fn effective_jump_chain(&self) -> Vec<JumpHop> {
+        if let Some(chain) = &self.jump_chain {
+            let hops: Vec<JumpHop> = chain.iter().filter(|h| !h.is_empty()).cloned().collect();
+            if !hops.is_empty() {
+                return hops;
+            }
+        }
+        match self.jump_host.as_ref().and_then(|j| j.session_id.as_deref()).filter(|s| !s.is_empty()) {
+            Some(id) => vec![JumpHop { session_id: Some(id.to_string()), ..Default::default() }],
+            None => Vec::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -406,6 +506,39 @@ impl SessionInput {
                 return Err(AppError::Validation("notes are too long (max 8192)".into()));
             }
         }
+        // Normalize and validate the ProxyJump chain. Empty hops are dropped;
+        // inline hosts/usernames are trimmed and validated like the main ones.
+        if let Some(chain) = o.jump_chain.take() {
+            let mut hops: Vec<JumpHop> = Vec::new();
+            for mut hop in chain {
+                hop.session_id = trim_opt(hop.session_id.take());
+                hop.host = trim_opt(hop.host.take());
+                hop.username = trim_opt(hop.username.take());
+                hop.credential_id = trim_opt(hop.credential_id.take());
+                hop.ssh_key_id = trim_opt(hop.ssh_key_id.take());
+                hop.private_key_path = trim_opt(hop.private_key_path.take());
+                if hop.is_empty() {
+                    continue;
+                }
+                if let Some(h) = hop.inline_host() {
+                    v::validate_host(h)?;
+                }
+                if let Some(u) = hop.username.as_deref() {
+                    v::validate_username(u)?;
+                }
+                if let Some(0) = hop.port {
+                    return Err(AppError::Validation("jump hop port must be between 1 and 65535".into()));
+                }
+                hops.push(hop);
+            }
+            if hops.len() > MAX_JUMP_HOPS {
+                return Err(AppError::Validation(format!(
+                    "too many jump hops ({}; at most {MAX_JUMP_HOPS} are allowed)",
+                    hops.len()
+                )));
+            }
+            o.jump_chain = if hops.is_empty() { None } else { Some(hops) };
+        }
         if self.protocol == Protocol::Local {
             self.auth_method = AuthMethod::None;
         }
@@ -514,6 +647,140 @@ mod tests {
         let mut i = input();
         i.options.notes = Some("x".repeat(8192));
         assert_eq!(i.validate().unwrap().options.notes.as_deref().map(str::len), Some(8192));
+    }
+
+    #[test]
+    fn legacy_jump_host_maps_to_one_hop_chain() {
+        // A session carrying only the old single `jump_host` is seen as a
+        // one-element chain, so single-bastion setups keep working untouched.
+        let o =
+            SessionOptions { jump_host: Some(JumpHost { session_id: Some("bastion-1".into()) }), ..Default::default() };
+        let chain = o.effective_jump_chain();
+        assert_eq!(chain.len(), 1);
+        assert_eq!(chain[0].session_ref(), Some("bastion-1"));
+        // An empty legacy jump host yields no hops.
+        let o = SessionOptions { jump_host: Some(JumpHost { session_id: Some("".into()) }), ..Default::default() };
+        assert!(o.effective_jump_chain().is_empty());
+        assert!(SessionOptions::default().effective_jump_chain().is_empty());
+    }
+
+    #[test]
+    fn jump_chain_takes_precedence_and_drops_empties() {
+        let o = SessionOptions {
+            jump_host: Some(JumpHost { session_id: Some("legacy".into()) }),
+            jump_chain: Some(vec![
+                JumpHop { session_id: Some("a".into()), ..Default::default() },
+                JumpHop::default(), // dropped
+                JumpHop { host: Some("inline.example".into()), port: Some(2222), ..Default::default() },
+            ]),
+            ..Default::default()
+        };
+        let chain = o.effective_jump_chain();
+        assert_eq!(chain.len(), 2, "legacy jump_host is ignored when a chain is present");
+        assert_eq!(chain[0].session_ref(), Some("a"));
+        assert_eq!(chain[1].inline_host(), Some("inline.example"));
+        assert_eq!(chain[1].port, Some(2222));
+        // A chain made only of empty hops falls back to the legacy jump host.
+        let o = SessionOptions {
+            jump_host: Some(JumpHost { session_id: Some("legacy".into()) }),
+            jump_chain: Some(vec![JumpHop::default()]),
+            ..Default::default()
+        };
+        assert_eq!(o.effective_jump_chain()[0].session_ref(), Some("legacy"));
+    }
+
+    #[test]
+    fn validate_jump_chain_rules() {
+        // Order is preserved and empties removed.
+        let chain = vec![
+            JumpHop { session_id: Some("a".into()), ..Default::default() },
+            JumpHop { session_id: Some("b".into()), ..Default::default() },
+        ];
+        let out = validate_jump_chain(&chain, "target").unwrap();
+        assert_eq!(out.iter().filter_map(|h| h.session_ref()).collect::<Vec<_>>(), ["a", "b"]);
+
+        // A hop referencing the target itself is rejected.
+        let self_ref = vec![JumpHop { session_id: Some("target".into()), ..Default::default() }];
+        assert!(validate_jump_chain(&self_ref, "target").is_err());
+
+        // The same saved session twice is a cycle.
+        let dup = vec![
+            JumpHop { session_id: Some("a".into()), ..Default::default() },
+            JumpHop { session_id: Some("a".into()), ..Default::default() },
+        ];
+        assert!(validate_jump_chain(&dup, "target").is_err());
+
+        // More than MAX_JUMP_HOPS is rejected.
+        let too_many: Vec<JumpHop> =
+            (0..=MAX_JUMP_HOPS).map(|i| JumpHop { session_id: Some(format!("h{i}")), ..Default::default() }).collect();
+        assert!(validate_jump_chain(&too_many, "target").is_err());
+
+        // Exactly MAX_JUMP_HOPS is allowed; repeated inline hosts are fine.
+        let max: Vec<JumpHop> =
+            (0..MAX_JUMP_HOPS).map(|i| JumpHop { session_id: Some(format!("h{i}")), ..Default::default() }).collect();
+        assert_eq!(validate_jump_chain(&max, "target").unwrap().len(), MAX_JUMP_HOPS);
+        let inline_dupes = vec![
+            JumpHop { host: Some("gw.example".into()), ..Default::default() },
+            JumpHop { host: Some("gw.example".into()), ..Default::default() },
+        ];
+        assert_eq!(validate_jump_chain(&inline_dupes, "target").unwrap().len(), 2);
+    }
+
+    #[test]
+    fn options_roundtrip_jump_chain_and_compression() {
+        let o = SessionOptions {
+            jump_chain: Some(vec![
+                JumpHop { session_id: Some("a".into()), ..Default::default() },
+                JumpHop {
+                    host: Some("gw.example".into()),
+                    port: Some(2200),
+                    username: Some("ops".into()),
+                    auth_method: Some(AuthMethod::Key),
+                    private_key_path: Some("/k".into()),
+                    ..Default::default()
+                },
+            ]),
+            compression: Some(true),
+            ..Default::default()
+        };
+        let s = serde_json::to_string(&o).unwrap();
+        let back: SessionOptions = serde_json::from_str(&s).unwrap();
+        assert_eq!(o, back);
+        // camelCase keys are used on the wire.
+        assert!(s.contains("jumpChain"), "{s}");
+        assert!(s.contains("\"compression\":true"), "{s}");
+
+        // Legacy rows (no jumpChain, no compression) still deserialize.
+        let legacy: SessionOptions = serde_json::from_str(r#"{"jumpHost":{"sessionId":"bastion"}}"#).unwrap();
+        assert_eq!(legacy.jump_chain, None);
+        assert_eq!(legacy.compression, None);
+        assert_eq!(legacy.effective_jump_chain()[0].session_ref(), Some("bastion"));
+    }
+
+    #[test]
+    fn validate_normalizes_jump_chain() {
+        let mut i = input();
+        i.options.jump_chain = Some(vec![
+            JumpHop { session_id: Some("  jb  ".into()), ..Default::default() },
+            JumpHop::default(),
+            JumpHop { host: Some("  gw.example  ".into()), username: Some(" ops ".into()), ..Default::default() },
+        ]);
+        let v = i.validate().unwrap();
+        let chain = v.options.jump_chain.unwrap();
+        assert_eq!(chain.len(), 2);
+        assert_eq!(chain[0].session_ref(), Some("jb"));
+        assert_eq!(chain[1].inline_host(), Some("gw.example"));
+        assert_eq!(chain[1].username.as_deref(), Some("ops"));
+
+        // A chain of only empty hops normalizes to None.
+        let mut i = input();
+        i.options.jump_chain = Some(vec![JumpHop::default()]);
+        assert_eq!(i.validate().unwrap().options.jump_chain, None);
+
+        // A bad inline host is rejected.
+        let mut i = input();
+        i.options.jump_chain = Some(vec![JumpHop { host: Some("bad host;rm".into()), ..Default::default() }]);
+        assert!(i.validate().is_err());
     }
 
     #[test]

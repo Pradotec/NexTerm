@@ -224,7 +224,7 @@ export function toolHandlers(sessions: () => Session[]): Record<string, Handler>
       const s = sessions().find((x) => x.id === sessionId) ?? fail("not_found", "session");
       const [w, h] = [1280, 720];
       setTimeout(() => (onFrame as Chan<ArrayBuffer>).onmessage(encodeFrame([{ kind: 0, x: 0, y: 0, w, h, rgba: demoDesktop(w, h) }])), 30);
-      return { id: uid("vnc"), width: w, height: h, name: `${s.name} (preview)`, viaBastion: !!s.options.jumpHost?.sessionId };
+      return { id: uid("vnc"), width: w, height: h, name: `${s.name} (preview)`, viaBastion: !!(s.options.jumpHost?.sessionId || s.options.jumpChain?.length) };
     },
     vnc_input: () => undefined,
     list_serial_ports: () => [{ name: "COM3", description: "USB Serial (CH340)" }],
@@ -236,7 +236,7 @@ export function toolHandlers(sessions: () => Session[]): Record<string, Handler>
       const fixed = /^(\d+)x(\d+)$/.exec(s.options.resolution ?? "");
       const [w, h] = fixed ? [Number(fixed[1]), Number(fixed[2])] : [Math.max(640, Number(width) || 1280), Math.max(480, Number(height) || 720)];
       setTimeout(() => (onFrame as Chan<ArrayBuffer>).onmessage(encodeFrame([{ kind: 0, x: 0, y: 0, w, h, rgba: demoDesktop(w, h) }])), 30);
-      return { id: uid("rdpv"), width: w, height: h, viaBastion: !!s.options.jumpHost?.sessionId };
+      return { id: uid("rdpv"), width: w, height: h, viaBastion: !!(s.options.jumpHost?.sessionId || s.options.jumpChain?.length) };
     },
     rdp_view_input: ({ input }) => {
       toolState.rdpInputs.push(input as Record<string, unknown>);

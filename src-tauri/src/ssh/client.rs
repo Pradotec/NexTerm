@@ -47,6 +47,9 @@ pub struct SshTarget {
     pub agent_forwarding: bool,
     /// X11 forwarding state for this connection (final target only).
     pub x11: Option<Arc<super::x11::X11Forward>>,
+    /// Offer zlib transport compression during key exchange. Negotiated only if
+    /// the server also offers it; otherwise the connection stays uncompressed.
+    pub compression: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -224,13 +227,25 @@ async fn local_agent_stream() -> std::io::Result<Box<dyn AgentStream>> {
 pub type SshHandle = client::Handle<ClientHandler>;
 
 fn config(target: &SshTarget) -> Arc<client::Config> {
-    Arc::new(client::Config {
+    let mut cfg = client::Config {
         inactivity_timeout: None,
         keepalive_interval: target.keepalive,
         keepalive_max: 3,
         nodelay: true,
         ..Default::default()
-    })
+    };
+    if target.compression {
+        // Offer zlib (and the delayed OpenSSH variant) ahead of "none". russh's
+        // `flate2` feature — on by default and enabled here — provides the real
+        // implementation; without it these names would simply be absent. The
+        // server must also offer compression for it to be negotiated.
+        cfg.preferred.compression = std::borrow::Cow::Borrowed(&[
+            russh::compression::ZLIB,
+            russh::compression::ZLIB_LEGACY,
+            russh::compression::NONE,
+        ]);
+    }
+    Arc::new(cfg)
 }
 
 fn map_connect_error(e: russh::Error, check: &Arc<Mutex<KeyCheck>>) -> AppError {
@@ -249,6 +264,9 @@ fn map_connect_error(e: russh::Error, check: &Arc<Mutex<KeyCheck>>) -> AppError 
 /// Opens a transport to `target` (directly, or tunnelled through `jump`) and
 /// authenticates. Returns the authenticated handle plus the jump handle,
 /// which must be kept alive for as long as the session is used.
+///
+/// Backward-compatible single-hop entry point; new code should prefer
+/// [`connect_chain`] for multi-hop ProxyJump chains.
 pub async fn connect(db: &Db, target: SshTarget, jump: Option<SshTarget>) -> AppResult<(SshHandle, Option<SshHandle>)> {
     connect_with_forwards(db, target, jump, ForwardMap::default()).await
 }
@@ -260,39 +278,94 @@ pub async fn connect_with_forwards(
     jump: Option<SshTarget>,
     forwards: ForwardMap,
 ) -> AppResult<(SshHandle, Option<SshHandle>)> {
-    match jump {
+    let jumps: Vec<SshTarget> = jump.into_iter().collect();
+    let (h, mut keep) = connect_chain_with_forwards(db, target, jumps, forwards).await?;
+    // At most one jump here, so the keep-alive stack holds zero or one handle.
+    Ok((h, keep.pop()))
+}
+
+/// Opens a transport to `target` through an ordered chain of jump hops and
+/// authenticates. `jumps[0]` is dialed directly; each further hop is reached by
+/// opening a direct-tcpip channel through the previous hop and speaking SSH over
+/// that stream; the target is finally reached through the last hop (or directly
+/// when the chain is empty). Every hop's host key is verified through the usual
+/// known-hosts flow. Returns the authenticated target handle plus the hop
+/// handles (hop 1 … last), which must be kept alive for the session's lifetime.
+pub async fn connect_chain(
+    db: &Db,
+    target: SshTarget,
+    jumps: Vec<SshTarget>,
+) -> AppResult<(SshHandle, Vec<SshHandle>)> {
+    connect_chain_with_forwards(db, target, jumps, ForwardMap::default()).await
+}
+
+/// Like [`connect_chain`], routing the target's remote-forwarded connections
+/// through `forwards`.
+pub async fn connect_chain_with_forwards(
+    db: &Db,
+    target: SshTarget,
+    jumps: Vec<SshTarget>,
+    forwards: ForwardMap,
+) -> AppResult<(SshHandle, Vec<SshHandle>)> {
+    // Keep-alive stack of hop handles. Bastions never get agent/X11 forwarding
+    // or the target's forward map — those belong to the final connection only.
+    let mut keep: Vec<SshHandle> = Vec::with_capacity(jumps.len());
+    for (i, hop) in jumps.iter().enumerate() {
+        let h = if i == 0 {
+            let h = connect_direct(db, hop, ForwardMap::default(), false, None).await?;
+            authenticate(h, hop).await?
+        } else {
+            let prev = keep.last().expect("previous hop handle");
+            let h = connect_through(db, prev, hop, ForwardMap::default(), false, None).await?;
+            authenticate(h, hop).await?
+        };
+        keep.push(h);
+    }
+
+    let target_handle = match keep.last() {
         None => {
             let h = connect_direct(db, &target, forwards, target.agent_forwarding, target.x11.clone()).await?;
-            let h = authenticate(h, &target).await?;
-            Ok((h, None))
+            authenticate(h, &target).await?
         }
-        Some(j) => {
-            let jh = connect_direct(db, &j, ForwardMap::default(), false, None).await?;
-            let jh = authenticate(jh, &j).await?;
-            let channel =
-                jh.channel_open_direct_tcpip(target.host.clone(), target.port as u32, "127.0.0.1", 0).await.map_err(
-                    |e| AppError::Ssh(format!("bastion could not reach {}:{}: {e}", target.host, target.port)),
-                )?;
-            let stream = channel.into_stream();
-            let check = Arc::new(Mutex::new(KeyCheck::default()));
-            let handler = ClientHandler {
-                db: db.clone(),
-                host: target.host.clone(),
-                port: target.port,
-                check: check.clone(),
-                forwards,
-                allow_agent: target.agent_forwarding,
-                x11: target.x11.clone(),
-            };
-            let fut = client::connect_stream(config(&target), stream, handler);
-            let h = tokio::time::timeout(target.connect_timeout, fut)
-                .await
-                .map_err(|_| AppError::Ssh("connection timed out".into()))?
-                .map_err(|e| map_connect_error(e, &check))?;
-            let h = authenticate(h, &target).await?;
-            Ok((h, Some(jh)))
+        Some(prev) => {
+            let h = connect_through(db, prev, &target, forwards, target.agent_forwarding, target.x11.clone()).await?;
+            authenticate(h, &target).await?
         }
-    }
+    };
+    Ok((target_handle, keep))
+}
+
+/// Opens a direct-tcpip channel through `prev` to `target.host:target.port`,
+/// runs the SSH transport over that stream and verifies the target's host key.
+async fn connect_through(
+    db: &Db,
+    prev: &SshHandle,
+    target: &SshTarget,
+    forwards: ForwardMap,
+    allow_agent: bool,
+    x11: Option<Arc<super::x11::X11Forward>>,
+) -> AppResult<SshHandle> {
+    let host = target.host.trim_start_matches('[').trim_end_matches(']').to_string();
+    let channel = prev
+        .channel_open_direct_tcpip(host.clone(), target.port as u32, "127.0.0.1", 0)
+        .await
+        .map_err(|e| AppError::Ssh(format!("jump host could not reach {}:{}: {e}", target.host, target.port)))?;
+    let stream = channel.into_stream();
+    let check = Arc::new(Mutex::new(KeyCheck::default()));
+    let handler = ClientHandler {
+        db: db.clone(),
+        host: target.host.clone(),
+        port: target.port,
+        check: check.clone(),
+        forwards,
+        allow_agent,
+        x11,
+    };
+    let fut = client::connect_stream(config(target), stream, handler);
+    tokio::time::timeout(target.connect_timeout, fut)
+        .await
+        .map_err(|_| AppError::Ssh(format!("connection to {}:{} timed out", target.host, target.port)))?
+        .map_err(|e| map_connect_error(e, &check))
 }
 
 async fn connect_direct(
@@ -468,7 +541,7 @@ pub fn expand_home(path: &str) -> String {
 /// between the channel and the frontend until either side closes.
 pub async fn start_shell(
     handle: std::sync::Arc<SshHandle>,
-    jump: Option<SshHandle>,
+    jumps: Vec<SshHandle>,
     opts: ShellOptions,
     sink: OutputSink,
 ) -> AppResult<mpsc::UnboundedSender<TermInput>> {
@@ -548,7 +621,8 @@ pub async fn start_shell(
             }
         }
         let _ = handle.disconnect(russh::Disconnect::ByApplication, "", "en").await;
-        if let Some(j) = jump {
+        // Tear the chain down from the target back to the first hop.
+        for j in jumps.into_iter().rev() {
             let _ = j.disconnect(russh::Disconnect::ByApplication, "", "en").await;
         }
         sink(TerminalEvent::Exit { code: exit_code });

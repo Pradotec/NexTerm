@@ -24,6 +24,20 @@ export interface OutputTrigger {
   caseInsensitive?: boolean;
 }
 
+/** One hop in a ProxyJump chain: a saved SSH session, or inline details. */
+export interface JumpHop {
+  /** A saved SSH session to connect through (wins over the inline fields). */
+  sessionId?: string | null;
+  /** Inline host (used when sessionId is empty). */
+  host?: string | null;
+  port?: number | null;
+  username?: string | null;
+  authMethod?: AuthMethod | null;
+  credentialId?: string | null;
+  sshKeyId?: string | null;
+  privateKeyPath?: string | null;
+}
+
 export interface SessionOptions {
   connectTimeoutSecs?: number | null;
   keepaliveSecs?: number | null;
@@ -33,7 +47,10 @@ export interface SessionOptions {
   shell?: string | null;
   shellArgs?: string[];
   workingDirectory?: string | null;
+  /** Legacy single bastion. Still read; a one-hop chain is preferred for new data. */
   jumpHost?: { sessionId?: string | null } | null;
+  /** Ordered ProxyJump chain. When non-empty it takes precedence over jumpHost. */
+  jumpChain?: JumpHop[] | null;
   agentForwarding?: boolean;
   x11Forwarding?: boolean;
   x11Display?: string | null;
@@ -58,6 +75,8 @@ export interface SessionOptions {
   notes?: string | null;
   /** Output triggers specific to this session (merged with the global list). */
   triggers?: OutputTrigger[];
+  /** SSH only: request zlib transport compression (helps on slow links). */
+  compression?: boolean | null;
 }
 
 /** A recorded terminal session log file (see list_session_logs). */
@@ -214,7 +233,8 @@ export interface SshConfigHost {
   user: string | null;
   port: number | null;
   identityFile: string | null;
-  proxyJump: string | null;
+  /** Ordered ProxyJump hops (`ProxyJump a,b,c`); empty when there is no bastion. */
+  proxyJump: string[];
   forwardAgent: boolean;
   serverAliveInterval: number | null;
   connectTimeout: number | null;

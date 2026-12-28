@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { FolderOpen, Plus, Plug, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronUp, FolderOpen, Plus, Plug, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { useQuery } from "@tanstack/react-query";
 import { Dialog, DialogBody, DialogContent, DialogFooter } from "@/components/ui/dialog";
@@ -15,8 +15,129 @@ import { api } from "@/lib/ipc";
 import { errorMessage, toAppError } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { TriggersEditor } from "@/features/terminal/TriggersEditor";
-import type { AuthMethod, SessionInput } from "@/types";
+import type { AuthMethod, JumpHop, Session, SessionInput } from "@/types";
 import { t as tt, useT, type MessageKey } from "@/lib/i18n";
+
+const INLINE = "__inline__";
+
+/** Ordered ProxyJump chain editor: each hop is a saved SSH session or inline
+ *  host/user/port. Hops can be added, removed and reordered. */
+function JumpChainEditor({
+  hops,
+  candidates,
+  onChange,
+  t,
+}: {
+  hops: JumpHop[];
+  candidates: Session[];
+  onChange: (hops: JumpHop[]) => void;
+  t: (key: MessageKey, vars?: Record<string, string | number>) => string;
+}) {
+  const update = (i: number, patch: Partial<JumpHop>) =>
+    onChange(hops.map((h, j) => (j === i ? { ...h, ...patch } : h)));
+  const remove = (i: number) => onChange(hops.filter((_, j) => j !== i));
+  const move = (i: number, d: -1 | 1) => {
+    const j = i + d;
+    if (j < 0 || j >= hops.length) return;
+    const next = hops.slice();
+    [next[i], next[j]] = [next[j], next[i]];
+    onChange(next);
+  };
+  const add = () => onChange([...hops, { sessionId: candidates[0]?.id ?? "" }]);
+
+  return (
+    <Field label={t("editor.jumpChain")} hint={t("editor.jumpChainHint")}>
+      <div className="space-y-2">
+        {hops.map((hop, i) => {
+          const inline = !hop.sessionId;
+          return (
+            <div key={i} className="rounded-md border border-border bg-bg2/40 p-2 space-y-2">
+              <div className="flex items-center gap-2">
+                <span className="w-5 shrink-0 text-center text-[0.8rem] text-muted" aria-hidden>
+                  {i + 1}
+                </span>
+                <Select
+                  aria-label={t("editor.jumpHopKind", { n: i + 1 })}
+                  className="flex-1"
+                  value={inline ? INLINE : (hop.sessionId ?? "")}
+                  onChange={(e) =>
+                    e.target.value === INLINE
+                      ? update(i, { sessionId: null })
+                      : update(i, { sessionId: e.target.value, host: null, port: null, username: null })
+                  }
+                >
+                  {candidates.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                  <option value={INLINE}>{t("editor.jumpInline")}</option>
+                </Select>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label={t("editor.jumpHopUp")}
+                  disabled={i === 0}
+                  onClick={() => move(i, -1)}
+                >
+                  <ChevronUp />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label={t("editor.jumpHopDown")}
+                  disabled={i === hops.length - 1}
+                  onClick={() => move(i, 1)}
+                >
+                  <ChevronDown />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label={t("editor.jumpHopRemove")}
+                  onClick={() => remove(i)}
+                >
+                  <Trash2 />
+                </Button>
+              </div>
+              {inline && (
+                <div className="grid grid-cols-[1fr_5rem_1fr] gap-2 pl-7">
+                  <Input
+                    aria-label={t("editor.jumpHopHost")}
+                    placeholder={t("editor.jumpHopHost")}
+                    value={hop.host ?? ""}
+                    onChange={(e) => update(i, { host: e.target.value || null })}
+                  />
+                  <Input
+                    aria-label={t("editor.jumpHopPort")}
+                    type="number"
+                    min={1}
+                    max={65535}
+                    placeholder="22"
+                    value={hop.port ?? ""}
+                    onChange={(e) => update(i, { port: e.target.value ? Number(e.target.value) : null })}
+                  />
+                  <Input
+                    aria-label={t("editor.jumpHopUser")}
+                    placeholder={t("editor.jumpHopUser")}
+                    value={hop.username ?? ""}
+                    onChange={(e) => update(i, { username: e.target.value || null })}
+                  />
+                </div>
+              )}
+            </div>
+          );
+        })}
+        <Button type="button" variant="outline" size="sm" onClick={add}>
+          <Plus /> {t("editor.jumpAddHop")}
+        </Button>
+      </div>
+    </Field>
+  );
+}
 
 const AUTH_METHODS: { value: AuthMethod; labelKey: MessageKey }[] = [
   { value: "password", labelKey: "editor.auth.password" },
@@ -148,6 +269,16 @@ export function SessionEditor() {
   };
 
   const jumpCandidates = (sessions.data ?? []).filter((s) => s.protocol === "ssh" && s.id !== editing?.id);
+
+  // Display the legacy single bastion as a one-hop chain; editing migrates it
+  // to `jumpChain` (the backend still reads both, so nothing regresses).
+  const jumpChain: JumpHop[] =
+    v.options.jumpChain && v.options.jumpChain.length
+      ? v.options.jumpChain
+      : v.options.jumpHost?.sessionId
+        ? [{ sessionId: v.options.jumpHost.sessionId }]
+        : [];
+  const setChain = (hops: JumpHop[]) => setOpt({ jumpChain: hops.length ? hops : null, jumpHost: null });
 
   return (
     <Dialog open={!!editor} onOpenChange={(o) => !o && close()}>
@@ -287,30 +418,15 @@ export function SessionEditor() {
                     </div>
                   </Field>
                 )}
-                <div className="grid grid-cols-2 gap-3">
-                  <Field label={t("editor.jumpHost")} htmlFor="s-jump" hint={t("editor.jumpHostHint")}>
-                    <Select
-                      id="s-jump"
-                      value={v.options.jumpHost?.sessionId ?? ""}
-                      onChange={(e) => setOpt({ jumpHost: e.target.value ? { sessionId: e.target.value } : null })}
-                    >
-                      <option value="">{t("editor.directConnection")}</option>
-                      {jumpCandidates.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name}
-                        </option>
-                      ))}
-                    </Select>
-                  </Field>
-                  <Field label={t("editor.terminalType")} htmlFor="s-term">
-                    <Input
-                      id="s-term"
-                      value={v.options.terminalType ?? ""}
-                      placeholder={settings["terminal.defaultTerminalType"]}
-                      onChange={(e) => setOpt({ terminalType: e.target.value || null })}
-                    />
-                  </Field>
-                </div>
+                <JumpChainEditor t={t} hops={jumpChain} candidates={jumpCandidates} onChange={setChain} />
+                <Field label={t("editor.terminalType")} htmlFor="s-term">
+                  <Input
+                    id="s-term"
+                    value={v.options.terminalType ?? ""}
+                    placeholder={settings["terminal.defaultTerminalType"]}
+                    onChange={(e) => setOpt({ terminalType: e.target.value || null })}
+                  />
+                </Field>
                 <div className="grid grid-cols-2 gap-3">
                   <Field label={t("editor.connectTimeout")} htmlFor="s-timeout">
                     <Input
@@ -349,6 +465,17 @@ export function SessionEditor() {
                     <span className="block text-[0.82rem] text-muted">
                       {t("editor.agentForwardingDesc")}
                     </span>
+                  </span>
+                </label>
+                <label className="flex items-start gap-3 py-1">
+                  <Switch
+                    checked={!!v.options.compression}
+                    onCheckedChange={(x) => setOpt({ compression: x })}
+                    aria-label={t("editor.compression")}
+                  />
+                  <span>
+                    <span className="text-fg">{t("editor.compression")}</span>
+                    <span className="block text-[0.82rem] text-muted">{t("editor.compressionDesc")}</span>
                   </span>
                 </label>
                 {v.protocol === "ssh" && (

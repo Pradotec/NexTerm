@@ -74,7 +74,9 @@ struct Running {
 /// The connection a monitor samples over: its own (closed when it stops) or
 /// an SSH terminal's (left open).
 enum Conn {
-    Owned(SshHandle, Option<SshHandle>),
+    /// The monitor's own connection, plus the ProxyJump chain handles to keep
+    /// alive (hop 1 … last) and disconnect when the monitor stops.
+    Owned(SshHandle, Vec<SshHandle>),
     Shared(Arc<SshHandle>),
 }
 
@@ -106,11 +108,11 @@ impl MonitorManager {
         id: String,
         session_id: String,
         handle: SshHandle,
-        jump: Option<SshHandle>,
+        jumps: Vec<SshHandle>,
         interval: Duration,
         on_event: impl Fn(MonitorEvent) + Send + Sync + 'static,
     ) {
-        self.start_with(id, session_id, Conn::Owned(handle, jump), true, interval, on_event)
+        self.start_with(id, session_id, Conn::Owned(handle, jumps), true, interval, on_event)
     }
 
     /// Status bar of an SSH terminal: runs `STATUS_PROBE` on the terminal's own
@@ -193,9 +195,9 @@ impl MonitorManager {
                 }
             }
             inner.lock().unwrap().remove(&id);
-            if let Conn::Owned(handle, jump) = conn {
+            if let Conn::Owned(handle, jumps) = conn {
                 let _ = handle.disconnect(russh::Disconnect::ByApplication, "", "en").await;
-                if let Some(j) = jump {
+                for j in jumps.into_iter().rev() {
                     let _ = j.disconnect(russh::Disconnect::ByApplication, "", "en").await;
                 }
             }

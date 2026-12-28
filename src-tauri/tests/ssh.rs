@@ -101,6 +101,7 @@ fn target(s: &Sshd, key: &str, passphrase: Option<&str>) -> SshTarget {
         keepalive: Some(Duration::from_secs(30)),
         agent_forwarding: false,
         x11: None,
+        compression: false,
     }
 }
 
@@ -152,7 +153,7 @@ async fn ssh_end_to_end() {
     let h3 = Arc::new(h3);
     let tx = ssh::start_shell(
         h3.clone(),
-        None,
+        Vec::new(),
         ShellOptions {
             term: "xterm-256color".into(),
             cols: 80,
@@ -226,6 +227,73 @@ async fn ssh_end_to_end() {
     assert!(err.contains("rejected"), "{err}");
 }
 
+/// Multi-hop ProxyJump: reach target B through jump A over a real 2-hop chain.
+/// Every hop's host key is verified independently, and a forged key on a hop
+/// is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_hop_chain_end_to_end() {
+    let (Some(server_a), Some(server_b)) = (start_sshd(), start_sshd()) else {
+        eprintln!("sshd not available — skipping 2-hop chain test");
+        return;
+    };
+    let db = Db::open_memory().await.unwrap();
+    // Each hop's host key is trusted on its own (A and B listen on different ports).
+    trust_first(&db, &server_a).await;
+    trust_first(&db, &server_b).await;
+
+    // Target is B, reached through the single jump A.
+    let (h, keep) =
+        ssh::connect_chain(&db, target(&server_b, "id_plain", None), vec![target(&server_a, "id_plain", None)])
+            .await
+            .unwrap();
+    assert_eq!(keep.len(), 1, "exactly one hop handle is kept alive");
+    let (code, out) = ssh::exec(&h, "echo two-hop-ok", 64).await.unwrap();
+    assert_eq!(code, Some(0));
+    assert_eq!(out.trim(), "two-hop-ok");
+    let _ = h.disconnect(russh::Disconnect::ByApplication, "", "en").await;
+    for j in keep {
+        let _ = j.disconnect(russh::Disconnect::ByApplication, "", "en").await;
+    }
+
+    // A forged host key on hop 1 (the bastion) is refused: the chain dials A
+    // first, so its key is checked before anything is tunnelled to B.
+    let db2 = Db::open_memory().await.unwrap();
+    trust_first(&db2, &server_b).await;
+    db2.trust_host_key(&nexterm_lib::models::HostKeyPrompt {
+        host: "127.0.0.1".into(),
+        port: server_a.port,
+        key_type: "ssh-ed25519".into(),
+        fingerprint: "SHA256:forged".into(),
+        public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIForgedKeyForgedKeyForgedKeyForgedKey00".into(),
+    })
+    .await
+    .unwrap();
+    match ssh::connect_chain(&db2, target(&server_b, "id_plain", None), vec![target(&server_a, "id_plain", None)]).await
+    {
+        Err(AppError::HostKeyMismatch(_)) => {}
+        Err(e) => panic!("expected a host key mismatch on the bastion, got {e}"),
+        Ok(_) => panic!("a forged host key on a hop must be refused"),
+    }
+}
+
+/// Zlib transport compression (russh `flate2` feature) negotiates against a
+/// real server and carries a command through end to end.
+#[tokio::test(flavor = "multi_thread")]
+async fn compression_end_to_end() {
+    let Some(server) = start_sshd() else {
+        eprintln!("sshd not available — skipping compression test");
+        return;
+    };
+    let db = Db::open_memory().await.unwrap();
+    trust_first(&db, &server).await;
+    let mut t = target(&server, "id_plain", None);
+    t.compression = true;
+    let (h, _) = ssh::connect(&db, t, None).await.unwrap();
+    let (code, out) = ssh::exec(&h, "echo compressed-ok", 64).await.unwrap();
+    assert_eq!(code, Some(0));
+    assert_eq!(out.trim(), "compressed-ok");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn sftp_end_to_end() {
     use nexterm_lib::sftp::{RemoteConn, SftpConn};
@@ -238,7 +306,7 @@ async fn sftp_end_to_end() {
     let db = Db::open_memory().await.unwrap();
     trust_first(&db, &server).await;
     let (h, _) = ssh::connect(&db, target(&server, "id_plain", None), None).await.unwrap();
-    let conn = SftpConn::open("c1".into(), "s1".into(), "test".into(), h, None).await.unwrap();
+    let conn = SftpConn::open("c1".into(), "s1".into(), "test".into(), h, Vec::new()).await.unwrap();
     let conn = std::sync::Arc::new(conn);
     // The transfer queue drives either protocol through `RemoteConn`.
     let rconn = std::sync::Arc::new(RemoteConn::Sftp(conn.clone()));
@@ -440,7 +508,7 @@ async fn tunnels_end_to_end() {
     let clash = TunnelManager::bind_local(&t).await;
     assert!(matches!(clash, Err(AppError::Conflict(_))), "{:?}", clash.err());
     let (h, _) = ssh::connect(&db, target(&server, "id_plain", None), None).await.unwrap();
-    tm.start(t, Some(listener), h, None, ForwardMap::default()).await.unwrap();
+    tm.start(t, Some(listener), h, Vec::new(), ForwardMap::default()).await.unwrap();
     assert_eq!(roundtrip(lport, b"hello-local").await, b"hello-local");
 
     // 2. Dynamic SOCKS5.
@@ -448,7 +516,7 @@ async fn tunnels_end_to_end() {
     let t = tunnel("socks", TunnelKind::Dynamic, sport, None);
     let listener = TunnelManager::bind_local(&t).await.unwrap();
     let (h, _) = ssh::connect(&db, target(&server, "id_plain", None), None).await.unwrap();
-    tm.start(t, Some(listener), h, None, ForwardMap::default()).await.unwrap();
+    tm.start(t, Some(listener), h, Vec::new(), ForwardMap::default()).await.unwrap();
     let mut c = tokio::net::TcpStream::connect(("127.0.0.1", sport)).await.unwrap();
     c.write_all(&[5, 1, 0]).await.unwrap();
     let mut r = [0u8; 2];
@@ -472,7 +540,7 @@ async fn tunnels_end_to_end() {
     let forwards = ForwardMap::default();
     let (h, _) =
         ssh::connect_with_forwards(&db, target(&server, "id_plain", None), None, forwards.clone()).await.unwrap();
-    tm.start(t, None, h, None, forwards).await.unwrap();
+    tm.start(t, None, h, Vec::new(), forwards).await.unwrap();
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(roundtrip(rport, b"hello-remote").await, b"hello-remote");
 
@@ -568,7 +636,7 @@ async fn monitoring_end_to_end() {
     let mgr = MonitorManager::default();
     let events = Arc::new(Mutex::new(Vec::new()));
     let ev = events.clone();
-    mgr.start("m1".into(), "s1".into(), h, None, Duration::from_millis(300), move |e| ev.lock().unwrap().push(e));
+    mgr.start("m1".into(), "s1".into(), h, Vec::new(), Duration::from_millis(300), move |e| ev.lock().unwrap().push(e));
     for _ in 0..100 {
         if events.lock().unwrap().iter().filter(|e| matches!(e, MonitorEvent::Sample { .. })).count() >= 2 {
             break;
@@ -625,7 +693,7 @@ async fn shell_output_x11(
         agent_forwarding: agent,
         x11,
     };
-    let tx = ssh::start_shell(Arc::new(handle), None, opts, sink).await.unwrap();
+    let tx = ssh::start_shell(Arc::new(handle), Vec::new(), opts, sink).await.unwrap();
     tx.send(TermInput::Data(format!("{command}; exit\n").into_bytes())).unwrap();
     let deadline = Instant::now() + Duration::from_secs(15);
     while !events.lock().unwrap().iter().any(|e| matches!(e, TerminalEvent::Exit { .. })) && Instant::now() < deadline {
@@ -733,7 +801,7 @@ async fn perf_concurrent_shells() {
                 agent_forwarding: false,
                 x11: None,
             };
-            let tx = ssh::start_shell(Arc::new(h), None, opts, sink).await.unwrap();
+            let tx = ssh::start_shell(Arc::new(h), Vec::new(), opts, sink).await.unwrap();
             tx.send(TermInput::Data(format!("echo PERF-$(( {i} + 1000 ))\n").into_bytes())).unwrap();
             let marker = format!("PERF-{}", i + 1000);
             let deadline = Instant::now() + Duration::from_secs(30);

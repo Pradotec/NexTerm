@@ -163,7 +163,7 @@ impl TunnelManager {
         t: Tunnel,
         listener: Option<TcpListener>,
         handle: SshHandle,
-        jump: Option<SshHandle>,
+        jumps: Vec<SshHandle>,
         forwards: ForwardMap,
     ) -> AppResult<()> {
         let (stop_tx, mut stop_rx) = watch::channel(false);
@@ -256,7 +256,7 @@ impl TunnelManager {
                 }
             }
             let _ = handle.disconnect(russh::Disconnect::ByApplication, "", "en").await;
-            if let Some(j) = jump {
+            for j in jumps.into_iter().rev() {
                 let _ = j.disconnect(russh::Disconnect::ByApplication, "", "en").await;
             }
         });

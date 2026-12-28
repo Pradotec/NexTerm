@@ -171,7 +171,7 @@ pub async fn import_ssh_hosts(
 ) -> AppResult<ImportReport> {
     let mut sessions = db.list_sessions().await?;
     let mut report = ImportReport { folders: 0, sessions: 0, skipped: vec![] };
-    let mut created: Vec<(Session, Option<String>)> = Vec::new();
+    let mut created: Vec<(Session, Vec<String>)> = Vec::new();
     for h in hosts.iter().filter(|h| aliases.iter().any(|a| a.eq_ignore_ascii_case(&h.alias))) {
         if already_exists(h, &sessions) {
             report.skipped.push(format!("{}: a session for this host already exists", h.alias));
@@ -187,19 +187,36 @@ pub async fn import_ssh_hosts(
             Err(e) => report.skipped.push(format!("{}: {e}", h.alias)),
         }
     }
-    // Link ProxyJump to the session of that alias (imported now or already there).
-    for (s, jump) in created {
-        let Some(jump) = jump else { continue };
-        let target = sessions.iter().find(|t| t.name.eq_ignore_ascii_case(&jump) && t.id != s.id);
-        match target {
-            Some(t) => {
-                let mut input = crate::database::sessions::session_to_input(&s);
-                input.options.jump_host = Some(crate::models::JumpHost { session_id: Some(t.id.clone()) });
-                if let Err(e) = db.update_session(&s.id, input).await {
-                    report.skipped.push(format!("{}: jump host not set ({e})", s.name));
+    // Link each ProxyJump hop to the session of that alias (imported now or
+    // already present), preserving order. A missing hop leaves the chain unset.
+    for (s, hops) in created {
+        if hops.is_empty() {
+            continue;
+        }
+        let mut chain: Vec<crate::models::JumpHop> = Vec::new();
+        let mut missing: Option<String> = None;
+        for hop in &hops {
+            match sessions.iter().find(|t| t.name.eq_ignore_ascii_case(hop) && t.id != s.id) {
+                Some(t) => chain.push(crate::models::JumpHop { session_id: Some(t.id.clone()), ..Default::default() }),
+                None => {
+                    missing = Some(hop.clone());
+                    break;
                 }
             }
-            None => report.skipped.push(format!("{}: jump host '{jump}' is not a known session", s.name)),
+        }
+        if let Some(m) = missing {
+            report.skipped.push(format!("{}: jump host '{m}' is not a known session", s.name));
+            continue;
+        }
+        let mut input = crate::database::sessions::session_to_input(&s);
+        if chain.len() == 1 {
+            // One hop keeps the legacy single-bastion shape for compatibility.
+            input.options.jump_host = Some(crate::models::JumpHost { session_id: chain[0].session_id.clone() });
+        } else {
+            input.options.jump_chain = Some(chain);
+        }
+        if let Err(e) = db.update_session(&s.id, input).await {
+            report.skipped.push(format!("{}: jump host not set ({e})", s.name));
         }
     }
     Ok(report)

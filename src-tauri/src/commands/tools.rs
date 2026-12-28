@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 use tauri::State;
 
-use crate::commands::terminal::{open_ssh, resolve_jump, resolve_target, OneTimeSecret};
+use crate::commands::terminal::{open_ssh, resolve_chain, resolve_target, OneTimeSecret};
 use crate::database::tools::NewKey;
 use crate::error::{AppError, AppResult};
 use crate::models::{
@@ -212,10 +212,10 @@ pub(crate) async fn start_tunnel_inner(state: &AppState, id: &str, secret: Optio
         };
         let session = state.db.get_session(&t.session_id).await?;
         let target = resolve_target(&state.db, state.vault.as_ref(), &session, secret).await?;
-        let jump = resolve_jump(&state.db, state.vault.as_ref(), &session).await?;
+        let jumps = resolve_chain(&state.db, state.vault.as_ref(), &session).await?;
         let forwards = ForwardMap::default();
-        let (handle, jump) = ssh::connect_with_forwards(&state.db, target, jump, forwards.clone()).await?;
-        state.tunnels.start(t.clone(), listener, handle, jump, forwards).await
+        let (handle, jumps) = ssh::connect_chain_with_forwards(&state.db, target, jumps, forwards.clone()).await?;
+        state.tunnels.start(t.clone(), listener, handle, jumps, forwards).await
     }
     .await;
     let detail = match t.kind {
@@ -468,7 +468,7 @@ pub async fn multi_exec_run(
             let started = Instant::now();
             ev(ExecStatus::Connecting, 0, None, None, None, started);
             let conn = tokio::time::timeout(timeout, open_ssh(st, &session, None)).await;
-            let (handle, jump) = match conn {
+            let (handle, jumps) = match conn {
                 Ok(Ok(c)) => c,
                 Ok(Err(e)) => {
                     let msg = match e {
@@ -523,7 +523,7 @@ pub async fn multi_exec_run(
             let (failed, last_code) = (outcome.failed, outcome.last_code);
             ev(if failed { ExecStatus::Failed } else { ExecStatus::Ok }, steps.len(), last_code, None, None, started);
             let _ = handle.disconnect(russh::Disconnect::ByApplication, "", "en").await;
-            if let Some(j) = jump {
+            for j in jumps.into_iter().rev() {
                 let _ = j.disconnect(russh::Disconnect::ByApplication, "", "en").await;
             }
         });

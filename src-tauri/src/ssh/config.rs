@@ -2,7 +2,7 @@
 //!
 //! Only what NexTerm can represent is read: `Host` blocks (with `*`, `?` and
 //! `!` patterns), `HostName`, `User`, `Port`, `IdentityFile`, `ProxyJump`
-//! (a single hop), `ForwardAgent`, `ForwardX11`, `ServerAliveInterval`, `ConnectTimeout`
+//! (one or more comma-separated hops), `ForwardAgent`, `ForwardX11`, `ServerAliveInterval`, `ConnectTimeout`
 //! and `Include`. As in OpenSSH, the first value found for a keyword wins,
 //! scanning blocks from top to bottom. `Match` blocks are ignored. Anything
 //! NexTerm cannot use is reported per host instead of being silently dropped.
@@ -29,7 +29,9 @@ pub struct SshConfigHost {
     pub user: Option<String>,
     pub port: Option<u16>,
     pub identity_file: Option<String>,
-    pub proxy_jump: Option<String>,
+    /// Ordered ProxyJump hops (`ProxyJump a,b,c` → `["a", "b", "c"]`). Each is a
+    /// Host alias linked to a session on import. Empty when there is no bastion.
+    pub proxy_jump: Vec<String>,
     pub forward_agent: bool,
     pub forward_x11: bool,
     pub server_alive_interval: Option<u32>,
@@ -276,11 +278,11 @@ fn resolve(blocks: &[Block], home: &Path) -> Vec<SshConfigHost> {
                         h.identity_file = Some(expand_home(&val, home).to_string_lossy().into_owned())
                     }
                     "proxyjump" if !val.eq_ignore_ascii_case("none") => {
-                        if val.contains(',') {
-                            h.unsupported.push(format!("ProxyJump {val} (several hops; only one is supported)"));
-                        } else {
-                            h.proxy_jump = Some(val);
-                        }
+                        // ProxyJump may chain several hops, comma-separated (a,b,c).
+                        // Hops may carry stray spaces around commas, so join the
+                        // whitespace-split args back together before splitting.
+                        h.proxy_jump =
+                            v.join("").split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
                     }
                     "forwardagent" => h.forward_agent = yes(&val),
                     "forwardx11" => h.forward_x11 = yes(&val),
@@ -401,10 +403,32 @@ pub fn export(sessions: &[Session], all: &[Session]) -> String {
         if let Some(k) = &s.private_key_path {
             out.push_str(&format!("    IdentityFile {}\n", quote(k)));
         }
-        if let Some(j) =
-            s.options.jump_host.as_ref().and_then(|j| j.session_id.as_ref()).and_then(|id| alias_of.get(id))
-        {
-            out.push_str(&format!("    ProxyJump {j}\n"));
+        // Export the full ProxyJump chain (legacy single jump surfaces as one hop).
+        let hops: Vec<String> = s
+            .options
+            .effective_jump_chain()
+            .iter()
+            .filter_map(|hop| {
+                if let Some(id) = hop.session_ref() {
+                    alias_of.get(id).cloned()
+                } else if let Some(host) = hop.inline_host() {
+                    let mut spec = String::new();
+                    if let Some(u) = hop.username.as_deref().filter(|u| !u.is_empty()) {
+                        spec.push_str(u);
+                        spec.push('@');
+                    }
+                    spec.push_str(host);
+                    if let Some(p) = hop.port.filter(|p| *p != 22) {
+                        spec.push_str(&format!(":{p}"));
+                    }
+                    Some(spec)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        if !hops.is_empty() {
+            out.push_str(&format!("    ProxyJump {}\n", hops.join(",")));
         }
         if s.options.agent_forwarding {
             out.push_str("    ForwardAgent yes\n");
@@ -480,7 +504,7 @@ Match host foo
         let w = &hosts[1];
         assert_eq!(w.host_name, "web-01.internal");
         assert_eq!(w.user.as_deref(), Some("fallback"), "patterns match the alias, not HostName");
-        assert_eq!(w.proxy_jump.as_deref(), Some("bastion"));
+        assert_eq!(w.proxy_jump, vec!["bastion".to_string()]);
         assert!(w.forward_agent);
         assert!(w.forward_x11);
         assert!(!b.forward_x11);
@@ -521,7 +545,7 @@ Match host foo
             .enumerate()
             .map(|(i, h)| {
                 let mut input = to_session_input(h, None, Path::new("/nonexistent"));
-                if h.proxy_jump.is_some() {
+                if !h.proxy_jump.is_empty() {
                     input.options.jump_host = Some(crate::models::JumpHost { session_id: Some("id0".into()) });
                 }
                 Session {
@@ -555,11 +579,26 @@ Match host foo
         let back = parse_str(&text, &home());
         assert_eq!(back.len(), 3);
         let app = back.iter().find(|h| h.alias == "app").unwrap();
-        assert_eq!(
-            (app.host_name.as_str(), app.port, app.proxy_jump.as_deref()),
-            ("10.1.1.1", Some(2200), Some("bastion"))
-        );
+        assert_eq!((app.host_name.as_str(), app.port), ("10.1.1.1", Some(2200)));
+        assert_eq!(app.proxy_jump, vec!["bastion".to_string()]);
         assert!(app.forward_agent);
         assert_eq!(alias_for("My Server (prod)"), "My-Server--prod");
+    }
+
+    #[test]
+    fn proxy_jump_parses_multiple_hops() {
+        // `ProxyJump a,b,c` imports as an ordered 3-hop chain.
+        let hosts = parse_str(
+            "Host target\n HostName 10.0.0.9\n ProxyJump edge, mid ,core\nHost edge\n HostName e\nHost mid\n HostName m\nHost core\n HostName c\n",
+            &home(),
+        );
+        let t = hosts.iter().find(|h| h.alias == "target").unwrap();
+        assert_eq!(t.proxy_jump, vec!["edge".to_string(), "mid".to_string(), "core".to_string()]);
+        // A single hop still parses to a one-element list.
+        let one = parse_str("Host t\n HostName x\n ProxyJump gw\n", &home());
+        assert_eq!(one[0].proxy_jump, vec!["gw".to_string()]);
+        // `ProxyJump none` disables it.
+        let none = parse_str("Host t\n HostName x\n ProxyJump none\n", &home());
+        assert!(none[0].proxy_jump.is_empty());
     }
 }

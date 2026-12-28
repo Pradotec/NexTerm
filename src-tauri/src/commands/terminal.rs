@@ -243,27 +243,95 @@ pub(crate) async fn resolve_target(
         agent_forwarding: s.options.agent_forwarding,
         // Set by connect_ssh only: other uses of the connection never get X11.
         x11: None,
+        compression: s.options.compression.unwrap_or(false),
     })
 }
 
-pub(crate) async fn resolve_jump(db: &Db, vault: &dyn SecretStore, s: &Session) -> AppResult<Option<SshTarget>> {
-    let Some(jid) = s.options.jump_host.as_ref().and_then(|j| j.session_id.clone()) else {
+/// Resolves the ordered ProxyJump chain for `s` into connectable SSH targets.
+/// Merges the legacy single `jump_host` with the new `jump_chain`, enforces the
+/// hop cap and rejects cycles/self-reference, then resolves each hop's auth
+/// (from a saved session or inline details). Empty when there is no bastion.
+pub(crate) async fn resolve_chain(db: &Db, vault: &dyn SecretStore, s: &Session) -> AppResult<Vec<SshTarget>> {
+    let hops = crate::models::validate_jump_chain(&s.options.effective_jump_chain(), &s.id)?;
+    let mut targets = Vec::with_capacity(hops.len());
+    for hop in hops {
+        let target = match hop.session_ref() {
+            Some(jid) => {
+                let js = db.get_session(jid).await?;
+                if !matches!(js.protocol, Protocol::Ssh | Protocol::Sftp) {
+                    return Err(AppError::Validation("a jump host must be an SSH session".into()));
+                }
+                resolve_target(db, vault, &js, None).await.map_err(|e| match e {
+                    AppError::AuthRequired(_) => AppError::Validation(format!(
+                        "bastion '{}' needs a saved credential to be used as a jump host",
+                        js.name
+                    )),
+                    other => other,
+                })?
+            }
+            None => {
+                // Inline hop: resolve auth against a synthetic SSH session.
+                let synth = inline_hop_session(&hop)?;
+                resolve_target(db, vault, &synth, None).await.map_err(|e| match e {
+                    AppError::AuthRequired(_) => {
+                        AppError::Validation(format!("inline jump host '{}' needs a saved credential", synth.host))
+                    }
+                    other => other,
+                })?
+            }
+        };
+        targets.push(target);
+    }
+    Ok(targets)
+}
+
+/// Builds a minimal SSH [`Session`] from an inline jump hop so the usual auth
+/// resolution ([`resolve_target`]) applies uniformly to inline and saved hops.
+fn inline_hop_session(hop: &crate::models::JumpHop) -> AppResult<Session> {
+    use crate::models::Environment;
+    let host = hop.inline_host().ok_or_else(|| AppError::Validation("inline jump host has no host".into()))?;
+    Ok(Session {
+        id: String::new(),
+        name: format!("jump {host}"),
+        protocol: Protocol::Ssh,
+        host: host.to_string(),
+        port: hop.port,
+        username: hop.username.clone(),
+        auth_method: hop.auth_method.unwrap_or(AuthMethod::Agent),
+        credential_id: hop.credential_id.clone(),
+        ssh_key_id: hop.ssh_key_id.clone(),
+        private_key_path: hop.private_key_path.clone(),
+        folder_id: None,
+        environment: Environment::Other,
+        favorite: false,
+        color: None,
+        icon: None,
+        description: None,
+        options: Default::default(),
+        tags: Vec::new(),
+        sort_order: 0,
+        last_connected_at: None,
+        created_at: String::new(),
+        updated_at: String::new(),
+    })
+}
+
+/// Connects the SSH jump chain for a non-SSH session (Telnet/Rlogin/RDP…) that
+/// tunnels its traffic through bastions. Returns the handle of the *last* hop —
+/// the one a direct-tcpip channel to the real target is opened on — together
+/// with every hop handle, which must be kept alive while the tunnel is used.
+/// `None` when the session has no bastion (connect directly instead).
+pub(crate) async fn connect_jump_chain(
+    db: &Db,
+    vault: &dyn SecretStore,
+    s: &Session,
+) -> AppResult<Option<(ssh::SshHandle, Vec<ssh::SshHandle>)>> {
+    let mut jumps = resolve_chain(db, vault, s).await?;
+    let Some(last) = jumps.pop() else {
         return Ok(None);
     };
-    if jid == s.id {
-        return Err(AppError::Validation("a session cannot be its own bastion".into()));
-    }
-    let js = db.get_session(&jid).await?;
-    if !matches!(js.protocol, Protocol::Ssh | Protocol::Sftp) {
-        return Err(AppError::Validation("the bastion must be an SSH session".into()));
-    }
-    let target = resolve_target(db, vault, &js, None).await.map_err(|e| match e {
-        AppError::AuthRequired(_) => {
-            AppError::Validation(format!("bastion '{}' needs a saved credential to be used as a jump host", js.name))
-        }
-        other => other,
-    })?;
-    Ok(Some(target))
+    let (handle, keep) = ssh::connect_chain(db, last, jumps).await?;
+    Ok(Some((handle, keep)))
 }
 
 /// Opens an authenticated SSH connection for a saved SSH/SFTP session
@@ -272,15 +340,15 @@ pub(crate) async fn open_ssh(
     state: &AppState,
     session: &Session,
     secret: Option<&OneTimeSecret>,
-) -> AppResult<(ssh::SshHandle, Option<ssh::SshHandle>)> {
+) -> AppResult<(ssh::SshHandle, Vec<ssh::SshHandle>)> {
     if !matches!(session.protocol, Protocol::Ssh | Protocol::Sftp) {
         return Err(AppError::Validation(format!("'{}' is not an SSH or SFTP session", session.name)));
     }
     let _ = state.db.record_connection_event(session, "attempt", None).await;
     let result = async {
         let target = resolve_target(&state.db, state.vault.as_ref(), session, secret).await?;
-        let jump = resolve_jump(&state.db, state.vault.as_ref(), session).await?;
-        ssh::connect(&state.db, target, jump).await
+        let jumps = resolve_chain(&state.db, state.vault.as_ref(), session).await?;
+        ssh::connect_chain(&state.db, target, jumps).await
     }
     .await;
     match &result {
@@ -326,12 +394,12 @@ pub async fn connect_ssh(
     let result = async {
         let mut target = resolve_target(&state.db, state.vault.as_ref(), &session, secret.as_ref()).await?;
         target.x11 = x11.clone();
-        let jump = resolve_jump(&state.db, state.vault.as_ref(), &session).await?;
-        ssh::connect(&state.db, target, jump).await
+        let jumps = resolve_chain(&state.db, state.vault.as_ref(), &session).await?;
+        ssh::connect_chain(&state.db, target, jumps).await
     }
     .await;
 
-    let (handle, jump) = match result {
+    let (handle, jumps) = match result {
         Ok(h) => h,
         Err(e) => {
             // Prompts (password / host key) are user decisions, not failures.
@@ -362,7 +430,7 @@ pub async fn connect_ssh(
         x11,
     };
     let handle = Arc::new(handle);
-    let tx = match ssh::start_shell(handle.clone(), jump, opts, sink).await {
+    let tx = match ssh::start_shell(handle.clone(), jumps, opts, sink).await {
         Ok(tx) => tx,
         Err(e) => {
             let _ = state.db.record_connection_event(&session, "error", Some(&e.to_string())).await;
@@ -387,7 +455,7 @@ async fn connect_mosh(
     rows: u16,
     on_event: Channel<TerminalEvent>,
 ) -> AppResult<TerminalInfo> {
-    if session.options.jump_host.as_ref().and_then(|j| j.session_id.as_ref()).is_some() {
+    if !session.options.effective_jump_chain().is_empty() {
         return Err(AppError::Validation(
             "Mosh cannot go through a bastion: its UDP traffic must reach the server directly".into(),
         ));
@@ -467,11 +535,11 @@ pub async fn test_ssh_connection(
     let session = state.db.get_session(&session_id).await?;
     let started = std::time::Instant::now();
     let target = resolve_target(&state.db, state.vault.as_ref(), &session, secret.as_ref()).await?;
-    let jump = resolve_jump(&state.db, state.vault.as_ref(), &session).await?;
-    let (handle, jump) = ssh::connect(&state.db, target, jump).await?;
+    let jumps = resolve_chain(&state.db, state.vault.as_ref(), &session).await?;
+    let (handle, jumps) = ssh::connect_chain(&state.db, target, jumps).await?;
     let info = ssh::exec(&handle, "uname -a", 4096).await.ok().map(|(_, out)| out.trim().to_string());
     let _ = handle.disconnect(russh::Disconnect::ByApplication, "", "en").await;
-    if let Some(j) = jump {
+    for j in jumps.into_iter().rev() {
         let _ = j.disconnect(russh::Disconnect::ByApplication, "", "en").await;
     }
     Ok(ConnectionTestResult { ok: true, elapsed_ms: started.elapsed().as_millis(), remote_info: info })
@@ -573,14 +641,16 @@ pub async fn connect_telnet(
         make_sink(on_event, state.terminals.clone(), id.clone(), state.db.clone(), Some(session.clone()), logger);
     let term = session.options.terminal_type.clone().unwrap_or_else(|| "xterm-256color".into());
     let result: AppResult<_> = async {
-        match resolve_jump(&state.db, state.vault.as_ref(), &session).await? {
-            Some(target) => {
-                let (h, _) = ssh::connect(&state.db, target, None).await?;
+        match connect_jump_chain(&state.db, state.vault.as_ref(), &session).await? {
+            Some((h, keep)) => {
                 let ch = h
                     .channel_open_direct_tcpip(session.host.clone(), port as u32, "127.0.0.1".to_string(), 0)
                     .await
                     .map_err(|e| AppError::Ssh(format!("the bastion could not reach {}:{port}: {e}", session.host)))?;
-                Ok(telnet::start(Keep { stream: ch.into_stream(), _keep: Box::new(h) }, term, cols, rows, sink))
+                // Keep every hop handle (the last one included) alive for the tunnel.
+                let mut hold = keep;
+                hold.push(h);
+                Ok(telnet::start(Keep { stream: ch.into_stream(), _keep: Box::new(hold) }, term, cols, rows, sink))
             }
             None => {
                 let sock = tokio::time::timeout(timeout, tokio::net::TcpStream::connect((session.host.as_str(), port)))
@@ -637,15 +707,16 @@ pub async fn connect_rlogin(
     let term = session.options.terminal_type.clone().unwrap_or_else(|| "xterm-256color".into());
     let user = session.username.clone().unwrap_or_default();
     let result: AppResult<_> = async {
-        match resolve_jump(&state.db, state.vault.as_ref(), &session).await? {
-            Some(target) => {
-                let (h, _) = ssh::connect(&state.db, target, None).await?;
+        match connect_jump_chain(&state.db, state.vault.as_ref(), &session).await? {
+            Some((h, keep)) => {
                 let ch = h
                     .channel_open_direct_tcpip(session.host.clone(), port as u32, "127.0.0.1".to_string(), 0)
                     .await
                     .map_err(|e| AppError::Ssh(format!("the bastion could not reach {}:{port}: {e}", session.host)))?;
+                let mut hold = keep;
+                hold.push(h);
                 Ok(rlogin::start(
-                    Keep { stream: ch.into_stream(), _keep: Box::new(h) },
+                    Keep { stream: ch.into_stream(), _keep: Box::new(hold) },
                     user.clone(),
                     user,
                     term,

@@ -176,7 +176,7 @@ export function SshConfigImportDialog({ open, onOpenChange }: { open: boolean; o
                           )}
                         </td>
                         <td className="px-2 py-1.5 text-fg-2">{h.user ?? "—"}</td>
-                        <td className="px-2 py-1.5 text-fg-2">{h.proxyJump ?? ""}</td>
+                        <td className="px-2 py-1.5 text-fg-2">{h.proxyJump.join(", ")}</td>
                       </tr>
                     );
                   })}

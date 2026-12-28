@@ -417,6 +417,7 @@ fn target(s: &Sshd) -> nexterm_lib::ssh::SshTarget {
         keepalive: Some(Duration::from_secs(30)),
         agent_forwarding: false,
         x11: None,
+        compression: false,
     }
 }
 

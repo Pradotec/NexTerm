@@ -65,10 +65,11 @@ type Handler = (args: Record<string, any>) => unknown;
 let demoMode = false;
 
 const MOCK_SSH_CONFIG = [
-  { alias: "bastion", hostName: "bastion.example.com", user: "jump", port: 2222, identityFile: "/home/user/.ssh/id_ed25519", proxyJump: null, forwardAgent: false, serverAliveInterval: 30, connectTimeout: null, unsupported: [] },
-  { alias: "app-01", hostName: "10.20.0.11", user: "deploy", port: null, identityFile: "/home/user/.ssh/deploy_ed25519", proxyJump: "bastion", forwardAgent: true, serverAliveInterval: 30, connectTimeout: null, unsupported: [] },
-  { alias: "app-02", hostName: "10.20.0.12", user: "deploy", port: null, identityFile: "/home/user/.ssh/deploy_ed25519", proxyJump: "bastion", forwardAgent: true, serverAliveInterval: 30, connectTimeout: null, unsupported: [] },
-  { alias: "legacy-nas", hostName: "nas.lan", user: "admin", port: null, identityFile: null, proxyJump: null, forwardAgent: false, serverAliveInterval: 30, connectTimeout: 10, unsupported: ["ProxyCommand nc -X 5 -x proxy:1080 %h %p", "LocalForward 8080 localhost:80"] },
+  { alias: "bastion", hostName: "bastion.example.com", user: "jump", port: 2222, identityFile: "/home/user/.ssh/id_ed25519", proxyJump: [], forwardAgent: false, serverAliveInterval: 30, connectTimeout: null, unsupported: [] },
+  { alias: "app-01", hostName: "10.20.0.11", user: "deploy", port: null, identityFile: "/home/user/.ssh/deploy_ed25519", proxyJump: ["bastion"], forwardAgent: true, serverAliveInterval: 30, connectTimeout: null, unsupported: [] },
+  { alias: "app-02", hostName: "10.20.0.12", user: "deploy", port: null, identityFile: "/home/user/.ssh/deploy_ed25519", proxyJump: ["bastion"], forwardAgent: true, serverAliveInterval: 30, connectTimeout: null, unsupported: [] },
+  { alias: "legacy-nas", hostName: "nas.lan", user: "admin", port: null, identityFile: null, proxyJump: [], forwardAgent: false, serverAliveInterval: 30, connectTimeout: 10, unsupported: ["ProxyCommand nc -X 5 -x proxy:1080 %h %p", "LocalForward 8080 localhost:80"] },
+  { alias: "gw-chain", hostName: "10.30.0.9", user: "deploy", port: null, identityFile: "/home/user/.ssh/deploy_ed25519", proxyJump: ["bastion", "app-01"], forwardAgent: false, serverAliveInterval: 30, connectTimeout: null, unsupported: [] },
 ];
 
 const handlers: Record<string, Handler> = {
@@ -135,12 +136,13 @@ const handlers: Record<string, Handler> = {
   ssh_config_import: ({ aliases, folderId }) => {
     let sessions = 0;
     const skipped: string[] = [];
+    const created: { id: string; name: string; hops: string[] }[] = [];
     for (const h of MOCK_SSH_CONFIG.filter((x) => (aliases as string[]).includes(x.alias))) {
       if (mockState.sessions.some((x) => x.name.toLowerCase() === h.alias.toLowerCase())) {
         skipped.push(`${h.alias}: a session for this host already exists`);
         continue;
       }
-      handlers.create_session({
+      const s = handlers.create_session({
         input: {
           ...emptySessionInput(),
           name: h.alias,
@@ -152,8 +154,31 @@ const handlers: Record<string, Handler> = {
           folderId: folderId ?? null,
           tags: ["ssh-config"],
         },
-      });
+      }) as Session;
+      created.push({ id: s.id, name: s.name, hops: h.proxyJump });
       sessions++;
+    }
+    // Link each ProxyJump hop to the session of that alias, preserving order.
+    for (const c of created) {
+      if (!c.hops.length) continue;
+      const chain: { sessionId: string }[] = [];
+      let missing: string | undefined;
+      for (const hop of c.hops) {
+        const target = mockState.sessions.find((t) => t.name.toLowerCase() === hop.toLowerCase() && t.id !== c.id);
+        if (!target) {
+          missing = hop;
+          break;
+        }
+        chain.push({ sessionId: target.id });
+      }
+      if (missing) {
+        skipped.push(`${c.name}: jump host '${missing}' is not a known session`);
+        continue;
+      }
+      const s = mockState.sessions.find((x) => x.id === c.id);
+      if (!s) continue;
+      if (chain.length === 1) s.options.jumpHost = { sessionId: chain[0].sessionId };
+      else s.options.jumpChain = chain;
     }
     return { folders: 0, sessions, skipped };
   },

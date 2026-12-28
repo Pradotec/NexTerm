@@ -7,12 +7,12 @@ use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::State;
 use tokio::net::{TcpListener, TcpStream};
 
-use crate::commands::terminal::{resolve_jump, OneTimeSecret};
+use crate::commands::terminal::{connect_jump_chain, OneTimeSecret};
 use crate::error::{AppError, AppResult};
 use crate::models::{new_id, Protocol, Session};
 use crate::rdp::embedded::{EmbedParams, RdpEmbedded, RdpInput, RdpViewEvent};
 use crate::rdp::{self, ClientKind, RdpClient, RdpEvent, RdpParams};
-use crate::ssh::{self, SshHandle};
+use crate::ssh::SshHandle;
 use crate::state::AppState;
 use crate::vnc::{Stream, VncConnection, VncEvent, VncInput};
 
@@ -26,13 +26,11 @@ async fn password_for(state: &AppState, s: &Session, secret: Option<&OneTimeSecr
     }
 }
 
-/// Opens the bastion of `s`, if it has one.
-async fn bastion(state: &AppState, s: &Session) -> AppResult<Option<SshHandle>> {
-    let Some(target) = resolve_jump(&state.db, state.vault.as_ref(), s).await? else {
-        return Ok(None);
-    };
-    let (h, _) = ssh::connect(&state.db, target, None).await?;
-    Ok(Some(h))
+/// Opens the ProxyJump chain of `s`, if it has one. Returns the handle of the
+/// last hop (where the direct-tcpip channel to the desktop is opened) and all
+/// hop handles to keep alive for the tunnel's lifetime.
+async fn bastion(state: &AppState, s: &Session) -> AppResult<Option<(SshHandle, Vec<SshHandle>)>> {
+    connect_jump_chain(&state.db, state.vault.as_ref(), s).await
 }
 
 // ------------------------------------------------------------------ VNC ---
@@ -66,12 +64,14 @@ pub async fn vnc_connect(
         let password = password_for(&state, &s, secret.as_ref()).await?;
         let jump = bastion(&state, &s).await?;
         let (stream, keepalive): (Box<dyn Stream>, Option<Box<dyn std::any::Any + Send + Sync>>) = match jump {
-            Some(h) => {
+            Some((h, keep)) => {
                 let ch = h
                     .channel_open_direct_tcpip(s.host.clone(), port as u32, "127.0.0.1".to_string(), 0)
                     .await
                     .map_err(|e| AppError::Ssh(format!("the bastion could not reach {}:{port}: {e}", s.host)))?;
-                (Box::new(ch.into_stream()), Some(Box::new(h)))
+                let mut hold = keep;
+                hold.push(h);
+                (Box::new(ch.into_stream()), Some(Box::new(hold)))
             }
             None => {
                 let sock = tokio::time::timeout(timeout, TcpStream::connect((s.host.as_str(), port)))
@@ -194,12 +194,14 @@ pub async fn rdp_view_connect(
             std::net::SocketAddr,
             Option<Box<dyn std::any::Any + Send + Sync>>,
         ) = match jump {
-            Some(h) => {
+            Some((h, keep)) => {
                 let ch = h
                     .channel_open_direct_tcpip(s.host.clone(), port as u32, "127.0.0.1".to_string(), 0)
                     .await
                     .map_err(|e| AppError::Ssh(format!("the bastion could not reach {}:{port}: {e}", s.host)))?;
-                (Box::new(ch.into_stream()), ([127, 0, 0, 1], 0).into(), Some(Box::new(h)))
+                let mut hold = keep;
+                hold.push(h);
+                (Box::new(ch.into_stream()), ([127, 0, 0, 1], 0).into(), Some(Box::new(hold)))
             }
             None => {
                 let host = s.host.trim_start_matches('[').trim_end_matches(']').to_string();
@@ -360,12 +362,14 @@ pub async fn rdp_launch(
     // Through a bastion: a private local forward that lives as long as the client.
     let mut tunnel_task = None;
     let mut tunnel_port = None;
-    if let Some(h) = bastion(&state, &s).await? {
+    if let Some((h, keep)) = bastion(&state, &s).await? {
         let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
         let port = listener.local_addr()?.port();
         let (host, rport) = (params.host.clone(), params.port);
         let h = std::sync::Arc::new(h);
         tunnel_task = Some(tokio::spawn(async move {
+            // Keep every earlier hop alive for as long as the forward runs.
+            let _keep = keep;
             while let Ok((sock, peer)) = listener.accept().await {
                 if !peer.ip().is_loopback() {
                     continue;
