@@ -1710,6 +1710,31 @@ export const en = {
   "dock.dockLeft": "Dock left",
   "dock.dockRight": "Dock right",
   "dock.dockBottom": "Dock bottom",
+
+  // --- Output triggers ---
+  "editor.sectionTriggers": "Triggers",
+  "editor.triggersHint": "Fire an alert when a completed output line matches a pattern. Merged with the global triggers.",
+  "settings.terminal.triggers": "Output triggers",
+  "settings.terminal.triggersHint": "Patterns applied to every session (e.g. “error”, “FAILED”). Each session can add its own.",
+  "trigger.empty": "No triggers yet.",
+  "trigger.name": "Name",
+  "trigger.namePlaceholder": "Deploy failed",
+  "trigger.pattern": "Pattern",
+  "trigger.patternPlaceholder": "error|FAILED|panic",
+  "trigger.action": "Action",
+  "trigger.action.toast": "Alert",
+  "trigger.action.highlight": "Highlight",
+  "trigger.action.both": "Both",
+  "trigger.caseInsensitive": "Ignore case",
+  "trigger.enabled": "Enabled",
+  "trigger.add": "Add trigger",
+  "trigger.remove": "Remove trigger",
+  "trigger.err.invalid": "Invalid regular expression",
+  "trigger.err.tooLong": "Pattern too long (max {max})",
+  "trigger.err.catastrophic": "Pattern rejected (risk of catastrophic backtracking)",
+  "trigger.toast.matched": "{name}: pattern '{pattern}' matched",
+  "trigger.toast.disabled": "Trigger '{name}' disabled: invalid pattern",
+  "trigger.toast.session": "Session",
 } as const;
 
 export type MessageKey = keyof typeof en;

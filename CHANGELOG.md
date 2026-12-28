@@ -8,6 +8,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ## [0.7.0] — 2026-12-28
 
 ### Added
+- **Output triggers:** per-session and global regex rules that fire a toast and/or flash the matched line in the terminal (Settings → Terminal, or per session). Includes ReDoS guards (pattern length cap, catastrophic-pattern rejection, line-scan cap, toast debounce).
 - **Export known hosts:** the vault's trusted host-key list gains an Export action that copies the entries as OpenSSH `known_hosts` content (public keys only).
 - **Per-session notes:** attach a free-text note to a session (purpose, runbook, non-secret hints) in the session editor; it shows in the Details panel and is matched by search. The old "Notes" field is now labelled "Description".
 - **Command snippets:** a searchable library of reusable commands (Snippets in the sidebar and command palette). Send one into the active terminal — or into every synced pane when synchronized input is on — with placeholders (`{{host}}`, `{{user}}`, `{{port}}`, `{{name}}`) expanded per host, and a confirmation for destructive commands.

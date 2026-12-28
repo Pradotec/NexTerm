@@ -1,13 +1,8 @@
 import ReactDOM from "react-dom/client";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import App from "./App";
+import { queryClient } from "./lib/queryClient";
 import "./index.css";
-
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: { retry: 1, refetchOnWindowFocus: false, staleTime: 5_000 },
-  },
-});
 
 // StrictMode is intentionally not used: it double-mounts components in development,
 // which would open every terminal connection twice.

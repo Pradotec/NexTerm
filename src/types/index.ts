@@ -9,6 +9,21 @@ export interface EnvVar {
   value: string;
 }
 
+/** What an output trigger does when a completed output line matches its pattern. */
+export type TriggerAction = "toast" | "highlight" | "both";
+
+/** A per-session (or global) regex that fires an alert on matching output. */
+export interface OutputTrigger {
+  /** Human label shown in the toast ("web-01: 'deploy failed' matched"). */
+  name: string;
+  /** JS regular-expression source. Length-capped and ReDoS-screened before use. */
+  pattern: string;
+  action: TriggerAction;
+  enabled: boolean;
+  /** Match case-insensitively (adds the `i` flag). */
+  caseInsensitive?: boolean;
+}
+
 export interface SessionOptions {
   connectTimeoutSecs?: number | null;
   keepaliveSecs?: number | null;
@@ -41,6 +56,8 @@ export interface SessionOptions {
   logging?: "off" | "raw" | "clean" | null;
   /** Free-text note (purpose, runbook steps, non-secret hints). Max 8 KiB. */
   notes?: string | null;
+  /** Output triggers specific to this session (merged with the global list). */
+  triggers?: OutputTrigger[];
 }
 
 /** A recorded terminal session log file (see list_session_logs). */

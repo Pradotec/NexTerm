@@ -11,6 +11,7 @@ import { ShortcutEditor } from "./ShortcutEditor";
 import { DesignPicker } from "./DesignPicker";
 import { LayoutPicker } from "./LayoutPicker";
 import { SessionIconPicker, HomePicker, BlockStylePicker } from "./AppearanceExtras";
+import { TriggersEditor } from "@/features/terminal/TriggersEditor";
 import { cn } from "@/lib/utils";
 import { api } from "@/lib/ipc";
 import { errorMessage } from "@/lib/errors";
@@ -61,6 +62,21 @@ function NumberSetting({ k, min, max, step = 1 }: { k: keyof Settings; min: numb
         if (!Number.isNaN(n) && n >= min && n <= max) set(n as never);
       }}
     />
+  );
+}
+
+/** Full-width editor for the global output-trigger list (Settings → Terminal). */
+function GlobalTriggers() {
+  const t = useT();
+  const [value, set] = useSetting("terminal.triggers");
+  return (
+    <div className="border-b border-border/60 py-3 last:border-0">
+      <div className="mb-2">
+        <div className="text-fg">{t("settings.terminal.triggers")}</div>
+        <div className="text-[0.82rem] text-muted">{t("settings.terminal.triggersHint")}</div>
+      </div>
+      <TriggersEditor value={value} onChange={(next) => set(next)} idPrefix="global-trigger" />
+    </div>
   );
 }
 
@@ -219,6 +235,7 @@ export function SettingsView() {
                   {t("settings.terminal.openLogsFolder")}
                 </Button>
               </Row>
+              <GlobalTriggers />
             </>
           )}
 

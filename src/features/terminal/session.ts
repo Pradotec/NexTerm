@@ -9,18 +9,35 @@ import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
+import { toast } from "sonner";
 import { api } from "@/lib/ipc";
 import { toAppError } from "@/lib/errors";
 import { readClipboard, writeClipboard } from "@/lib/clipboard";
 import { findShortcut } from "@/lib/shortcuts";
 import { t } from "@/lib/i18n";
+import { queryClient } from "@/lib/queryClient";
+import { qk } from "@/hooks/useData";
 import { parseOsc7, useTerminalCwd } from "./cwd";
 import { highlightChunk, initialHighlightState, type HighlightState } from "./highlight";
+import {
+  compileTriggers,
+  extractLines,
+  initialTriggerLineState,
+  matchLine,
+  type CompiledTrigger,
+  type TriggerLineState,
+} from "./triggers";
 import { useSettings, type Settings } from "@/stores/settings";
 import { useTerminals } from "@/stores/terminals";
 import { leaves, useWorkspace, type TerminalSpec } from "@/stores/workspace";
-import type { TerminalEvent } from "@/types";
+import type { OutputTrigger, Session, TerminalEvent } from "@/types";
 import { terminalTheme } from "./theme";
+
+// Output-trigger tuning: cap toast spam, re-resolve the merged trigger list at
+// most this often, and bound how many lines/second we ever match (ReDoS guard).
+const TRIGGER_TOAST_DEBOUNCE_MS = 4000;
+const TRIGGER_REFRESH_MS = 1500;
+const TRIGGER_MAX_LINES_PER_SEC = 400;
 
 const DIM = "\x1b[38;2;101;113;129m";
 const RED = "\x1b[38;2;228;92;104m";
@@ -56,6 +73,16 @@ export class PaneSession {
   private onChanged: Listener | null = null;
   // Carry-over state for opt-in output keyword highlighting (see highlight.ts).
   private hlState: HighlightState = initialHighlightState();
+  // Output triggers (see triggers.ts): per-line regex alerts. The merged
+  // (global + per-session) list is resolved lazily and compiled once per change.
+  private trigState: TriggerLineState = initialTriggerLineState();
+  private compiledTriggers: CompiledTrigger[] = [];
+  private triggersKey = "\0uninitialised";
+  private triggersResolvedAt = 0;
+  private lastToastAt = new Map<string, number>();
+  private warnedInvalid = new Set<string>();
+  private lineWindowStart = 0;
+  private lineWindowCount = 0;
 
   constructor(
     readonly paneId: string,
@@ -166,6 +193,87 @@ export class PaneSession {
     const { output, state } = highlightChunk(data, this.hlState, enabled);
     this.hlState = state;
     this.term.write(output);
+    this.evaluateTriggers(data);
+  }
+
+  /** Resolves the merged (global + per-session) trigger list for this pane. */
+  private resolveTriggers(): OutputTrigger[] {
+    const global = useSettings.getState().values["terminal.triggers"] ?? [];
+    const sid = "sessionId" in this.spec ? this.spec.sessionId : null;
+    let perSession: OutputTrigger[] = [];
+    if (sid) {
+      const sessions = queryClient.getQueryData<Session[]>(qk.sessions);
+      perSession = sessions?.find((s) => s.id === sid)?.options.triggers ?? [];
+    }
+    return [...global, ...perSession];
+  }
+
+  /** Re-resolves and recompiles triggers when the list changed (time-throttled).
+   *  An enabled trigger that fails to compile (invalid / too long / catastrophic)
+   *  is disabled and reported once via a toast. */
+  private refreshTriggers(now: number) {
+    if (now - this.triggersResolvedAt < TRIGGER_REFRESH_MS) return;
+    this.triggersResolvedAt = now;
+    const raw = this.resolveTriggers();
+    const key = JSON.stringify(raw);
+    if (key === this.triggersKey) return;
+    this.triggersKey = key;
+    this.compiledTriggers = compileTriggers(raw);
+    for (const c of this.compiledTriggers) {
+      if (!c.error || c.error === "empty") continue;
+      const wk = `${c.trigger.name}\0${c.trigger.pattern}\0${c.error}`;
+      if (this.warnedInvalid.has(wk)) continue;
+      this.warnedInvalid.add(wk);
+      toast.error(t("trigger.toast.disabled", { name: c.trigger.name || c.trigger.pattern }));
+    }
+  }
+
+  /** Feeds a raw output chunk through the trigger line buffer and fires matches. */
+  private evaluateTriggers(data: string) {
+    const now = Date.now();
+    this.refreshTriggers(now);
+    const { lines, state } = extractLines(data, this.trigState);
+    this.trigState = state;
+    if (lines.length === 0 || !this.compiledTriggers.some((c) => c.regex)) return;
+    if (now - this.lineWindowStart >= 1000) {
+      this.lineWindowStart = now;
+      this.lineWindowCount = 0;
+    }
+    for (const line of lines) {
+      if (this.lineWindowCount >= TRIGGER_MAX_LINES_PER_SEC) break; // lines/sec cap
+      this.lineWindowCount++;
+      for (const c of matchLine(this.compiledTriggers, line)) this.fireTrigger(c, now);
+    }
+  }
+
+  private fireTrigger(c: CompiledTrigger, now: number) {
+    const act = c.trigger.action;
+    if (act === "toast" || act === "both") {
+      const key = `${c.trigger.name}\0${c.trigger.pattern}`;
+      if (now - (this.lastToastAt.get(key) ?? 0) >= TRIGGER_TOAST_DEBOUNCE_MS) {
+        this.lastToastAt.set(key, now);
+        const label = useWorkspace.getState().tabs.find((tb) => tb.id === this.tabId)?.title ?? t("trigger.toast.session");
+        toast.warning(t("trigger.toast.matched", { name: label, pattern: c.trigger.name || c.trigger.pattern }));
+      }
+    }
+    if (act === "highlight" || act === "both") this.flashLine();
+  }
+
+  /** Flashes the terminal line at the cursor via an auto-disposing decoration. */
+  private flashLine() {
+    try {
+      const marker = this.term.registerMarker(0);
+      if (!marker) return;
+      const dec = this.term.registerDecoration({ marker, width: this.term.cols });
+      if (!dec) {
+        marker.dispose();
+        return;
+      }
+      dec.onRender((el) => el.classList.add("nx-trigger-flash"));
+      setTimeout(() => marker.dispose(), 1500); // disposing the marker disposes the decoration
+    } catch {
+      /* terminal not ready / renderer unavailable */
+    }
   }
 
   private setPane(patch: Parameters<ReturnType<typeof useTerminals.getState>["setPane"]>[1]) {
@@ -198,6 +306,8 @@ export class PaneSession {
     const status = useTerminals.getState().panes[this.paneId]?.status;
     if (status === "connecting") return;
     this.hlState = initialHighlightState();
+    this.trigState = initialTriggerLineState();
+    this.triggersResolvedAt = 0; // re-resolve triggers on reconnect
     this.refit();
     this.setPane({ status: "connecting", message: null, prompt: null });
     const size = { cols: this.term.cols, rows: this.term.rows };

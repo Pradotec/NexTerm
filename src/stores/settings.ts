@@ -3,6 +3,7 @@ import { create } from "zustand";
 import { api } from "@/lib/ipc";
 import { designVariables, resolveDesign, type DesignId } from "@/lib/themes";
 import { layoutById, type LayoutId } from "@/lib/layouts";
+import type { OutputTrigger } from "@/types";
 
 /** A design id (see lib/themes), or the legacy values "dark" / "light" / "system". */
 export type ThemeMode = DesignId | "dark" | "light" | "system";
@@ -48,6 +49,8 @@ export interface Settings {
   "terminal.filesFollowCwd": boolean;
   /** Record terminal session output to a log file by default (per-session overridable). */
   "terminal.logging": "off" | "raw" | "clean";
+  /** Output triggers applied to every session (merged with each session's own list). */
+  "terminal.triggers": OutputTrigger[];
   "connections.defaultSshPort": number;
   "connections.timeoutSecs": number;
   "connections.keepaliveSecs": number;
@@ -96,6 +99,7 @@ export const DEFAULT_SETTINGS: Settings = {
   "terminal.serverStatusIntervalSecs": 3,
   "terminal.filesFollowCwd": true,
   "terminal.logging": "off",
+  "terminal.triggers": [],
   "connections.defaultSshPort": 22,
   "connections.timeoutSecs": 15,
   "connections.keepaliveSecs": 30,

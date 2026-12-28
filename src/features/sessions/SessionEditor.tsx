@@ -14,6 +14,7 @@ import { pickFile } from "@/lib/dialogs";
 import { api } from "@/lib/ipc";
 import { errorMessage, toAppError } from "@/lib/errors";
 import { cn } from "@/lib/utils";
+import { TriggersEditor } from "@/features/terminal/TriggersEditor";
 import type { AuthMethod, SessionInput } from "@/types";
 import { t as tt, useT, type MessageKey } from "@/lib/i18n";
 
@@ -687,6 +688,17 @@ export function SessionEditor() {
                     <option value="clean">{t("editor.loggingClean")}</option>
                   </Select>
                 </Field>
+              </Section>
+            )}
+
+            {isTerminal && (
+              <Section title={t("editor.sectionTriggers")}>
+                <p className="text-[0.82rem] text-muted">{t("editor.triggersHint")}</p>
+                <TriggersEditor
+                  value={v.options.triggers ?? []}
+                  onChange={(triggers) => setOpt({ triggers })}
+                  idPrefix="session-trigger"
+                />
               </Section>
             )}
 
