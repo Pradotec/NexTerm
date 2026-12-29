@@ -510,6 +510,10 @@ pub async fn transfer_check_conflicts(
 #[tauri::command]
 pub async fn transfer_start(state: State<'_, AppState>, request: TransferRequest) -> AppResult<Vec<String>> {
     let conn = state.sftp.get(&request.sftp_id)?;
+    // Point the S3 multipart resume store at the app data dir (idempotent). Done
+    // through the command layer, which holds the data dir, so the transfer layer
+    // never reaches into app setup.
+    state.transfers.set_resume_dir(state.paths.data_dir.join("transfer").join("s3-resume"));
     state.transfers.enqueue(
         conn,
         request.direction,
@@ -581,6 +585,9 @@ pub async fn sftp_sync_run_bidi(
 
 #[tauri::command]
 pub fn transfers_subscribe(state: State<'_, AppState>, on_event: Channel<TransferInfo>) -> Vec<TransferInfo> {
+    // Configure the S3 resume store (and prune stale records) at subscribe time,
+    // so cross-restart resume is ready before the first upload. Idempotent.
+    state.transfers.set_resume_dir(state.paths.data_dir.join("transfer").join("s3-resume"));
     state.transfers.subscribe(on_event);
     state.transfers.list()
 }

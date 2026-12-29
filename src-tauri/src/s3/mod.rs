@@ -513,6 +513,27 @@ impl S3Conn {
         Ok(())
     }
 
+    /// Whether a multipart upload with `upload_id` is still in progress for the
+    /// object at `path`. Used to decide whether a persisted resume record can be
+    /// reused: an upload id that S3 no longer lists (completed, aborted, or
+    /// expired — i.e. `NoSuchUpload`) returns `false` so the caller starts fresh.
+    ///
+    /// rust-s3 0.39 exposes `ListMultipartUploads` but not `ListParts`, so this
+    /// checks for the upload's liveness; the individual parts' ETags are the ones
+    /// NexTerm itself recorded on each successful `upload_part`, and S3 re-verifies
+    /// every part server-side on completion.
+    pub async fn multipart_upload_exists(&self, path: &str, upload_id: &str) -> AppResult<bool> {
+        let (bucket, key) = split_path(path);
+        let bucket = bucket.ok_or_else(|| AppError::Validation("invalid destination".into()))?;
+        if key.is_empty() {
+            return Ok(false);
+        }
+        let bk = self.bucket(&bucket)?;
+        // Prefix-filter to our key, then match the exact key + upload id.
+        let pages = bk.list_multiparts_uploads(Some(&key), None).await?;
+        Ok(pages.iter().any(|page| page.uploads.iter().any(|u| u.id == upload_id && u.key == key)))
+    }
+
     /// Best-effort abort of an in-progress multipart upload, freeing any parts
     /// S3 has stored. Used after a failure or cancellation; errors are ignored.
     pub async fn abort_multipart(&self, path: &str, upload_id: &str) {

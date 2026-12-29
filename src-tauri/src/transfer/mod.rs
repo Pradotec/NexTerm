@@ -25,9 +25,11 @@ use crate::sftp::{rjoin, rname, RemoteConn, SftpConn};
 
 mod gate;
 mod ratelimit;
+mod resume;
 
 use gate::ConcurrencyGate;
 use ratelimit::RateLimiter;
+use resume::{ResumeStore, MAX_RECORD_AGE_SECS};
 
 pub const PART_SUFFIX: &str = ".nxpart";
 const CHUNK: usize = 256 * 1024;
@@ -156,6 +158,12 @@ pub struct TransferManager {
     /// from `transfer.maxBytesPerSec` as each job is scheduled; `0` = unlimited.
     limiter: Arc<RateLimiter>,
     db: Option<Db>,
+    /// Directory where S3 multipart resume records are persisted, set once from
+    /// the app data dir by the command layer (see [`set_resume_dir`]). Until it is
+    /// set, S3 multipart uploads run without cross-restart resume (safe default).
+    ///
+    /// [`set_resume_dir`]: TransferManager::set_resume_dir
+    resume_dir: Arc<std::sync::OnceLock<PathBuf>>,
 }
 
 impl TransferManager {
@@ -167,7 +175,28 @@ impl TransferManager {
             gate: Arc::new(ConcurrencyGate::new(MAX_CONCURRENT)),
             limiter: Arc::new(RateLimiter::new()),
             db,
+            resume_dir: Default::default(),
         }
+    }
+
+    /// Points the S3 multipart resume store at a directory under the app data dir.
+    /// Called from the command layer (which holds the data dir) rather than wired
+    /// at construction, so the transfer layer never reaches into app setup. The
+    /// first call wins and kicks off a one-off prune of stale records; later calls
+    /// with the same path are harmless no-ops.
+    pub fn set_resume_dir(&self, dir: PathBuf) {
+        if self.resume_dir.set(dir).is_ok() {
+            if let Some(store) = self.resume_store() {
+                tauri::async_runtime::spawn(async move {
+                    store.cleanup(MAX_RECORD_AGE_SECS).await;
+                });
+            }
+        }
+    }
+
+    /// The resume store for the configured directory, or `None` until one is set.
+    fn resume_store(&self) -> Option<Arc<ResumeStore>> {
+        self.resume_dir.get().map(|dir| Arc::new(ResumeStore::new(dir.clone())))
     }
 
     /// Re-reads the concurrency and bandwidth settings and applies them to the
@@ -356,7 +385,8 @@ impl TransferManager {
                 j.verify,
             )
         };
-        let ep = Endpoints { conn: conn.clone(), direction, limiter: self.limiter.clone() };
+        let ep =
+            Endpoints { conn: conn.clone(), direction, limiter: self.limiter.clone(), resume: self.resume_store() };
         let plan = match plan {
             Some(p) => p,
             None => {
@@ -682,8 +712,18 @@ impl TransferManager {
         let (mut pushed, mut pulled, mut conflicts, mut skipped) = (0u64, 0u64, 0u64, 0u64);
 
         // Endpoints used only to find a free name for "keep both" copies.
-        let up_ep = Endpoints { conn: conn.clone(), direction: Direction::Upload, limiter: self.limiter.clone() };
-        let down_ep = Endpoints { conn: conn.clone(), direction: Direction::Download, limiter: self.limiter.clone() };
+        let up_ep = Endpoints {
+            conn: conn.clone(),
+            direction: Direction::Upload,
+            limiter: self.limiter.clone(),
+            resume: self.resume_store(),
+        };
+        let down_ep = Endpoints {
+            conn: conn.clone(),
+            direction: Direction::Download,
+            limiter: self.limiter.clone(),
+            resume: self.resume_store(),
+        };
 
         // Registers a local→remote copy of `rel` at `remote_dst` (its own name,
         // or a renamed one for keep-both), creating parent dirs on the remote.
@@ -1338,6 +1378,9 @@ struct Endpoints {
     direction: Direction,
     /// Shared global bandwidth limiter (unlimited when the cap is 0).
     limiter: Arc<RateLimiter>,
+    /// Persistence for S3 multipart resume, when configured (see
+    /// [`TransferManager::set_resume_dir`]). `None` disables cross-restart resume.
+    resume: Option<Arc<ResumeStore>>,
 }
 
 impl Endpoints {
@@ -1787,6 +1830,144 @@ impl Endpoints {
         Ok(())
     }
 
+    /// Loads a resumable multipart upload for `(src, dst)`, if one can be reused.
+    /// Returns `None` (and, best-effort, discards the stale record and aborts the
+    /// orphaned remote upload) when there is no record, the schema/file identity or
+    /// part layout no longer matches, or the upload id is no longer live on the
+    /// server (`NoSuchUpload` / a list error). Never fails the transfer: a problem
+    /// talking to the store or the server just means "start fresh".
+    async fn load_resumable_record(
+        &self,
+        conn: &Arc<S3Conn>,
+        src: &str,
+        dst: &str,
+        meta: &resume::FileMeta,
+        part_size: u64,
+        total_size: u64,
+    ) -> Option<resume::ResumeRecord> {
+        let store = self.resume.as_ref()?;
+        let rec = store.load(dst, src).await?;
+        // Schema + file identity, then the exact part layout we would plan now.
+        if !resume::resume_is_valid(&rec, meta) || rec.part_size != part_size || rec.total_size != total_size {
+            if !rec.upload_id.is_empty() {
+                conn.abort_multipart(dst, &rec.upload_id).await;
+            }
+            store.delete(dst, src).await;
+            return None;
+        }
+        // The upload must still be in progress on the server to reuse its parts.
+        match conn.multipart_upload_exists(dst, &rec.upload_id).await {
+            Ok(true) => Some(rec),
+            _ => {
+                conn.abort_multipart(dst, &rec.upload_id).await;
+                store.delete(dst, src).await;
+                None
+            }
+        }
+    }
+
+    /// Multipart S3 upload with cross-restart resume. Reuses a persisted upload id
+    /// and its completed parts when one is valid (see [`load_resumable_record`]),
+    /// uploads only the missing parts (throttled + retried), persists the record
+    /// after every part, then completes and deletes the record. On explicit cancel
+    /// the remote upload is aborted and the record deleted; on any other error the
+    /// record and remote upload are left in place so a retry — or the next app
+    /// launch — can resume from where this stopped.
+    ///
+    /// [`load_resumable_record`]: Endpoints::load_resumable_record
+    #[allow(clippy::too_many_arguments)]
+    async fn copy_file_s3_multipart(
+        &self,
+        conn: &Arc<S3Conn>,
+        src: &str,
+        dst: &str,
+        size: u64,
+        file: &mut tokio::fs::File,
+        ctl: &mut watch::Receiver<Control>,
+        progress: &mut impl FnMut(u64, u64),
+    ) -> AppResult<()> {
+        let part_size = crate::s3::choose_part_size(size, crate::s3::S3_PART_SIZE);
+        let specs = crate::s3::plan_parts(size, part_size);
+        let meta = resume::FileMeta::of(src).await;
+
+        // Reuse a prior upload when possible, else start a fresh one.
+        let resumed = self.load_resumable_record(conn, src, dst, &meta, part_size, size).await;
+        let (upload_id, mut completed): (String, Vec<crate::s3::S3Part>) = match resumed {
+            Some(rec) => {
+                let parts = rec
+                    .parts
+                    .into_iter()
+                    .map(|p| crate::s3::S3Part { part_number: p.part_number, etag: p.etag })
+                    .collect();
+                (rec.upload_id, parts)
+            }
+            None => (conn.initiate_multipart(dst, "application/octet-stream").await?, Vec::new()),
+        };
+
+        // Persist the (possibly fresh) record before uploading any new part, so a
+        // crash right after this still leaves a resumable upload.
+        let mut record = resume::ResumeRecord::new(dst, src, &meta, &upload_id, part_size, size);
+        record.parts = completed
+            .iter()
+            .map(|p| resume::CompletedPart { part_number: p.part_number, etag: p.etag.clone() })
+            .collect();
+        if let Some(store) = &self.resume {
+            let _ = store.save(&record).await;
+        }
+
+        // Count already-done bytes so progress reflects the resumed portion.
+        let done_nums: std::collections::HashSet<u32> = completed.iter().map(|p| p.part_number).collect();
+        let mut done: u64 = specs.iter().filter(|s| done_nums.contains(&s.part_number)).map(|s| s.len).sum();
+        progress(done, 0);
+
+        for spec in resume::parts_to_upload(&specs, &record.parts) {
+            match self.upload_s3_part(conn, file, dst, &upload_id, &spec, ctl).await {
+                Ok(part) => {
+                    done += spec.len;
+                    progress(done, spec.len);
+                    record.parts.push(resume::CompletedPart { part_number: part.part_number, etag: part.etag.clone() });
+                    completed.push(part);
+                    // Persist incrementally (atomic temp+rename) after each part.
+                    if let Some(store) = &self.resume {
+                        let _ = store.save(&record).await;
+                    }
+                }
+                Err(e) => {
+                    // Explicit cancel always tears the remote upload down and
+                    // forgets it. For any other error, keep the upload + record so
+                    // a retry or the next app launch can resume — but only when a
+                    // resume store is configured; with resume off, fall back to the
+                    // previous behaviour and abort so no orphaned parts linger.
+                    match &self.resume {
+                        Some(store) if !matches!(e, AppError::Cancelled) => {
+                            let _ = store; // record already persisted; leave it.
+                        }
+                        store => {
+                            conn.abort_multipart(dst, &upload_id).await;
+                            if let Some(store) = store {
+                                store.delete(dst, src).await;
+                            }
+                        }
+                    }
+                    return Err(e);
+                }
+            }
+        }
+
+        // Completion failure: keep the record (and the remote upload) when resume
+        // is on so it can be retried; otherwise abort to avoid orphaned parts.
+        if let Err(e) = conn.complete_multipart(dst, &upload_id, completed).await {
+            if self.resume.is_none() {
+                conn.abort_multipart(dst, &upload_id).await;
+            }
+            return Err(e);
+        }
+        if let Some(store) = &self.resume {
+            store.delete(dst, src).await;
+        }
+        Ok(())
+    }
+
     /// S3 copy. Uploads appear atomically only once complete, so no `.nxpart` is
     /// needed; downloads stage to `.nxpart` and rename into place.
     ///
@@ -1799,11 +1980,16 @@ impl Endpoints {
     /// the global bandwidth limiter, which was previously bypassed on S3 upload.
     ///
     /// Pause/cancel are checked between parts and between the read chunks within a
-    /// part, so they take effect promptly; on cancel (or an unrecoverable error)
-    /// the multipart upload is aborted so no orphaned parts are left behind.
-    /// S3 has no server-side append, so there is no cross-run part resume: a
-    /// retried upload aborts any partial upload and restarts the object cleanly,
-    /// which is still correct (the destination only ever sees the final object).
+    /// part, so they take effect promptly; on explicit cancel the multipart upload
+    /// is aborted so no orphaned parts are left behind. When a resume store is
+    /// configured, an in-progress multipart upload is recorded (upload id + part
+    /// size + source identity + completed parts) and rewritten after each part, so
+    /// an upload interrupted by an app restart resumes from its completed parts
+    /// instead of re-sending the whole object; see [`copy_file_s3_multipart`]. The
+    /// destination still only ever sees the final object (parts assemble on
+    /// completion).
+    ///
+    /// [`copy_file_s3_multipart`]: Endpoints::copy_file_s3_multipart
     async fn copy_file_s3(
         &self,
         conn: &Arc<S3Conn>,
@@ -1831,30 +2017,7 @@ impl Endpoints {
                     }
                     progress(size, size);
                 } else {
-                    // Large object: multipart with per-part throttling + retry,
-                    // aborting on any failure/cancel.
-                    let part_size = crate::s3::choose_part_size(size, crate::s3::S3_PART_SIZE);
-                    let specs = crate::s3::plan_parts(size, part_size);
-                    let upload_id = conn.initiate_multipart(dst, "application/octet-stream").await?;
-                    let mut completed: Vec<crate::s3::S3Part> = Vec::with_capacity(specs.len());
-                    let mut done = 0u64;
-                    for spec in &specs {
-                        match self.upload_s3_part(conn, &mut file, dst, &upload_id, spec, ctl).await {
-                            Ok(part) => {
-                                completed.push(part);
-                                done += spec.len;
-                                progress(done, spec.len);
-                            }
-                            Err(e) => {
-                                conn.abort_multipart(dst, &upload_id).await;
-                                return Err(e);
-                            }
-                        }
-                    }
-                    if let Err(e) = conn.complete_multipart(dst, &upload_id, completed).await {
-                        conn.abort_multipart(dst, &upload_id).await;
-                        return Err(e);
-                    }
+                    self.copy_file_s3_multipart(conn, src, dst, size, &mut file, ctl, &mut progress).await?;
                 }
             }
             Direction::Download => {
