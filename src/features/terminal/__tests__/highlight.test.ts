@@ -4,6 +4,10 @@ import { highlightChunk, initialHighlightState, type HighlightState } from "@/fe
 const RED = "\x1b[31m";
 const AMBER = "\x1b[33m";
 const GREEN = "\x1b[32m";
+const CYAN = "\x1b[36m"; // IP (v4 & v6)
+const BLUE = "\x1b[34m"; // URL
+const MAGENTA = "\x1b[35m"; // date / time
+const GREY = "\x1b[90m"; // number
 const OFF = "\x1b[39m";
 
 /** Feeds chunks through the transform and returns the joined output + final state. */
@@ -21,7 +25,10 @@ function run(chunks: string[], enabled = true): { out: string; state: HighlightS
 describe("highlightChunk", () => {
   it("colours error / warning / success keywords in a plain complete line", () => {
     const { out } = run(["Build failed with 1 warning but tests passed\n"]);
-    expect(out).toBe(`Build ${RED}failed${OFF} with 1 ${AMBER}warning${OFF} but tests ${GREEN}passed${OFF}\n`);
+    // The standalone "1" now also gets the muted number colour.
+    expect(out).toBe(
+      `Build ${RED}failed${OFF} with ${GREY}1${OFF} ${AMBER}warning${OFF} but tests ${GREEN}passed${OFF}\n`,
+    );
   });
 
   it("is case-insensitive and respects word boundaries", () => {
@@ -87,5 +94,58 @@ describe("highlightChunk", () => {
     expect(off.state.inLine).toBe(true);
     const on = highlightChunk("ed\n", off.state, true);
     expect(on.output).toBe("ed\n");
+  });
+
+  it("colours an IPv4 address with the IP colour", () => {
+    expect(run(["host is 192.168.1.29 up\n"]).out).toBe(`host is ${CYAN}192.168.1.29${OFF} up\n`);
+  });
+
+  it("colours an IPv6 address with the IP colour", () => {
+    expect(run(["bound to fe80::1 ok\n"]).out).toBe(`bound to ${CYAN}fe80::1${OFF} ${GREEN}ok${OFF}\n`);
+  });
+
+  it("colours a URL with the URL colour", () => {
+    expect(run(["see https://example.com/x?y=1 now\n"]).out).toBe(`see ${BLUE}https://example.com/x?y=1${OFF} now\n`);
+  });
+
+  it("colours an ISO date and a HH:MM:SS time", () => {
+    expect(run(["on 2024-12-29 at 02:25:30 done\n"]).out).toBe(
+      `on ${MAGENTA}2024-12-29${OFF} at ${MAGENTA}02:25:30${OFF} ${GREEN}done${OFF}\n`,
+    );
+  });
+
+  it("colours a standalone integer with the number colour", () => {
+    expect(run(["count 42 files\n"]).out).toBe(`count ${GREY}42${OFF} files\n`);
+  });
+
+  it("colours an IP and a keyword on the same line without overlap", () => {
+    expect(run(["error from 10.0.0.1 now\n"]).out).toBe(`${RED}error${OFF} from ${CYAN}10.0.0.1${OFF} now\n`);
+  });
+
+  it("does not separately colour numbers inside an IP or a date", () => {
+    // The octets of the IP and the components of the date must not get the
+    // number colour: no GREY appears anywhere.
+    const ip = run(["ping 192.168.1.29\n"]).out;
+    expect(ip).toBe(`ping ${CYAN}192.168.1.29${OFF}\n`);
+    expect(ip).not.toContain(GREY);
+    const date = run(["date 2024-12-29\n"]).out;
+    expect(date).toBe(`date ${MAGENTA}2024-12-29${OFF}\n`);
+    expect(date).not.toContain(GREY);
+  });
+
+  it("passes a line with an ESC sequence through untouched even when it has IPs/numbers", () => {
+    const line = `\x1b[32m192.168.1.1 42 http://x\x1b[0m\n`;
+    expect(run([line]).out).toBe(line);
+  });
+
+  it("round-trips a representative mixed line (stripping SGR recovers the original)", () => {
+    const line = "Last login: Tue Dec 29 02:25 from 192.168.1.29\n";
+    const out = run([line]).out;
+    // Every category is coloured...
+    expect(out).toContain(`${MAGENTA}Dec 29${OFF}`);
+    expect(out).toContain(`${MAGENTA}02:25${OFF}`);
+    expect(out).toContain(`${CYAN}192.168.1.29${OFF}`);
+    // ...and removing every inserted SGR code yields the original bytes exactly.
+    expect(out.replace(/\x1b\[\d+m/g, "")).toBe(line);
   });
 });
