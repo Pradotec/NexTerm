@@ -8,6 +8,11 @@ const CYAN = "\x1b[36m"; // IP (v4 & v6)
 const BLUE = "\x1b[34m"; // URL
 const MAGENTA = "\x1b[35m"; // date / time
 const GREY = "\x1b[90m"; // number
+const BR_MAGENTA = "\x1b[95m"; // email
+const BR_CYAN = "\x1b[96m"; // MAC
+const BR_YELLOW = "\x1b[93m"; // path
+const BR_BLUE = "\x1b[94m"; // hex / hash
+const BR_GREEN = "\x1b[92m"; // size / duration
 const OFF = "\x1b[39m";
 
 /** Feeds chunks through the transform and returns the joined output + final state. */
@@ -146,6 +151,81 @@ describe("highlightChunk", () => {
     expect(out).toContain(`${MAGENTA}02:25${OFF}`);
     expect(out).toContain(`${CYAN}192.168.1.29${OFF}`);
     // ...and removing every inserted SGR code yields the original bytes exactly.
+    expect(out.replace(/\x1b\[\d+m/g, "")).toBe(line);
+  });
+
+  it("colours an absolute path and a ~/ home path with the path colour", () => {
+    expect(run(["reading /usr/local/bin/node now\n"]).out).toBe(`reading ${BR_YELLOW}/usr/local/bin/node${OFF} now\n`);
+    expect(run(["key at ~/.ssh/id_rsa here\n"]).out).toBe(`key at ${BR_YELLOW}~/.ssh/id_rsa${OFF} here\n`);
+  });
+
+  it("does not separately colour a path inside a URL", () => {
+    const out = run(["get https://example.com/usr/local/bin now\n"]).out;
+    expect(out).toBe(`get ${BLUE}https://example.com/usr/local/bin${OFF} now\n`);
+    // The URL colour owns the whole token; no path colour leaks inside it.
+    expect(out).not.toContain(BR_YELLOW);
+  });
+
+  it("does not treat a mid-word slash like and/or as a path", () => {
+    const out = run(["choose this and/or that\n"]).out;
+    expect(out).toBe("choose this and/or that\n");
+    expect(out).not.toContain(BR_YELLOW);
+  });
+
+  it("colours an email address with the email colour", () => {
+    expect(run(["mail to user@host.tld ok\n"]).out).toBe(`mail to ${BR_MAGENTA}user@host.tld${OFF} ${GREEN}ok${OFF}\n`);
+  });
+
+  it("colours a MAC address as one token, never split as a time or numbers", () => {
+    const out = run(["link addr aa:bb:cc:dd:ee:ff up\n"]).out;
+    expect(out).toBe(`link addr ${BR_CYAN}aa:bb:cc:dd:ee:ff${OFF} up\n`);
+    // The MAC owns all six groups: no time (magenta) or number (grey) inside it.
+    expect(out).not.toContain(MAGENTA);
+    expect(out).not.toContain(GREY);
+    // An all-digit MAC must not be mis-split as HH:MM:SS either.
+    const digits = run(["mac 11:22:33:44:55:66 ok\n"]).out;
+    expect(digits).toBe(`mac ${BR_CYAN}11:22:33:44:55:66${OFF} ${GREEN}ok${OFF}\n`);
+    expect(digits).not.toContain(MAGENTA);
+  });
+
+  it("colours 0x literals and long hashes with the hex colour", () => {
+    expect(run(["flag 0x1F4 set\n"]).out).toBe(`flag ${BR_BLUE}0x1F4${OFF} set\n`);
+    const sha = "da39a3ee5e6b4b0d3255bfef95601890afd80709";
+    const out = run([`commit ${sha} built\n`]).out;
+    expect(out).toBe(`commit ${BR_BLUE}${sha}${OFF} built\n`);
+  });
+
+  it("does not colour plain words or plain long decimals as hex", () => {
+    // "deadbeef" has no digit, "facade" is too short, "12345678" has no a-f.
+    const out = run(["deadbeef facade seen\n"]).out;
+    expect(out).toBe("deadbeef facade seen\n");
+    expect(out).not.toContain(BR_BLUE);
+    // A long pure-decimal is a number (grey), not hex.
+    const dec = run(["id 12345678 done\n"]).out;
+    expect(dec).toBe(`id ${GREY}12345678${OFF} ${GREEN}done${OFF}\n`);
+    expect(dec).not.toContain(BR_BLUE);
+  });
+
+  it("colours a size/duration as one token, not a greyed number plus a unit", () => {
+    expect(run(["used 12K here\n"]).out).toBe(`used ${BR_GREEN}12K${OFF} here\n`);
+    expect(run(["size 3.4MB total\n"]).out).toBe(`size ${BR_GREEN}3.4MB${OFF} total\n`);
+    const ms = run(["took 200ms ok\n"]).out;
+    expect(ms).toBe(`took ${BR_GREEN}200ms${OFF} ${GREEN}ok${OFF}\n`);
+    // No bare-number grey leaks inside the size token.
+    expect(ms).not.toContain(GREY);
+  });
+
+  it("round-trips a dense MobaXterm-style mixed line", () => {
+    const line = "scp ~/.ssh/id_rsa deploy@10.0.0.5:/etc/ssh/ (3.4MB, mac aa:bb:cc:dd:ee:ff)\n";
+    const out = run([line]).out;
+    expect(out).toContain(`${BR_YELLOW}~/.ssh/id_rsa${OFF}`);
+    expect(out).toContain(`${CYAN}10.0.0.5${OFF}`);
+    expect(out).toContain(`${BR_YELLOW}/etc/ssh/${OFF}`);
+    expect(out).toContain(`${BR_GREEN}3.4MB${OFF}`);
+    expect(out).toContain(`${BR_CYAN}aa:bb:cc:dd:ee:ff${OFF}`);
+    // "deploy@10.0.0.5" is NOT an email (host ends in a digit), so no email colour.
+    expect(out).not.toContain(BR_MAGENTA);
+    // Removing every inserted SGR code yields the original bytes exactly.
     expect(out.replace(/\x1b\[\d+m/g, "")).toBe(line);
   });
 });

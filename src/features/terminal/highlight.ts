@@ -32,12 +32,22 @@ export function initialHighlightState(): HighlightState {
 // dark terminal and each is closed with 39 (default foreground) so surrounding
 // attributes are preserved:
 //   keywords  31 red / 33 amber / 32 green  (error / warn / success)
-//   IP        36 cyan   (IPv4 and IPv6, MobaXterm-style)
 //   URL       34 blue
+//   email     95 bright-magenta
+//   MAC       96 bright-cyan
+//   IP        36 cyan            (IPv4 and IPv6, MobaXterm-style)
+//   path      93 bright-yellow   (absolute "/usr/local/bin" and home "~/...")
+//   hex/hash  94 bright-blue     (0x… and long hashes/shas)
+//   size      92 bright-green    (12K, 3.4MB, 200ms, 1.5GiB …)
 //   date/time 35 magenta
-//   number    90 bright-black (muted grey)
+//   number    90 bright-black    (muted grey)
 const IP_COLOR = 36;
 const URL_COLOR = 34;
+const EMAIL_COLOR = 95;
+const MAC_COLOR = 96;
+const PATH_COLOR = 93;
+const HEX_COLOR = 94;
+const SIZE_COLOR = 92;
 const DATETIME_COLOR = 35;
 const NUMBER_COLOR = 90;
 
@@ -64,9 +74,41 @@ const IPV4 = `\\b(?:${OCTET}\\.){3}${OCTET}\\b`;
 const IPV6 =
   "(?:(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|(?:[0-9A-Fa-f]{1,4}:){1,6}:[0-9A-Fa-f]{1,4}|(?:[0-9A-Fa-f]{1,4}:){1,5}(?::[0-9A-Fa-f]{1,4}){1,2}|(?:[0-9A-Fa-f]{1,4}:){1,4}(?::[0-9A-Fa-f]{1,4}){1,3}|(?:[0-9A-Fa-f]{1,4}:){1,3}(?::[0-9A-Fa-f]{1,4}){1,4}|(?:[0-9A-Fa-f]{1,4}:){1,2}(?::[0-9A-Fa-f]{1,4}){1,5}|[0-9A-Fa-f]{1,4}:(?::[0-9A-Fa-f]{1,4}){1,6}|::(?:[0-9A-Fa-f]{1,4}:){0,6}[0-9A-Fa-f]{1,4}|(?:[0-9A-Fa-f]{1,4}:){1,7}:|::)";
 
-// A URL runs to the next whitespace; matched first so an IP/number inside it is
-// not separately coloured.
+// A URL runs to the next whitespace; matched first so an IP/number/path inside
+// it is not separately coloured.
 const URL = "(?:https?|s?ftp):\\/\\/\\S+";
+
+// An email "user@host.tld". Placed before any host/IP/number matching so the
+// address is coloured as a whole. The TLD must end in letters, so a user@IP
+// form (scp-style "deploy@10.0.0.5") is NOT seen as an email — the IP inside it
+// is coloured instead by the later IPv4 alternative.
+const EMAIL = "\\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}\\b";
+
+// A MAC address: six hex pairs separated by ":" or "-". Placed BEFORE TIME and
+// NUMBER so an all-digit MAC ("11:22:33:44:55:66") is never mis-split as a time
+// or its pairs greyed as numbers — the whole token wins here first.
+const MAC = "\\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\\b";
+
+// A filesystem path: a home "~/…" path, or an absolute "/a/b" path. The absolute
+// form requires a leading "/" that is NOT preceded by a word char (so "and/or"
+// is not split into a "/or" path) followed by a name of length >= 2, then any
+// further "/segment"s — keeping a lone "/" or a mid-word slash from matching.
+// A path inside a URL never reaches here: the URL alternative consumes it first.
+const PATH = "~\\/[\\w.\\-]*(?:\\/[\\w.\\-]*)*|(?<![\\w])\\/[\\w.\\-]{2,}(?:\\/[\\w.\\-]*)*";
+
+// Hex / hashes: a "0x…" literal, or a word-bounded run of >= 7 hex chars that
+// contains BOTH a digit AND an a-f letter. Requiring both avoids colouring plain
+// English words (e.g. "deadbeef", no digit; "facade", too short + no digit) and
+// plain long decimals (e.g. "12345678", no letter) while still catching real
+// git shas / md5 / sha256 digests.
+const HEX = "\\b0x[0-9A-Fa-f]+\\b|\\b(?=[0-9A-Fa-f]*\\d)(?=[0-9A-Fa-f]*[A-Fa-f])[0-9A-Fa-f]{7,}\\b";
+
+// Size / duration units: a number with a byte or time unit ("12K", "3.4MB",
+// "1.5GiB", "200ms", "4KB"). Longer units come first in the alternation so the
+// whole unit is consumed. Placed BEFORE NUMBER so "12K" is one green token
+// rather than a greyed "12" next to a bare "K". The left lookbehind keeps it
+// from starting inside a word.
+const SIZE = "(?<![\\w.])\\d+(?:\\.\\d+)?\\s?(?:KiB|MiB|GiB|TiB|KB|MB|GB|TB|ms|B|K|M|G|T|s)\\b";
 
 // Dates: ISO YYYY-MM-DD and the common "Mon DD" log form. Times: HH:MM(:SS).
 const DATE = "\\b\\d{4}-\\d{2}-\\d{2}\\b|\\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\\s+\\d{1,2}\\b";
@@ -80,24 +122,39 @@ const KEYWORDS = Object.keys(COLOR_BY_WORD).join("|");
 // a stray "192.168" fragment is never read as a decimal.
 const NUMBER = "(?<![\\w.])\\d+(?:\\.\\d+)?(?![\\w.])";
 
-// Single left-to-right pass. Ordered alternation decides precedence: URL first
-// (it may contain IPs/numbers), then IP, date/time, keyword, and number LAST so
-// it never eats part of a higher-priority token. Because an inserted SGR pair is
-// never re-scanned by the same pass, a match can't land inside a code we just
-// wrote. Exactly one capturing group per category:
-//   1 url · 2 ipv4 · 3 ipv6 · 4 date · 5 time · 6 keyword · 7 number
-const COMBINED = new RegExp(`(${URL})|(${IPV4})|(${IPV6})|(${DATE})|(${TIME})|\\b(${KEYWORDS})\\b|(${NUMBER})`, "gi");
+// Single left-to-right pass. Ordered alternation decides precedence, high to low:
+//   URL (may contain IPs/paths/numbers) · email (before any host match) ·
+//   MAC (before TIME/NUMBER) · IPv4 · IPv6 · path (after URL) · hex ·
+//   size (before NUMBER) · date · time · keyword · number LAST.
+// Each earlier alternative consumes the overlap-prone token so a lower one can't
+// re-split it. Because an inserted SGR pair is never re-scanned by the same pass,
+// a match can't land inside a code we just wrote. One capturing group per
+// category:
+//   1 url · 2 email · 3 mac · 4 ipv4 · 5 ipv6 · 6 path · 7 hex · 8 size ·
+//   9 date · 10 time · 11 keyword · 12 number
+const COMBINED = new RegExp(
+  `(${URL})|(${EMAIL})|(${MAC})|(${IPV4})|(${IPV6})|(${PATH})|(${HEX})|(${SIZE})|(${DATE})|(${TIME})|\\b(${KEYWORDS})\\b|(${NUMBER})`,
+  "gi",
+);
 
 function colorizeLine(line: string): string {
-  return line.replace(COMBINED, (m, url, ipv4, ipv6, date, time, keyword, _number, _offset, _full): string => {
-    let code: number | undefined;
-    if (url != null) code = URL_COLOR;
-    else if (ipv4 != null || ipv6 != null) code = IP_COLOR;
-    else if (date != null || time != null) code = DATETIME_COLOR;
-    else if (keyword != null) code = COLOR_BY_WORD[keyword.toLowerCase()];
-    else code = NUMBER_COLOR; // the number alternative is the only one left
-    return code ? `\x1b[${code}m${m}\x1b[39m` : m;
-  });
+  return line.replace(
+    COMBINED,
+    (m, url, email, mac, ipv4, ipv6, path, hex, size, date, time, keyword, _number, _offset, _full): string => {
+      let code: number | undefined;
+      if (url != null) code = URL_COLOR;
+      else if (email != null) code = EMAIL_COLOR;
+      else if (mac != null) code = MAC_COLOR;
+      else if (ipv4 != null || ipv6 != null) code = IP_COLOR;
+      else if (path != null) code = PATH_COLOR;
+      else if (hex != null) code = HEX_COLOR;
+      else if (size != null) code = SIZE_COLOR;
+      else if (date != null || time != null) code = DATETIME_COLOR;
+      else if (keyword != null) code = COLOR_BY_WORD[keyword.toLowerCase()];
+      else code = NUMBER_COLOR; // the number alternative is the only one left
+      return code ? `\x1b[${code}m${m}\x1b[39m` : m;
+    },
+  );
 }
 
 function endsMidLine(chunk: string, prev: boolean): boolean {
