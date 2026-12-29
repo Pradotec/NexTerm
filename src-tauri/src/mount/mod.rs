@@ -720,6 +720,21 @@ fn should_reconnect(intentional: bool, ever_ready: bool, attempt: u32, max_retri
     !intentional && ever_ready && attempt < max_retries
 }
 
+/// Maps a fatal rclone startup error that retrying can NEVER fix to a friendly,
+/// actionable message; returns `None` for an ordinary (retryable) drop. Without
+/// this, a conflict like a drive letter already in use makes the supervisor
+/// retry-loop (each attempt fails identically). Pure and unit-tested.
+fn fatal_mount_error(detail: &str) -> Option<String> {
+    let d = detail.to_lowercase();
+    if d.contains("mountpoint path already exists") || (d.contains("mountpoint") && d.contains("already exists")) {
+        Some("that drive letter or mountpoint is already in use — unmount it (or pick another drive letter), then retry".into())
+    } else if d.contains("cannot find winfsp") || (d.contains("winfsp") && d.contains("not")) {
+        Some("WinFsp is required to mount a drive on Windows — install it, then retry".into())
+    } else {
+        None
+    }
+}
+
 impl MountManager {
     pub fn subscribe(&self, ch: Channel<MountStatus>) {
         *self.subscriber.lock().unwrap() = Some(ch);
@@ -761,6 +776,19 @@ impl MountManager {
     pub fn mount(&self, rclone: &Path, spec: MountSpec) -> AppResult<MountStatus> {
         if self.is_mounted(&spec.id) {
             return Err(AppError::Validation("this session is already mounted".into()));
+        }
+        // Refuse a second mount on a drive letter / path an active mount already
+        // holds: two mounts on the same "Z:" make rclone fail with "mountpoint
+        // path already exists" and then retry-loop.
+        let target_disp = spec.target.display();
+        if self
+            .statuses()
+            .iter()
+            .any(|s| s.target == target_disp && !matches!(s.state, MountState::Error | MountState::Unmounted))
+        {
+            return Err(AppError::Validation(format!(
+                "{target_disp} is already in use by another mount — unmount it first or choose another drive letter"
+            )));
         }
         // Create the mountpoint directory on Unix (must exist and be empty).
         if let MountTarget::Path(p) = &spec.target {
@@ -932,6 +960,15 @@ impl MountManager {
                 detail = last.as_deref().unwrap_or("rclone exited unexpectedly"),
                 "mount dropped unexpectedly"
             );
+
+            // A fatal startup error (drive letter in use, WinFsp missing, ...) can
+            // never be fixed by retrying — fail now with a clear message instead of
+            // looping. This also guards against a false "ever_ready" when the drive
+            // letter merely pre-existed (a conflicting mount).
+            if let Some(msg) = last.as_deref().and_then(fatal_mount_error) {
+                self.finish_error(&id, msg);
+                return;
+            }
 
             if !should_reconnect(false, ever_ready, attempt, MAX_RECONNECTS) {
                 self.finish_error(&id, last.unwrap_or_else(|| "rclone exited unexpectedly".into()));
@@ -1550,6 +1587,18 @@ ccdd1111111111111111111111111111111111111111111111111111111111ee  rclone-v1.65.0
         // ...but not beyond it.
         assert!(!should_reconnect(false, true, 5, 5));
         assert!(!should_reconnect(false, true, 6, 5));
+    }
+
+    #[test]
+    fn fatal_mount_errors_are_not_retried() {
+        // The real-world "drive letter already in use" rclone fatal (JSON log).
+        let json = r#"{"level":"critical","msg":"Fatal error: failed to mount FUSE fs: mountpoint path already exists: Z:"}"#;
+        assert!(fatal_mount_error(json).is_some());
+        assert!(fatal_mount_error("mountpoint path already exists: /mnt/x").is_some());
+        assert!(fatal_mount_error("cannot find WinFsp, is it installed?").is_some());
+        // An ordinary drop (e.g. the SSH connection died) stays retryable.
+        assert!(fatal_mount_error("connection lost: broken pipe").is_none());
+        assert!(fatal_mount_error("").is_none());
     }
 
     #[cfg(unix)]

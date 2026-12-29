@@ -5,6 +5,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.9.6] — 2026-12-29
+
+### Fixed
+- **Mounted drive stuck reconnecting ("mountpoint path already exists: Z:").** NexTerm now refuses to mount two drives on the same letter, and treats a drive-letter-in-use / missing-WinFsp failure as a clear, non-retryable error (with Retry/Stop) instead of looping. Pick another drive letter or unmount the existing one to recover.
+
 ## [0.9.5] — 2026-12-29
 
 ### Added
