@@ -5,6 +5,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.9.3] — 2026-12-29
+
+### Changed
+- **New app icon:** a cleaner connected-nodes mark (the app icon, the in-app logo and the README banner).
+
 ## [0.9.2] — 2026-12-29
 
 ### Added

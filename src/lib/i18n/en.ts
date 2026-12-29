@@ -2006,6 +2006,7 @@ export const en = {
   "whatsnew.intro": "Here are the headline changes.",
   "whatsnew.gotIt": "Got it",
   "whatsnew.dismiss": "Dismiss",
+  "whatsnew.v093.newIcon": "A fresh app icon",
   "whatsnew.v092.diagnostics": "Settings \u2192 Diagnostics: view logs and copy a report",
   "whatsnew.v092.s3resume": "Interrupted S3 uploads resume after a restart",
   "whatsnew.v091.mountFix": "Mounting a drive no longer fails with \"key mismatch\"",

@@ -1,7 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <rect x="16" y="16" width="480" height="480" rx="108" fill="#15191F"/>
-  <rect x="16" y="16" width="480" height="480" rx="108" fill="none" stroke="#303844" stroke-width="12"/>
-  <path d="M120 300 L120 160 L250 300 L250 160" fill="none" stroke="#5B9CF5" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M296 176 L376 236 L296 296" fill="none" stroke="#E8EDF3" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/>
-  <rect x="120" y="354" width="272" height="36" rx="18" fill="#36B879"/>
+  <defs>
+    <radialGradient id="bg" cx="0.5" cy="0.42" r="0.85">
+      <stop offset="0" stop-color="#1b2335"/><stop offset="1" stop-color="#0b0f16"/>
+    </radialGradient>
+  </defs>
+  <rect x="16" y="16" width="480" height="480" rx="116" fill="url(#bg)"/>
+  <rect x="16" y="16" width="480" height="480" rx="116" fill="none" stroke="#2b3542" stroke-width="10"/>
+  <g stroke="#43618e" stroke-width="22" stroke-linecap="round">
+    <line x1="256" y1="256" x2="152" y2="152"/>
+    <line x1="256" y1="256" x2="360" y2="152"/>
+    <line x1="256" y1="256" x2="152" y2="360"/>
+    <line x1="256" y1="256" x2="360" y2="360"/>
+  </g>
+  <circle cx="152" cy="152" r="40" fill="#5B9CF5"/>
+  <circle cx="360" cy="152" r="40" fill="#4CC2D1"/>
+  <circle cx="152" cy="360" r="40" fill="#4CC2D1"/>
+  <circle cx="360" cy="360" r="40" fill="#36B879"/>
+  <circle cx="256" cy="256" r="54" fill="#EEF3F8"/>
 </svg>
