@@ -324,22 +324,14 @@ async fn resolve_backend(state: &AppState, session: &Session, secret: Option<&On
             let port = session.effective_port().unwrap_or(22);
 
             // Verify the server's host key like the terminal and explorer do:
-            // mount only a host the user has already trusted, and hand rclone a
-            // known_hosts file so it refuses an unknown or changed key.
+            // mount only a host the user has already trusted, and hand rclone the
+            // trusted host keys to pin so it refuses an unknown or changed key.
             let trusted = state.db.trusted_host_keys(&host, port).await?;
             if trusted.is_empty() {
                 return Err(AppError::Validation(format!(
                     "the host key for {host}:{port} is not trusted yet — connect to this server once over SSH or SFTP and accept its key, then mount it"
                 )));
             }
-            let kh_dir = state.paths.data_dir.join("mounts").join("known_hosts");
-            std::fs::create_dir_all(&kh_dir)
-                .map_err(|e| AppError::Other(format!("cannot prepare the known_hosts file: {e}")))?;
-            let safe_host = host.to_lowercase().replace([':', '/', '\\', ' '], "_");
-            let kh_path = kh_dir.join(format!("{safe_host}_{port}"));
-            std::fs::write(&kh_path, mount::known_hosts_content(&host, port, &trusted))
-                .map_err(|e| AppError::Other(format!("cannot write the known_hosts file: {e}")))?;
-            let known_hosts_file = Some(kh_path.to_string_lossy().into_owned());
 
             match session.auth_method {
                 AuthMethod::Key => {
@@ -360,7 +352,7 @@ async fn resolve_backend(state: &AppState, session: &Session, secret: Option<&On
                         user,
                         pass_obscured: None,
                         key_file: Some(key_file),
-                        known_hosts_file,
+                        host_keys: trusted.clone(),
                     })
                 }
                 _ => {
@@ -375,7 +367,7 @@ async fn resolve_backend(state: &AppState, session: &Session, secret: Option<&On
                         user,
                         pass_obscured: Some(mount::obscure(&password)),
                         key_file: None,
-                        known_hosts_file,
+                        host_keys: trusted.clone(),
                     })
                 }
             }

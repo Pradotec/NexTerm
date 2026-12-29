@@ -250,7 +250,7 @@ fn scratch() -> Scratch {
 
 // ------------------------------------------------------------- SFTP mounts --
 
-fn sftp_spec(server: &Sshd, mountpoint: &Path, cache_dir: &Path, known_hosts_file: Option<String>) -> MountSpec {
+fn sftp_spec(server: &Sshd, mountpoint: &Path, cache_dir: &Path, host_keys: Vec<String>) -> MountSpec {
     MountSpec {
         id: "mnt-test".into(),
         session_id: "s1".into(),
@@ -261,22 +261,12 @@ fn sftp_spec(server: &Sshd, mountpoint: &Path, cache_dir: &Path, known_hosts_fil
             user: server.user.clone(),
             pass_obscured: None,
             key_file: Some(server.key_file()),
-            known_hosts_file,
+            host_keys,
         },
         target: MountTarget::Path(mountpoint.to_path_buf()),
         options: VfsOptions::default(),
         cache_dir: cache_dir.to_path_buf(),
     }
-}
-
-/// Writes a trusted known_hosts file for the server and returns its path.
-fn trusted_known_hosts(server: &Sshd) -> (tempfile::TempDir, String) {
-    use nexterm_lib::mount::known_hosts_content;
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("known_hosts");
-    let content = known_hosts_content("127.0.0.1", server.port, &[server.host_pubkey()]);
-    std::fs::write(&path, content).unwrap();
-    (dir, path.to_string_lossy().into_owned())
 }
 
 #[test]
@@ -291,8 +281,7 @@ fn sftp_mount_read_write() {
         return;
     }
     let s = scratch();
-    let (_kh_dir, kh) = trusted_known_hosts(&server);
-    let spec = sftp_spec(&server, &s.mountpoint, &s.cache_dir, Some(kh));
+    let spec = sftp_spec(&server, &s.mountpoint, &s.cache_dir, vec![server.host_pubkey()]);
 
     // Build the command EXACTLY the way NexTerm does.
     let (args, env) = build_command(&spec);
@@ -300,7 +289,7 @@ fn sftp_mount_read_write() {
     assert_eq!(args[1], ":sftp:");
     // No secret reaches the environment here (key-file auth), but the host/user do.
     assert!(env.iter().any(|(k, v)| k == "RCLONE_SFTP_HOST" && v == "127.0.0.1"));
-    assert!(env.iter().any(|(k, _)| k == "RCLONE_SFTP_KNOWN_HOSTS_FILE"));
+    assert!(env.iter().any(|(k, _)| k == "RCLONE_SFTP_HOST_KEYS"));
 
     let mut mount = spawn_rclone(&rclone, &args, &env, &s.mountpoint);
     assert!(wait_ready(&mut mount, 20), "SFTP mount never became ready. rclone log:\n{}", mount.stderr());
@@ -357,8 +346,7 @@ fn sftp_mount_empty_remote_becomes_ready() {
         return;
     }
     let s = scratch();
-    let (_kh_dir, kh) = trusted_known_hosts(&server);
-    let spec = sftp_spec(&server, &s.mountpoint, &s.cache_dir, Some(kh));
+    let spec = sftp_spec(&server, &s.mountpoint, &s.cache_dir, vec![server.host_pubkey()]);
 
     // Start from NexTerm's exact scheme, then point the SFTP source at an EMPTY
     // directory on the server (build_command hardcodes the home remote). This is
@@ -393,19 +381,16 @@ fn mount_host_key_mismatch_refused() {
     }
     let s = scratch();
 
-    // A known_hosts file holding a WRONG key for this host:port. rclone must
-    // refuse to connect rather than trust blindly.
-    use nexterm_lib::mount::known_hosts_content;
+    // Pin a WRONG key for this host:port. rclone must refuse to connect rather
+    // than trust blindly.
     let kg = find("ssh-keygen", &[]).unwrap();
     let wrong_dir = tempfile::tempdir().unwrap();
     keygen(&kg, &wrong_dir.path().join("wrong"));
     let wrong_line = std::fs::read_to_string(wrong_dir.path().join("wrong.pub")).unwrap();
     let mut it = wrong_line.split_whitespace();
     let wrong_key = format!("{} {}", it.next().unwrap_or_default(), it.next().unwrap_or_default());
-    let kh_path = wrong_dir.path().join("known_hosts");
-    std::fs::write(&kh_path, known_hosts_content("127.0.0.1", server.port, &[wrong_key])).unwrap();
 
-    let spec = sftp_spec(&server, &s.mountpoint, &s.cache_dir, Some(kh_path.to_string_lossy().into_owned()));
+    let spec = sftp_spec(&server, &s.mountpoint, &s.cache_dir, vec![wrong_key]);
     let (args, env) = build_command(&spec);
     let mut mount = spawn_rclone(&rclone, &args, &env, &s.mountpoint);
 

@@ -237,9 +237,12 @@ pub enum Backend {
         pass_obscured: Option<String>,
         /// Absolute path to a private key file; preferred when present.
         key_file: Option<String>,
-        /// Absolute path to an OpenSSH known_hosts file holding the trusted host
-        /// key, so rclone verifies the server instead of trusting it blindly.
-        known_hosts_file: Option<String>,
+        /// Trusted host keys as OpenSSH `"<algo> <base64>"` entries. rclone pins
+        /// these and restricts the host-key algorithms to their types, so it
+        /// verifies the server and refuses an unknown or changed key — unlike a
+        /// known_hosts file, which rejects a server that offers a different key
+        /// type than the one we stored ("knownhosts: key mismatch").
+        host_keys: Vec<String>,
     },
     S3 {
         /// rclone provider token: "AWS" for real AWS, else "Other".
@@ -271,7 +274,7 @@ impl Backend {
     /// Backend options + secrets as environment variables for the child only.
     fn env(&self) -> Vec<(String, String)> {
         match self {
-            Backend::Sftp { host, port, user, pass_obscured, key_file, known_hosts_file } => {
+            Backend::Sftp { host, port, user, pass_obscured, key_file, host_keys } => {
                 let mut e = vec![
                     ("RCLONE_SFTP_HOST".into(), host.clone()),
                     ("RCLONE_SFTP_USER".into(), user.clone()),
@@ -285,10 +288,14 @@ impl Backend {
                 if let Some(p) = pass_obscured {
                     e.push(("RCLONE_SFTP_PASS".into(), p.clone()));
                 }
-                // A known_hosts file makes rclone verify the server's host key and
-                // refuse an unknown or changed one, instead of trusting blindly.
-                if let Some(kh) = known_hosts_file {
-                    e.push(("RCLONE_SFTP_KNOWN_HOSTS_FILE".into(), kh.clone()));
+                // Pin the trusted host keys: rclone verifies the server, forces
+                // the host-key algorithm to a trusted type (avoiding the false
+                // "knownhosts: key mismatch" a known_hosts file gives when rclone
+                // negotiates a different key type than the one we stored), and
+                // refuses a changed key. rclone pins at most 16 keys.
+                if !host_keys.is_empty() {
+                    let pinned = host_keys.iter().map(|k| k.trim()).take(16).collect::<Vec<_>>().join(",");
+                    e.push(("RCLONE_SFTP_HOST_KEYS".into(), pinned));
                 }
                 e
             }
@@ -354,13 +361,6 @@ pub fn known_hosts_spec(host: &str, port: u16) -> String {
     } else {
         format!("[{}]:{}", host.to_lowercase(), port)
     }
-}
-
-/// Builds OpenSSH known_hosts file content from trusted `"<keytype> <base64>"`
-/// keys for a host:port. Host keys are public, so this file holds no secret.
-pub fn known_hosts_content(host: &str, port: u16, keys: &[String]) -> String {
-    let spec = known_hosts_spec(host, port);
-    keys.iter().map(|k| format!("{spec} {}\n", k.trim())).collect()
 }
 
 /// Builds the `rclone mount` command line and environment. The returned `args`
@@ -1187,7 +1187,7 @@ mod tests {
                 user: "root".into(),
                 pass_obscured: pass,
                 key_file: key,
-                known_hosts_file: None,
+                host_keys: vec![],
             },
             target: MountTarget::Path(PathBuf::from("/data/mounts/web")),
             options: VfsOptions::default(),
@@ -1208,19 +1208,7 @@ mod tests {
     }
 
     #[test]
-    fn known_hosts_content_formats_openssh_lines() {
-        assert_eq!(
-            known_hosts_content("Example.com", 22, &["ssh-ed25519 AAAAKEY".into()]),
-            "example.com ssh-ed25519 AAAAKEY\n"
-        );
-        assert_eq!(
-            known_hosts_content("h", 2222, &["ssh-rsa AAAA".into(), "ssh-ed25519 BBBB".into()]),
-            "[h]:2222 ssh-rsa AAAA\n[h]:2222 ssh-ed25519 BBBB\n"
-        );
-    }
-
-    #[test]
-    fn sftp_known_hosts_file_goes_to_env() {
+    fn sftp_host_keys_are_pinned_in_env_not_args() {
         let spec = MountSpec {
             id: "m1".into(),
             session_id: "s1".into(),
@@ -1231,18 +1219,27 @@ mod tests {
                 user: "root".into(),
                 pass_obscured: Some(obscure("hunter2")),
                 key_file: None,
-                known_hosts_file: Some("/data/mounts/known_hosts/example.com_22".into()),
+                host_keys: vec!["ssh-ed25519 AAAAKEY".into(), "ssh-rsa BBBB".into()],
             },
             target: MountTarget::Path(PathBuf::from("/data/mounts/web")),
             options: VfsOptions::default(),
             cache_dir: PathBuf::from("/data/cache/mounts"),
         };
         let (args, env) = build_command(&spec);
+        // Pinned as a comma-separated RCLONE_SFTP_HOST_KEYS value, not a file.
         assert!(env
             .iter()
-            .any(|(k, v)| k == "RCLONE_SFTP_KNOWN_HOSTS_FILE" && v == "/data/mounts/known_hosts/example.com_22"));
-        // The path is not passed on the command line.
-        assert!(!args.iter().any(|a| a.contains("known_hosts")));
+            .any(|(k, v)| k == "RCLONE_SFTP_HOST_KEYS" && v == "ssh-ed25519 AAAAKEY,ssh-rsa BBBB"));
+        assert!(!env.iter().any(|(k, _)| k == "RCLONE_SFTP_KNOWN_HOSTS_FILE"));
+        // Host keys are not passed on the command line.
+        assert!(!args.iter().any(|a| a.contains("ssh-ed25519") || a.contains("HOST_KEYS")));
+    }
+
+    #[test]
+    fn sftp_without_host_keys_pins_nothing() {
+        let spec = sftp_spec(Some(obscure("x")), None);
+        let (_, env) = build_command(&spec);
+        assert!(!env.iter().any(|(k, _)| k == "RCLONE_SFTP_HOST_KEYS"));
     }
 
     #[test]
@@ -1441,7 +1438,7 @@ ccdd1111111111111111111111111111111111111111111111111111111111ee  rclone-v1.65.0
             user: "u".into(),
             pass_obscured: Some("OBSCURED".into()),
             key_file: None,
-            known_hosts_file: None,
+            host_keys: vec![],
         };
         assert_eq!(sftp.secret_values(), vec!["OBSCURED".to_string()]);
         let s3 = Backend::S3 {
