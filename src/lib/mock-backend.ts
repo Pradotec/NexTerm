@@ -372,6 +372,25 @@ const handlers: Record<string, Handler> = {
   },
   open_logs_folder: () => undefined,
   list_session_logs: () => [],
+  open_app_logs_folder: () => undefined,
+  read_app_log: () => ({
+    name: "nexterm.log.2026-12-29",
+    content:
+      "2026-12-29T09:12:44Z  INFO opening database path=/preview/nexterm.db\n" +
+      "2026-12-29T09:12:45Z  INFO history retention applied pruned=3\n" +
+      "2026-12-29T09:13:01Z  WARN automatic backup skipped: nothing changed\n",
+  }),
+  copy_diagnostics: () =>
+    [
+      "NexTerm diagnostics",
+      `version: ${MOCK_APP_VERSION}`,
+      "os: preview ",
+      "app log dir: (preview)/logs",
+      "vault: Preview (in-memory)",
+      "",
+      "--- nexterm.log.2026-12-29 (last 64 KiB) ---",
+      "2026-12-29T09:12:44Z  INFO opening database",
+    ].join("\n") + "\n",
   open_local_terminal: ({ onEvent }) => mockTerminal(onEvent, "Preview shell"),
   connect_ssh: ({ onEvent }) => {
     if (!demoMode) fail("ssh", "SSH connections are only available in the NexTerm desktop application");

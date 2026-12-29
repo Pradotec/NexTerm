@@ -37,12 +37,6 @@ use crate::security::file_vault::FileSecretStore;
 use crate::security::secrets::{MemorySecretStore, OsSecretStore, SecretStore};
 use crate::state::{AppPaths, AppState};
 
-fn init_tracing() {
-    use tracing_subscriber::{fmt, EnvFilter};
-    let filter = EnvFilter::try_from_env("NEXTERM_LOG").unwrap_or_else(|_| EnvFilter::new("info,russh=warn,sqlx=warn"));
-    let _ = fmt().with_env_filter(filter).with_target(false).try_init();
-}
-
 /// Probes the OS vault once at startup; falls back to an encrypted file vault
 /// (master password) when no keyring service is available. `NEXTERM_VAULT=file`
 /// forces the file vault.
@@ -67,8 +61,6 @@ fn select_vault(data_dir: std::path::PathBuf) -> Arc<dyn SecretStore> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    init_tracing();
-
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             if let Some(w) = app.get_webview_window("main") {
@@ -91,6 +83,12 @@ pub fn run() {
             let data_dir = app.path().app_data_dir()?;
             let log_dir = app.path().app_log_dir().unwrap_or_else(|_| data_dir.join("logs"));
             std::fs::create_dir_all(&data_dir)?;
+            // Initialise tracing now that the log dir is known: runtime logs go to
+            // both stdout (dev) and a daily-rolling file in `log_dir`, so they
+            // survive in the packaged GUI, which has no console. Then trim old
+            // daily files so the folder does not grow forever.
+            logging::init_tracing(&log_dir);
+            logging::prune_logs(&log_dir, logging::LOG_KEEP_DAYS);
             logging::install_crash_handler(log_dir.clone(), app.package_info().version.to_string());
             let database = data_dir.join("nexterm.db");
             match database::backup::apply_pending_restore(&database) {
@@ -260,6 +258,9 @@ pub fn run() {
             commands::system::list_shells,
             commands::logs::open_logs_folder,
             commands::logs::list_session_logs,
+            commands::logs::open_app_logs_folder,
+            commands::logs::read_app_log,
+            commands::logs::copy_diagnostics,
             commands::terminal::open_local_terminal,
             commands::terminal::connect_ssh,
             commands::terminal::test_ssh_connection,

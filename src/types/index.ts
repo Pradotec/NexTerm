@@ -87,6 +87,14 @@ export interface SessionLogFile {
   modified: string | null;
 }
 
+/** Tail of the newest app runtime log file (see read_app_log). */
+export interface AppLogTail {
+  /** The log file name, or null when no log file exists yet. */
+  name: string | null;
+  /** The last bytes of the file as text; empty when no log file exists. */
+  content: string;
+}
+
 export interface Session {
   id: string;
   name: string;

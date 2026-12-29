@@ -44,6 +44,9 @@ thiserror = "2"
 anyhow = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+# Non-blocking, daily-rolling log files written to the app log dir, so runtime
+# logs survive in the packaged GUI (no console). See `logging::init_tracing`.
+tracing-appender = "0.2"
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
 portable-pty = "0.9"
 russh = "0.66"

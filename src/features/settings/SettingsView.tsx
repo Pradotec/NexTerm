@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { toast } from "sonner";
-import { Info, Keyboard, Palette, Plug, Shield, SquareTerminal, HardDrive, Wrench } from "lucide-react";
+import { Info, Keyboard, Palette, Plug, Shield, SquareTerminal, HardDrive, Wrench, ScrollText } from "lucide-react";
 import { useSetting, useSettings, type Settings } from "@/stores/settings";
 import { useAppInfo, useShells } from "@/hooks/useData";
 import { Input, Select } from "@/components/ui/input";
@@ -17,9 +17,10 @@ import { api } from "@/lib/ipc";
 import { errorMessage } from "@/lib/errors";
 import { writeClipboard } from "@/lib/clipboard";
 import { BackupSettings, FullBackupSettings, UpdateCheck } from "@/features/maintenance/Maintenance";
+import { DiagnosticsSettings } from "./Diagnostics";
 import { useT, type MessageKey } from "@/lib/i18n";
 
-type SectionId = "appearance" | "terminal" | "connections" | "security" | "storage" | "shortcuts" | "advanced" | "about";
+type SectionId = "appearance" | "terminal" | "connections" | "security" | "storage" | "shortcuts" | "diagnostics" | "advanced" | "about";
 
 const SECTIONS: { id: SectionId; labelKey: MessageKey; icon: React.ReactNode }[] = [
   { id: "appearance", labelKey: "settings.section.appearance", icon: <Palette /> },
@@ -28,6 +29,7 @@ const SECTIONS: { id: SectionId; labelKey: MessageKey; icon: React.ReactNode }[]
   { id: "security", labelKey: "settings.section.security", icon: <Shield /> },
   { id: "storage", labelKey: "settings.section.storage", icon: <HardDrive /> },
   { id: "shortcuts", labelKey: "settings.section.shortcuts", icon: <Keyboard /> },
+  { id: "diagnostics", labelKey: "settings.section.diagnostics", icon: <ScrollText /> },
   { id: "advanced", labelKey: "settings.section.advanced", icon: <Wrench /> },
   { id: "about", labelKey: "settings.section.about", icon: <Info /> },
 ];
@@ -370,6 +372,8 @@ export function SettingsView() {
           )}
 
           {section === "shortcuts" && <ShortcutEditor />}
+
+          {section === "diagnostics" && <DiagnosticsSettings />}
 
           {section === "advanced" && (
             <>

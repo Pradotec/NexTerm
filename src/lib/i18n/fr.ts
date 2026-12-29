@@ -331,6 +331,7 @@ export const fr: Record<MessageKey, string> = {
   "settings.section.security": "Sécurité",
   "settings.section.storage": "Stockage",
   "settings.section.shortcuts": "Raccourcis clavier",
+  "settings.section.diagnostics": "Diagnostic",
   "settings.section.advanced": "Avancé",
   "settings.section.about": "À propos",
 
@@ -469,6 +470,25 @@ export const fr: Record<MessageKey, string> = {
   "settings.advanced.resetDone": "Paramètres réinitialisés",
 
   // About section
+  // Section Diagnostic
+  "settings.diagnostics.intro":
+    "Rassemblez les journaux pour signaler un problème. Rien n'est envoyé — tout reste sur cet ordinateur.",
+  "settings.diagnostics.copy": "Copier le diagnostic",
+  "settings.diagnostics.copyHint":
+    "Version de l'application, infos système et la fin du dernier journal, prêts à coller dans un rapport de bogue.",
+  "settings.diagnostics.copied": "Diagnostic copié dans le presse-papiers",
+  "settings.diagnostics.open": "Ouvrir le dossier",
+  "settings.diagnostics.openAppLogs": "Journaux de l'application",
+  "settings.diagnostics.openAppLogsHint": "Journaux d'exécution et rapports de plantage écrits par l'application.",
+  "settings.diagnostics.openSessionLogs": "Journaux de session",
+  "settings.diagnostics.openSessionLogsHint": "Sortie des sessions de terminal enregistrées.",
+  "settings.diagnostics.logViewer": "Journal de l'application",
+  "settings.diagnostics.showLog": "Ouvrir la visionneuse de journaux",
+  "settings.diagnostics.refresh": "Actualiser",
+  "settings.diagnostics.copyLog": "Copier",
+  "settings.diagnostics.logCopied": "Journal copié dans le presse-papiers",
+  "settings.diagnostics.empty": "Aucun fichier journal pour l'instant.",
+
   "settings.about.platform": "Plateforme : {os} {arch}",
   "settings.about.logs": "Journaux et rapports de plantage : {dir}",
 

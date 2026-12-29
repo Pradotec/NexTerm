@@ -328,6 +328,7 @@ export const en = {
   "settings.section.security": "Security",
   "settings.section.storage": "Storage",
   "settings.section.shortcuts": "Keyboard shortcuts",
+  "settings.section.diagnostics": "Diagnostics",
   "settings.section.advanced": "Advanced",
   "settings.section.about": "About",
 
@@ -459,6 +460,25 @@ export const en = {
   "settings.advanced.confirmResetMessage":
     "Settings return to their defaults. Sessions and credentials are not affected.",
   "settings.advanced.resetDone": "Settings reset",
+
+  // Diagnostics section
+  "settings.diagnostics.intro":
+    "Collect logs to report a problem. Nothing is uploaded — everything stays on this computer.",
+  "settings.diagnostics.copy": "Copy diagnostics",
+  "settings.diagnostics.copyHint":
+    "App version, system info and the end of the latest log, ready to paste into a bug report.",
+  "settings.diagnostics.copied": "Diagnostics copied to the clipboard",
+  "settings.diagnostics.open": "Open folder",
+  "settings.diagnostics.openAppLogs": "Application logs",
+  "settings.diagnostics.openAppLogsHint": "Runtime logs and crash reports written by the app.",
+  "settings.diagnostics.openSessionLogs": "Session logs",
+  "settings.diagnostics.openSessionLogsHint": "Recorded terminal session output.",
+  "settings.diagnostics.logViewer": "Application log",
+  "settings.diagnostics.showLog": "Open log viewer",
+  "settings.diagnostics.refresh": "Refresh",
+  "settings.diagnostics.copyLog": "Copy",
+  "settings.diagnostics.logCopied": "Log copied to the clipboard",
+  "settings.diagnostics.empty": "No log file yet.",
 
   // About section
   "settings.about.platform": "Platform: {os} {arch}",
