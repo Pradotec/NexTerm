@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { api } from "@/lib/ipc";
 import { mockState, resetMockBackend } from "@/lib/mock-backend";
 import { toolState } from "@/lib/mock-tools";
 import { emptySessionInput } from "@/lib/sessions";
@@ -128,6 +129,40 @@ describe("MountsView", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Copy error" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(longError));
+  });
+
+  it("retries and dismisses a failed mount", async () => {
+    useMountStatus.setState({
+      statuses: {
+        m1: {
+          id: "m1",
+          sessionId: "s1",
+          sessionName: "sftp-box",
+          state: "error",
+          target: "Z:",
+          pid: null,
+          startedAt: null,
+          error: "rclone mount failed: connection reset",
+        },
+      },
+      subscribed: true,
+    });
+    const remount = vi.spyOn(api, "remount").mockResolvedValue(undefined as never);
+    const unmount = vi.spyOn(api, "unmount").mockResolvedValue(undefined);
+
+    wrap(<MountsView />);
+
+    // A failed row offers Retry...
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    await userEvent.click(retry);
+    expect(remount).toHaveBeenCalledWith("m1");
+
+    // ...and a working Stop/Dismiss that clears it (no detach prompt on error).
+    await userEvent.click(screen.getByLabelText(/Dismiss sftp-box/));
+    expect(unmount).toHaveBeenCalledWith("m1");
+
+    remount.mockRestore();
+    unmount.mockRestore();
   });
 
   it("unmounts a mounted drive", async () => {

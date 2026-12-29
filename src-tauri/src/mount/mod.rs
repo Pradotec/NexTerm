@@ -650,6 +650,12 @@ struct Running {
 pub struct MountManager {
     running: Arc<Mutex<HashMap<String, Running>>>,
     status: Arc<Mutex<HashMap<String, MountStatus>>>,
+    /// The [`MountSpec`] each mount was started from, retained so a failed or
+    /// stopped mount can be re-armed ([`MountManager::remount`]) without
+    /// re-prompting for secrets (the spec already carries the obscured
+    /// password / key path). Populated when a mount starts, KEPT when it errors
+    /// (so retry is possible), and removed only on an intentional unmount/clear.
+    specs: Arc<Mutex<HashMap<String, MountSpec>>>,
     subscriber: Arc<Mutex<Option<Channel<MountStatus>>>>,
 }
 
@@ -778,6 +784,9 @@ impl MountManager {
             error: None,
         };
         self.set(status.clone());
+
+        // Retain the spec so a later failure can be retried without re-prompting.
+        self.specs.lock().unwrap().insert(spec.id.clone(), spec.clone());
 
         let intentional = Arc::new(AtomicBool::new(false));
         let stop = Arc::new(Notify::new());
@@ -957,9 +966,28 @@ impl MountManager {
         });
     }
 
-    /// Unmounts a tracked mount: marks it intentional (so the supervisor does not
-    /// retry), wakes the supervisor, and on Unix runs `fusermount -u` / `umount`
-    /// so the kernel releases the mountpoint cleanly.
+    /// The retained [`MountSpec`] for a mount id, if any. Present for every mount
+    /// that is running, reconnecting or sitting in a terminal `Error` state, so a
+    /// retry can re-arm it without re-prompting; absent after an intentional
+    /// unmount/clear, or when the app was restarted (nothing to retry from).
+    pub fn retained_spec(&self, id: &str) -> Option<MountSpec> {
+        self.specs.lock().unwrap().get(id).cloned()
+    }
+
+    /// Stops a running mount, or clears a non-running (terminal `Error`/
+    /// `Unmounted`) one.
+    ///
+    /// * **Running** (including `Reconnecting`): marks it intentional (so the
+    ///   supervisor does not retry), wakes the supervisor, and on Unix runs
+    ///   `fusermount -u` / `umount` so the kernel releases the mountpoint cleanly.
+    /// * **Not running but still shown** (an errored or already-unmounted row the
+    ///   supervisor removed from `running` but left in `status`): treats this as a
+    ///   "clear/dismiss" — drops the retained spec, broadcasts a final `Unmounted`
+    ///   state so the UI row disappears, and removes the row from `status`.
+    ///
+    /// Either way the retained spec is dropped (an intentional stop is not
+    /// retried), and `Ok(())` is returned when the id was known. Only a genuinely
+    /// unknown id yields `NotFound`.
     pub async fn unmount(&self, id: &str) -> AppResult<()> {
         let target = {
             let guard = self.running.lock().unwrap();
@@ -972,15 +1000,32 @@ impl MountManager {
                 None => None,
             }
         };
-        let Some(target) = target else {
-            return Err(AppError::NotFound(format!("no active mount '{id}'")));
-        };
-        // On Unix, ask the kernel to detach the mountpoint (kill alone can leave
-        // a stale "Transport endpoint is not connected" mount).
-        if let MountTarget::Path(p) = &target {
-            unmount_path(p).await;
+        // An intentional stop is never retried: forget the spec on either path.
+        self.specs.lock().unwrap().remove(id);
+
+        if let Some(target) = target {
+            // On Unix, ask the kernel to detach the mountpoint (kill alone can
+            // leave a stale "Transport endpoint is not connected" mount). The
+            // supervisor records the Unmounted state and drops it from `running`.
+            if let MountTarget::Path(p) = &target {
+                unmount_path(p).await;
+            }
+            return Ok(());
         }
-        Ok(())
+
+        // Not running. If it is a known (terminal) row, clear/dismiss it; the
+        // broadcast of the final Unmounted state makes the UI row disappear.
+        if self.status.lock().unwrap().contains_key(id) {
+            self.update(id, |s| {
+                s.state = MountState::Unmounted;
+                s.pid = None;
+                s.error = None;
+            });
+            self.status.lock().unwrap().remove(id);
+            return Ok(());
+        }
+
+        Err(AppError::NotFound(format!("no active mount '{id}'")))
     }
 
     /// Unmounts everything (called at app exit).
@@ -1002,6 +1047,7 @@ impl MountManager {
 
     pub fn forget(&self, id: &str) {
         self.status.lock().unwrap().remove(id);
+        self.specs.lock().unwrap().remove(id);
     }
 }
 
@@ -1227,9 +1273,7 @@ mod tests {
         };
         let (args, env) = build_command(&spec);
         // Pinned as a comma-separated RCLONE_SFTP_HOST_KEYS value, not a file.
-        assert!(env
-            .iter()
-            .any(|(k, v)| k == "RCLONE_SFTP_HOST_KEYS" && v == "ssh-ed25519 AAAAKEY,ssh-rsa BBBB"));
+        assert!(env.iter().any(|(k, v)| k == "RCLONE_SFTP_HOST_KEYS" && v == "ssh-ed25519 AAAAKEY,ssh-rsa BBBB"));
         assert!(!env.iter().any(|(k, _)| k == "RCLONE_SFTP_KNOWN_HOSTS_FILE"));
         // Host keys are not passed on the command line.
         assert!(!args.iter().any(|a| a.contains("ssh-ed25519") || a.contains("HOST_KEYS")));
@@ -1514,6 +1558,80 @@ ccdd1111111111111111111111111111111111111111111111111111111111ee  rclone-v1.65.0
         assert!(mounts.join("known_hosts").join("h_22").exists(), "known_hosts must be preserved");
         assert!(mounts.join("has-files").exists(), "a non-empty dir is left intact");
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    // --- registry: clear/retry bookkeeping (no rclone spawned) -------------
+
+    fn error_status(spec: &MountSpec, msg: &str) -> MountStatus {
+        MountStatus {
+            id: spec.id.clone(),
+            session_id: spec.session_id.clone(),
+            session_name: spec.session_name.clone(),
+            state: MountState::Error,
+            target: spec.target.display(),
+            pid: None,
+            started_at: None,
+            error: Some(msg.into()),
+        }
+    }
+
+    /// A terminal error leaves the row in `status` and drops it from `running`,
+    /// but KEEPS the retained spec so a retry can re-arm without re-prompting.
+    #[test]
+    fn finish_error_keeps_retained_spec_for_retry() {
+        let mgr = MountManager::default();
+        let spec = sftp_spec(Some(obscure("x")), None);
+        let id = spec.id.clone();
+        // Simulate a live mount: spec retained, present in running + status.
+        mgr.specs.lock().unwrap().insert(id.clone(), spec.clone());
+        mgr.running.lock().unwrap().insert(
+            id.clone(),
+            Running {
+                intentional: Arc::new(AtomicBool::new(false)),
+                stop: Arc::new(Notify::new()),
+                target: spec.target.clone(),
+            },
+        );
+        let mut mounting = error_status(&spec, "");
+        mounting.state = MountState::Mounting;
+        mgr.set(mounting);
+
+        mgr.finish_error(&id, "rclone exited unexpectedly".into());
+
+        // Dropped from running, terminal Error row remains, spec retained.
+        assert!(!mgr.is_mounted(&id));
+        let row = mgr.statuses().into_iter().find(|s| s.id == id).unwrap();
+        assert_eq!(row.state, MountState::Error);
+        assert_eq!(row.error.as_deref(), Some("rclone exited unexpectedly"));
+        assert!(mgr.retained_spec(&id).is_some(), "spec must be retained for retry");
+    }
+
+    /// `unmount` on an id present ONLY in `status` (an Error row the supervisor
+    /// already removed from `running`) must clear the row and return Ok — not
+    /// NotFound — and drop the retained spec.
+    #[tokio::test]
+    async fn unmount_clears_errored_row_and_drops_spec() {
+        let mgr = MountManager::default();
+        let spec = sftp_spec(Some(obscure("x")), None);
+        let id = spec.id.clone();
+        // Terminal Error state: not in `running`, but in `status` with a spec.
+        mgr.specs.lock().unwrap().insert(id.clone(), spec.clone());
+        mgr.set(error_status(&spec, "auth failed"));
+        assert!(!mgr.is_mounted(&id));
+
+        mgr.unmount(&id).await.expect("clearing an errored row must succeed");
+
+        // Row gone from status, spec dropped.
+        assert!(mgr.statuses().into_iter().all(|s| s.id != id), "errored row should be cleared");
+        assert!(mgr.retained_spec(&id).is_none(), "spec must be dropped on clear");
+    }
+
+    /// `unmount` on a genuinely unknown id still reports NotFound.
+    #[tokio::test]
+    async fn unmount_unknown_id_is_not_found() {
+        let mgr = MountManager::default();
+        let err = mgr.unmount("does-not-exist").await.unwrap_err();
+        assert!(matches!(err, AppError::NotFound(_)), "expected NotFound, got {err:?}");
     }
 
     #[test]

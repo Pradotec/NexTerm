@@ -1369,6 +1369,8 @@ export const fr: Record<MessageKey, string> = {
   "mounts.open": "Ouvrir",
   "mounts.unmount": "Démonter",
   "mounts.unmountAria": "Démonter {name}",
+  "mounts.retry": "Relancer",
+  "mounts.dismissAria": "Supprimer {name}",
   "mounts.unmountConfirmTitle": "Démonter {name} ?",
   "mounts.unmountConfirmMsg": "Le lecteur sera détaché. Les écritures en cours sont d’abord vidées.",
   "mounts.mountTitle": "Monter {name}",

@@ -1350,6 +1350,8 @@ export const en = {
   "mounts.open": "Open",
   "mounts.unmount": "Unmount",
   "mounts.unmountAria": "Unmount {name}",
+  "mounts.retry": "Retry",
+  "mounts.dismissAria": "Dismiss {name}",
   "mounts.unmountConfirmTitle": "Unmount {name}?",
   "mounts.unmountConfirmMsg": "The drive will be detached. In-flight writes are flushed first.",
   "mounts.mountTitle": "Mount {name}",

@@ -5,6 +5,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Mount stop/retry:** a failed (Error) drive can now be dismissed, and any failed or stopped mount can be retried in place from the Mounted Drives list — no need to re-enter the password.
+
 ### Fixed
 - **Mount "key mismatch":** mounting an SFTP session as a drive could fail with `knownhosts: key mismatch` when rclone negotiated a different host-key type than the one trusted over SSH. The mount now pins the trusted host keys directly (rclone restricts the host-key algorithm to a trusted type), so it connects while still refusing a genuinely changed key.
 

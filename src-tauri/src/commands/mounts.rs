@@ -175,6 +175,52 @@ pub async fn unmount(state: State<'_, AppState>, mount_id: String) -> AppResult<
     Ok(())
 }
 
+/// Retries a previously failed (or stopped) mount, re-arming it from the spec
+/// the registry retained — no re-prompt is needed because the spec already
+/// carries the obscured secret / key path.
+///
+/// The original mount id is reused, so the existing `Error` row is replaced in
+/// place (not duplicated) and a FRESH attempt budget begins (the supervisor
+/// started here has its own `intentional=false` flag). If nothing was retained
+/// (e.g. the app was restarted since), a clear error asks the user to mount the
+/// session again. If the mount is somehow already active, remounting is refused
+/// rather than double-arming the same id.
+#[tauri::command]
+pub async fn remount(state: State<'_, AppState>, mount_id: String) -> AppResult<MountStatus> {
+    let spec = state.mounts.retained_spec(&mount_id).ok_or_else(|| {
+        AppError::NotFound("nothing to retry for this drive — mount the session again from the sessions list".into())
+    })?;
+
+    // Double-arm guard: never spawn a second rclone child for a live id.
+    if state.mounts.is_mounted(&mount_id) {
+        return Err(AppError::Validation("this drive is already active".into()));
+    }
+
+    // Dependencies must still be present.
+    let deps = mount_dependencies(state.clone()).await?;
+    let Some(rclone) = deps.rclone.as_ref() else {
+        return Err(AppError::Validation(
+            "rclone is required to mount a drive — install it or use the Download rclone button".into(),
+        ));
+    };
+    if !deps.driver_present {
+        return Err(AppError::Validation(format!(
+            "the {} filesystem driver is required to mount a drive",
+            deps.driver_name
+        )));
+    }
+
+    let session_id = spec.session_id.clone();
+    let session_name = spec.session_name.clone();
+    let rclone_path = std::path::PathBuf::from(&rclone.path);
+    // Re-arm through the exact same path the initial mount uses, reusing the id.
+    let status = state.mounts.mount(&rclone_path, spec)?;
+    tracing::info!(mount = %status.id, target = %status.target, "mount retried");
+    let _ =
+        state.db.log_activity("system", Some(&session_id), &format!("Remounted '{session_name}'"), None, "info").await;
+    Ok(status)
+}
+
 /// Opens a mounted drive in the OS file manager.
 #[tauri::command]
 pub fn mount_reveal(state: State<'_, AppState>, mount_id: String) -> AppResult<()> {

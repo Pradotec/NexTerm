@@ -333,6 +333,7 @@ export const api = {
     options: MountOptions | null,
   ) => call<MountStatus>("mount_session", { sessionId, secret, options }),
   unmount: (mountId: string) => call<void>("unmount", { mountId }),
+  remount: (mountId: string) => call<MountStatus>("remount", { mountId }),
   mountReveal: (mountId: string) => call<void>("mount_reveal", { mountId }),
   async mountsSubscribe(onEvent: (s: MountStatus) => void) {
     const onEventChannel = await createChannel<MountStatus>(onEvent);

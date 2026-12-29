@@ -7,6 +7,7 @@ import {
   ExternalLink,
   HardDrive,
   Plus,
+  RotateCw,
   SlidersHorizontal,
   Square,
   TriangleAlert,
@@ -317,7 +318,9 @@ export function MountsView() {
   const active = list.filter((s) => s.state === "mounting" || s.state === "mounted").length;
 
   const doUnmount = async (m: MountStatus) => {
+    // A failed row has nothing attached — dismiss it without the detach prompt.
     if (
+      m.state !== "error" &&
       !(await confirmDialog({
         title: t("mounts.unmountConfirmTitle", { name: m.sessionName }),
         message: t("mounts.unmountConfirmMsg"),
@@ -327,6 +330,14 @@ export function MountsView() {
       return;
     try {
       await api.unmount(m.id);
+    } catch (e) {
+      toast.error(toAppError(e).message);
+    }
+  };
+
+  const doRetry = async (m: MountStatus) => {
+    try {
+      await api.remount(m.id);
     } catch (e) {
       toast.error(toAppError(e).message);
     }
@@ -406,16 +417,23 @@ export function MountsView() {
                           <ExternalLink /> {t("mounts.open")}
                         </Button>
                       )}
-                      {(m.state === "mounted" || m.state === "mounting") && (
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          aria-label={t("mounts.unmountAria", { name: m.sessionName })}
-                          onClick={() => doUnmount(m)}
-                        >
-                          <Square />
+                      {m.state === "error" && (
+                        <Button size="sm" variant="ghost" onClick={() => doRetry(m)}>
+                          <RotateCw /> {t("mounts.retry")}
                         </Button>
                       )}
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        aria-label={
+                          m.state === "error"
+                            ? t("mounts.dismissAria", { name: m.sessionName })
+                            : t("mounts.unmountAria", { name: m.sessionName })
+                        }
+                        onClick={() => doUnmount(m)}
+                      >
+                        <Square />
+                      </Button>
                     </td>
                   </tr>
                 ))}

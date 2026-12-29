@@ -210,6 +210,8 @@ export function toolHandlers(sessions: () => Session[]): Record<string, Handler>
       return status;
     },
     unmount: ({ mountId }) => {
+      // Works for any tracked row — including a terminal "error" row — so a
+      // failed mount can be dismissed. Never throws on an unknown id.
       const m = toolState.mounts[mountId];
       if (m) {
         m.state = "unmounted";
@@ -217,6 +219,26 @@ export function toolHandlers(sessions: () => Session[]): Record<string, Handler>
         mountSub?.onmessage(m);
         delete toolState.mounts[mountId];
       }
+    },
+    remount: ({ mountId }) => {
+      // Re-arm a failed/stopped row in place: flip it back to mounting, then
+      // mounted. Keeps the same id so the row is replaced, not duplicated.
+      // Never throws (a missing row is a no-op) so previews/tests stay green.
+      const m = toolState.mounts[mountId];
+      if (!m) return undefined;
+      m.state = "mounting";
+      m.pid = 4321;
+      m.error = null;
+      m.startedAt = now();
+      mountSub?.onmessage(m);
+      setTimeout(() => {
+        const cur = toolState.mounts[mountId];
+        if (cur) {
+          cur.state = "mounted";
+          mountSub?.onmessage(cur);
+        }
+      }, 20);
+      return { ...m };
     },
     mount_reveal: () => undefined,
 
