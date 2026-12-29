@@ -156,6 +156,10 @@ export function OnboardingHost() {
 /** Headline items per version — a small hardcoded list, NOT parsed from the
  *  CHANGELOG at runtime. Add a new entry when bumping the version. */
 const WHATS_NEW: Record<string, MessageKey[]> = {
+  "0.9.2": [
+    "whatsnew.v092.diagnostics",
+    "whatsnew.v092.s3resume",
+  ],
   "0.9.1": [
     "whatsnew.v091.mountFix",
     "whatsnew.v091.mountControls",

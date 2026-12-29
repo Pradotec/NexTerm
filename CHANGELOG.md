@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.9.2] — 2026-12-29
+
 ### Added
 - **Logs & diagnostics:** runtime logs are now written to a daily-rolling file in the app log folder (previously they were lost in the packaged app). A new Settings → Diagnostics panel shows the log in-app, opens the log folders, and offers **Copy diagnostics** (version, OS, recent logs + last crash report) to paste into a bug report.
 - **S3 upload resume:** a large multipart S3 upload interrupted by a crash or app restart now resumes from the parts already uploaded instead of starting over; a changed file or a dead server-side upload restarts cleanly.

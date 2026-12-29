@@ -2006,6 +2006,8 @@ export const en = {
   "whatsnew.intro": "Here are the headline changes.",
   "whatsnew.gotIt": "Got it",
   "whatsnew.dismiss": "Dismiss",
+  "whatsnew.v092.diagnostics": "Settings \u2192 Diagnostics: view logs and copy a report",
+  "whatsnew.v092.s3resume": "Interrupted S3 uploads resume after a restart",
   "whatsnew.v091.mountFix": "Mounting a drive no longer fails with \"key mismatch\"",
   "whatsnew.v091.mountControls": "Stop or retry a failed drive from the list",
   "whatsnew.v091.fullColors": "Output coloring now covers paths, emails, MAC and sizes",

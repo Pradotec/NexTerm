@@ -2036,6 +2036,8 @@ export const fr: Record<MessageKey, string> = {
   "whatsnew.intro": "Voici les principaux changements.",
   "whatsnew.gotIt": "Compris",
   "whatsnew.dismiss": "Fermer",
+  "whatsnew.v092.diagnostics": "Param\u00e8tres \u2192 Diagnostic : voir les journaux et copier un rapport",
+  "whatsnew.v092.s3resume": "Les envois S3 interrompus reprennent apr\u00e8s un red\u00e9marrage",
   "whatsnew.v091.mountFix": "Le montage d'un lecteur n'\u00e9choue plus avec \u00ab key mismatch \u00bb",
   "whatsnew.v091.mountControls": "Arr\u00eater ou relancer un lecteur en \u00e9chec depuis la liste",
   "whatsnew.v091.fullColors": "La coloration couvre chemins, e-mails, MAC et tailles",
