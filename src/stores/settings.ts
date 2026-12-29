@@ -111,7 +111,7 @@ export const DEFAULT_SETTINGS: Settings = {
   "terminal.copyOnSelect": true,
   "terminal.rightClickPaste": true,
   "terminal.ctrlVPaste": true,
-  "terminal.highlightOutput": false,
+  "terminal.highlightOutput": true,
   "terminal.defaultShell": "",
   "terminal.defaultTerminalType": "xterm-256color",
   "terminal.serverStatusBar": true,

@@ -1984,6 +1984,8 @@ export const en = {
   "whatsnew.intro": "Here are the headline changes.",
   "whatsnew.gotIt": "Got it",
   "whatsnew.dismiss": "Dismiss",
+  "whatsnew.v090.mouseCopyPaste": "Select to copy, right-click to paste (PuTTY-style)",
+  "whatsnew.v090.outputColors": "Terminal output colours IPs, dates and URLs",
   "whatsnew.v080.popout": "Open a session in its own window (multi-monitor)",
   "whatsnew.v080.timon": "New warm \"Timon\" design (dark & light)",
   "whatsnew.v080.tunnelReconnect": "Tunnels auto-reconnect when the link drops",

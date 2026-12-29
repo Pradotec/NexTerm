@@ -2014,6 +2014,8 @@ export const fr: Record<MessageKey, string> = {
   "whatsnew.intro": "Voici les principaux changements.",
   "whatsnew.gotIt": "Compris",
   "whatsnew.dismiss": "Fermer",
+  "whatsnew.v090.mouseCopyPaste": "S\u00e9lectionner pour copier, clic droit pour coller (style PuTTY)",
+  "whatsnew.v090.outputColors": "La sortie du terminal colore les IP, dates et URL",
   "whatsnew.v080.popout": "Ouvrir une session dans sa propre fen\u00eatre (multi-\u00e9cran)",
   "whatsnew.v080.timon": "Nouveau design chaleureux \u00ab Timon \u00bb (sombre et clair)",
   "whatsnew.v080.tunnelReconnect": "Les tunnels se reconnectent automatiquement en cas de coupure",
