@@ -2036,6 +2036,7 @@ export const fr: Record<MessageKey, string> = {
   "whatsnew.intro": "Voici les principaux changements.",
   "whatsnew.gotIt": "Compris",
   "whatsnew.dismiss": "Fermer",
+  "whatsnew.v095.mountDiag": "Corrections de montage (plus de fen\u00eatre console sur Windows) + logs rclone dans le diagnostic",
   "whatsnew.v093.newIcon": "Une nouvelle ic\u00f4ne d'application",
   "whatsnew.v092.diagnostics": "Param\u00e8tres \u2192 Diagnostic : voir les journaux et copier un rapport",
   "whatsnew.v092.s3resume": "Les envois S3 interrompus reprennent apr\u00e8s un red\u00e9marrage",

@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.9.5] — 2026-12-29
+
 ### Added
 - **rclone's own log is now captured** into the app log file (NOTICE level, secrets redacted), so a Diagnostics bundle shows exactly what rclone reported when a mounted drive fails or reconnects.
 
