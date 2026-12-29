@@ -223,8 +223,14 @@ export function SettingsView() {
               <Row label={t("settings.terminal.bell")}>
                 <BoolSetting k="terminal.bell" />
               </Row>
-              <Row label={t("settings.terminal.copyOnSelect")}>
+              <Row label={t("settings.terminal.copyOnSelect")} hint={t("settings.terminal.copyOnSelectHint")}>
                 <BoolSetting k="terminal.copyOnSelect" />
+              </Row>
+              <Row label={t("settings.terminal.rightClickPaste")} hint={t("settings.terminal.rightClickPasteHint")}>
+                <BoolSetting k="terminal.rightClickPaste" />
+              </Row>
+              <Row label={t("settings.terminal.ctrlVPaste")} hint={t("settings.terminal.ctrlVPasteHint")}>
+                <BoolSetting k="terminal.ctrlVPaste" />
               </Row>
               <Row label={t("settings.terminal.highlightOutput")} hint={t("settings.terminal.highlightOutputHint")}>
                 <BoolSetting k="terminal.highlightOutput" />

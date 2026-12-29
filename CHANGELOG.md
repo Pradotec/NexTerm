@@ -5,6 +5,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Terminal mouse copy/paste (PuTTY/MobaXterm-style):** selecting text copies it automatically, right-click pastes (Shift+right-click still opens the menu) and Ctrl+V pastes (Cmd+V on macOS). All three are toggles in Settings → Terminal.
+- **Output syntax coloring:** the terminal output highlighter now colorizes IP addresses, dates/times, URLs and numbers (in addition to error/warning/success keywords), MobaXterm-style. Enable it in Settings → Terminal.
+
 ## [0.8.0] — 2026-12-29
 
 ### Added

@@ -371,7 +371,12 @@ export const en = {
   "settings.terminal.webgl": "GPU rendering (WebGL)",
   "settings.terminal.webglHint": "Falls back to the standard renderer automatically. Applies to new terminals.",
   "settings.terminal.bell": "Visual bell",
-  "settings.terminal.copyOnSelect": "Copy on select",
+  "settings.terminal.copyOnSelect": "Copy on selection",
+  "settings.terminal.copyOnSelectHint": "Selecting text with the mouse copies it to the clipboard right away — no Ctrl+C needed.",
+  "settings.terminal.rightClickPaste": "Right-click pastes",
+  "settings.terminal.rightClickPasteHint": "Right-click pastes the clipboard into the terminal. Shift+right-click still opens the menu.",
+  "settings.terminal.ctrlVPaste": "Ctrl+V pastes",
+  "settings.terminal.ctrlVPasteHint": "Paste with Ctrl+V (Cmd+V on macOS). On macOS Ctrl+V still sends ^V to the shell. Ctrl+Shift+V always works.",
   "settings.terminal.highlightOutput": "Highlight output keywords",
   "settings.terminal.highlightOutputHint":
     "Tints error, warning and success keywords in plain text output. Skipped for coloured or interactive programs (vim, htop, ls --color).",

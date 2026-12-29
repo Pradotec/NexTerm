@@ -3,7 +3,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Check, ClipboardCopy, ClipboardPaste, Columns2, Copy, Eraser, FileDown, Grid2x2, Layers, Loader2, Radio, RotateCw, Rows2, Search, Send, Square, TextSelect, X } from "lucide-react";
 import { toast } from "sonner";
 import { useTerminals } from "@/stores/terminals";
+import { useSettings } from "@/stores/settings";
 import { useWorkspace, type TerminalSpec } from "@/stores/workspace";
+import { shouldPasteOnContextMenu } from "./mouseCopyPaste";
 import { BROADCAST_GROUPS, groupColor } from "./broadcast";
 import { qk } from "@/hooks/useData";
 import { ContextMenu } from "@/components/ui/menu";
@@ -64,6 +66,8 @@ export function TerminalView({
   const applyLayoutPreset = useWorkspace((s) => s.applyLayoutPreset);
   const closePane = useWorkspace((s) => s.closePane);
   const paneGroup = useTerminals((s) => s.paneGroups[paneId]);
+  // Read live so toggling the setting applies without reconnecting the pane.
+  const rightClickPaste = useSettings((s) => s.values["terminal.rightClickPaste"]);
   const setPaneGroup = useTerminals((s) => s.setPaneGroup);
   const qc = useQueryClient();
   const [searchOpen, setSearchOpen] = useState(false);
@@ -292,6 +296,15 @@ export function TerminalView({
       <div
         className="relative flex h-full w-full flex-col bg-bg"
         onMouseDown={() => focusPane(tabId, paneId)}
+        // Right-click pastes (PuTTY/MobaXterm style). Capture phase + stopPropagation
+        // so the event never reaches radix's context-menu trigger on this same node;
+        // Shift+right-click falls through and opens the menu as usual.
+        onContextMenuCapture={(e) => {
+          if (!shouldPasteOnContextMenu(rightClickPaste, e.shiftKey)) return;
+          e.preventDefault();
+          e.stopPropagation();
+          session.paste();
+        }}
         data-testid="terminal-pane"
       >
         {showAccent && (

@@ -37,7 +37,12 @@ export interface Settings {
   "terminal.scrollback": number;
   "terminal.webgl": boolean;
   "terminal.bell": boolean;
+  /** Selecting text with the mouse copies it to the clipboard immediately (PuTTY/MobaXterm style). */
   "terminal.copyOnSelect": boolean;
+  /** Right-click pastes the clipboard into the terminal; Shift+right-click still opens the context menu. */
+  "terminal.rightClickPaste": boolean;
+  /** Ctrl+V (Cmd+V on macOS) pastes the clipboard. On macOS Ctrl+V keeps sending ^V to the shell. */
+  "terminal.ctrlVPaste": boolean;
   /** Tint error/warning/success keywords in plain output (skipped for coloured/interactive programs). */
   "terminal.highlightOutput": boolean;
   "terminal.defaultShell": string;
@@ -103,7 +108,9 @@ export const DEFAULT_SETTINGS: Settings = {
   "terminal.scrollback": 10000,
   "terminal.webgl": true,
   "terminal.bell": false,
-  "terminal.copyOnSelect": false,
+  "terminal.copyOnSelect": true,
+  "terminal.rightClickPaste": true,
+  "terminal.ctrlVPaste": true,
   "terminal.highlightOutput": false,
   "terminal.defaultShell": "",
   "terminal.defaultTerminalType": "xterm-256color",

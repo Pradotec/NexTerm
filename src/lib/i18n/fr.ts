@@ -378,6 +378,11 @@ export const fr: Record<MessageKey, string> = {
     "Revient automatiquement au moteur de rendu standard en cas de besoin. S’applique aux nouveaux terminaux.",
   "settings.terminal.bell": "Sonnerie visuelle",
   "settings.terminal.copyOnSelect": "Copier à la sélection",
+  "settings.terminal.copyOnSelectHint": "Sélectionner du texte à la souris le copie aussitôt dans le presse-papiers — sans Ctrl+C.",
+  "settings.terminal.rightClickPaste": "Clic droit pour coller",
+  "settings.terminal.rightClickPasteHint": "Le clic droit colle le presse-papiers dans le terminal. Maj+clic droit ouvre toujours le menu.",
+  "settings.terminal.ctrlVPaste": "Ctrl+V pour coller",
+  "settings.terminal.ctrlVPasteHint": "Coller avec Ctrl+V (Cmd+V sur macOS). Sur macOS, Ctrl+V envoie toujours ^V au shell. Ctrl+Maj+V fonctionne toujours.",
   "settings.terminal.highlightOutput": "Colorer les mots-clés de la sortie",
   "settings.terminal.highlightOutputHint":
     "Colore les mots-clés d’erreur, d’avertissement et de succès dans la sortie en texte brut. Ignoré pour les programmes colorés ou interactifs (vim, htop, ls --color).",

@@ -14,6 +14,8 @@ import { api } from "@/lib/ipc";
 import { toAppError } from "@/lib/errors";
 import { readClipboard, writeClipboard } from "@/lib/clipboard";
 import { findShortcut } from "@/lib/shortcuts";
+import { isMac } from "@/lib/utils";
+import { copyOnSelection, shouldCtrlVPaste } from "./mouseCopyPaste";
 import { t } from "@/lib/i18n";
 import { queryClient } from "@/lib/queryClient";
 import { qk } from "@/hooks/useData";
@@ -117,9 +119,11 @@ export class PaneSession {
       if (useSettings.getState().values["terminal.bell"] && this.term.element)
         this.term.element.animate([{ opacity: 0.6 }, { opacity: 1 }], 150);
     });
+    // Copy-on-select (PuTTY/MobaXterm): a non-empty selection is copied to the
+    // clipboard when it settles. The setting is read live so toggling applies at
+    // once; the selection itself is left untouched.
     this.term.onSelectionChange(() => {
-      if (useSettings.getState().values["terminal.copyOnSelect"] && this.term.hasSelection())
-        writeClipboard(this.term.getSelection());
+      copyOnSelection(this.term, useSettings.getState().values["terminal.copyOnSelect"], writeClipboard);
     });
   }
 
@@ -397,6 +401,13 @@ export class PaneSession {
       return false;
     }
     if (ctrl && ev.shiftKey && k === "v") {
+      this.paste();
+      return false;
+    }
+    // Ctrl+V (Cmd+V on macOS) paste, opt-out via setting. Read live so toggling
+    // applies without reconnecting. On macOS plain Ctrl+V is left untouched so
+    // the shell still receives ^V; Ctrl+Shift+V above stays the explicit paste.
+    if (shouldCtrlVPaste(ev, useSettings.getState().values["terminal.ctrlVPaste"], isMac)) {
       this.paste();
       return false;
     }
