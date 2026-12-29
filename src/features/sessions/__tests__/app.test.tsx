@@ -132,6 +132,29 @@ describe("session management UI", () => {
     await waitFor(() => expect(within(tree).queryByText("edge")).not.toBeInTheDocument());
   });
 
+  it("round-trips the per-session mount options into SessionOptions", async () => {
+    const user = userEvent.setup();
+    renderApp();
+    // The default new session is SSH, which shows the "Mount as drive" section.
+    await createSession(user, "deploy-box", "deploy.lan");
+    useUi.getState().openEditor({ mode: "edit", id: mockState.sessions[0].id });
+    const dialog = await screen.findByRole("dialog");
+
+    // Non-Windows test env shows the mount path + remote path + mount-user fields.
+    await user.type(within(dialog).getByLabelText("Mount letter/path"), "/mnt/deploy");
+    await user.type(within(dialog).getByLabelText("Remote path"), "/home/deploy");
+    await user.type(within(dialog).getByLabelText("Mount as user"), "deploy");
+    await user.click(within(dialog).getByRole("switch", { name: "Mount automatically at startup" }));
+    await user.click(within(dialog).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    const saved = mockState.sessions[0];
+    expect(saved.options.mountPath).toBe("/mnt/deploy");
+    expect(saved.options.mountRemotePath).toBe("/home/deploy");
+    expect(saved.options.mountUser).toBe("deploy");
+    expect(saved.options.mountAtStartup).toBe(true);
+  });
+
   it("filters sessions from the sidebar search", async () => {
     const user = userEvent.setup();
     renderApp();

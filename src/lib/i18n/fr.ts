@@ -693,6 +693,28 @@ export const fr: Record<MessageKey, string> = {
   "editor.s3AccessKey": "Identifiant de clé d’accès",
   "editor.s3SecretKey": "Clé d’accès secrète (coffre)",
   "editor.s3SecretHint": "Sans identifiant enregistré, NexTerm le demande à la connexion.",
+  "editor.sectionMount": "Monter comme lecteur",
+  "editor.mountHint": "Options utilisées lorsque cette session est montée comme un vrai lecteur du système (rclone).",
+  "editor.mountDriveLetter": "Lettre de montage",
+  "editor.mountDriveLetterHint":
+    "Une lettre libre est choisie automatiquement ; une lettre préférée occupée bascule vers une lettre libre.",
+  "editor.mountAuto": "Automatique",
+  "editor.mountPath": "Lettre/chemin de montage",
+  "editor.mountPathHint": "Laisser vide pour le point de montage par défaut dans le dossier de données de l’application.",
+  "editor.mountPathPlaceholder": "Point de montage par défaut",
+  "editor.mountRemotePath": "Chemin distant",
+  "editor.mountRemotePathHint":
+    "Sous-arborescence distante exposée comme racine du lecteur ; vide utilise le répertoire de connexion (home).",
+  "editor.mountUser": "Monter en tant qu’utilisateur",
+  "editor.mountUserHint":
+    "Monter via SFTP en tant qu’autre utilisateur SSH, même si la session se connecte en root. SFTP n’a pas de su — c’est une connexion SSH distincte sur le même serveur. Laisser vide pour utiliser l’utilisateur de la session.",
+  "editor.mountKey": "Clé SSH de montage",
+  "editor.mountKeyHint":
+    "Clé gérée authentifiant l’utilisateur de montage. Sans clé, le mot de passe de la session est utilisé.",
+  "editor.mountKeyPassword": "Utiliser un mot de passe",
+  "editor.mountAtStartup": "Monter au démarrage",
+  "editor.mountAtStartupDesc":
+    "Monte ce lecteur au lancement de NexTerm. Fonctionne uniquement sans interaction (clé, ou mot de passe enregistré dans le coffre).",
   "editor.rdpBastionHint": "Fait passer la connexion par un tunnel SSH",
   "editor.domain": "Domaine",
   "editor.resolution": "Résolution",
@@ -1390,6 +1412,7 @@ export const fr: Record<MessageKey, string> = {
   "mounts.unmount": "Démonter",
   "mounts.unmountAria": "Démonter {name}",
   "mounts.retry": "Relancer",
+  "mounts.retryNow": "Relancer maintenant",
   "mounts.dismissAria": "Supprimer {name}",
   "mounts.unmountConfirmTitle": "Démonter {name} ?",
   "mounts.unmountConfirmMsg": "Le lecteur sera détaché. Les écritures en cours sont d’abord vidées.",
@@ -1415,6 +1438,13 @@ export const fr: Record<MessageKey, string> = {
   "mounts.cacheMaxSize": "Taille max du cache",
   "mounts.readAhead": "Lecture anticipée",
   "mounts.cacheHint": "« full » offre le meilleur comportement en lecture/écriture en direct. S’applique aux nouveaux lecteurs montés.",
+  "mount.cache.desc.off": "Pas de cache local — lecture en streaming seulement ; la plupart des logiciels n’écrivent pas de façon fiable.",
+  "mount.cache.desc.minimal":
+    "Seuls les fichiers ouverts en lecture+écriture sont mis en cache — peu de disque, compatibilité limitée.",
+  "mount.cache.desc.writes":
+    "Les fichiers écrits passent par le cache disque puis sont envoyés ; les lectures sont en direct — bon compromis.",
+  "mount.cache.desc.full":
+    "Lectures et écritures entièrement mises en cache jusqu’à la taille max — meilleure vitesse et compatibilité (recommandé).",
   "mounts.cacheProfile": "Profil de cache",
   "mounts.presetAppliesNew": "Les préréglages s’appliquent aux prochains lecteurs montés, pas à ceux déjà montés.",
   "mounts.presetLowLatency": "Faible latence",
@@ -2036,6 +2066,9 @@ export const fr: Record<MessageKey, string> = {
   "whatsnew.intro": "Voici les principaux changements.",
   "whatsnew.gotIt": "Compris",
   "whatsnew.dismiss": "Fermer",
+  "whatsnew.v098.mountConfig": "Choisir la lettre/le chemin de montage et monter au d\u00e9marrage",
+  "whatsnew.v098.mountUser": "Monter en tant qu'autre utilisateur SSH, ou un chemin distant pr\u00e9cis",
+  "whatsnew.v098.mountRetry": "Relance de montage progressive (5s/30s/1m) + bouton relancer",
   "whatsnew.v095.mountDiag": "Corrections de montage (plus de fen\u00eatre console sur Windows) + logs rclone dans le diagnostic",
   "whatsnew.v093.newIcon": "Une nouvelle ic\u00f4ne d'application",
   "whatsnew.v092.diagnostics": "Param\u00e8tres \u2192 Diagnostic : voir les journaux et copier un rapport",

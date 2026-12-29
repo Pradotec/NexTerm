@@ -214,6 +214,9 @@ export function SessionEditor() {
   const serialPorts = useQuery({ queryKey: ["serial-ports"], queryFn: api.listSerialPorts, enabled: v.protocol === "serial", staleTime: 10_000 });
   const isNet = v.protocol !== "local" && v.protocol !== "serial" && v.protocol !== "s3";
   const isSsh = v.protocol === "ssh" || v.protocol === "sftp";
+  // Sessions that can be mounted as a real OS drive (rclone-backed).
+  const isMountable = v.protocol === "ssh" || v.protocol === "sftp" || v.protocol === "s3";
+  const isWindows = typeof navigator !== "undefined" && navigator.platform.startsWith("Win");
   // Protocols that open an interactive terminal whose output can be logged.
   const isTerminal = v.protocol === "ssh" || v.protocol === "local" || v.protocol === "telnet" || v.protocol === "rlogin" || v.protocol === "serial";
   const protoMeta = PROTOCOLS.find((p) => p.value === v.protocol);
@@ -768,6 +771,87 @@ export function SessionEditor() {
                     onChange={(e) => setOpt({ connectTimeoutSecs: e.target.value ? Number(e.target.value) : null })}
                   />
                 </Field>
+              </Section>
+            )}
+
+            {isMountable && (
+              <Section title={t("editor.sectionMount")}>
+                <p className="text-[0.82rem] text-muted">{t("editor.mountHint")}</p>
+                {isWindows ? (
+                  <Field label={t("editor.mountDriveLetter")} htmlFor="s-mnt-letter" hint={t("editor.mountDriveLetterHint")}>
+                    <Select
+                      id="s-mnt-letter"
+                      value={v.options.mountDriveLetter ?? ""}
+                      onChange={(e) => setOpt({ mountDriveLetter: e.target.value || null })}
+                    >
+                      <option value="">{t("editor.mountAuto")}</option>
+                      {"DEFGHIJKLMNOPQRSTUVWXYZ".split("").map((c) => (
+                        <option key={c} value={c}>
+                          {c}:
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                ) : (
+                  <Field label={t("editor.mountPath")} htmlFor="s-mnt-path" hint={t("editor.mountPathHint")}>
+                    <Input
+                      id="s-mnt-path"
+                      className="font-mono"
+                      value={v.options.mountPath ?? ""}
+                      onChange={(e) => setOpt({ mountPath: e.target.value || null })}
+                      placeholder={t("editor.mountPathPlaceholder")}
+                    />
+                  </Field>
+                )}
+                {isSsh && (
+                  <>
+                    <Field label={t("editor.mountRemotePath")} htmlFor="s-mnt-remote" hint={t("editor.mountRemotePathHint")}>
+                      <Input
+                        id="s-mnt-remote"
+                        className="font-mono"
+                        value={v.options.mountRemotePath ?? ""}
+                        onChange={(e) => setOpt({ mountRemotePath: e.target.value || null })}
+                        placeholder="/home/deploy"
+                      />
+                    </Field>
+                    <div className="grid grid-cols-2 gap-3">
+                      <Field label={t("editor.mountUser")} htmlFor="s-mnt-user" hint={t("editor.mountUserHint")}>
+                        <Input
+                          id="s-mnt-user"
+                          className="font-mono"
+                          value={v.options.mountUser ?? ""}
+                          onChange={(e) => setOpt({ mountUser: e.target.value || null })}
+                          placeholder={v.username ?? "deploy"}
+                        />
+                      </Field>
+                      <Field label={t("editor.mountKey")} htmlFor="s-mnt-key" hint={t("editor.mountKeyHint")}>
+                        <Select
+                          id="s-mnt-key"
+                          value={v.options.mountSshKeyId ?? ""}
+                          onChange={(e) => setOpt({ mountSshKeyId: e.target.value || null })}
+                        >
+                          <option value="">{t("editor.mountKeyPassword")}</option>
+                          {(sshKeys.data ?? []).map((k) => (
+                            <option key={k.id} value={k.id}>
+                              {k.name} ({k.keyType})
+                            </option>
+                          ))}
+                        </Select>
+                      </Field>
+                    </div>
+                  </>
+                )}
+                <label className="flex items-start gap-3 py-1">
+                  <Switch
+                    checked={!!v.options.mountAtStartup}
+                    onCheckedChange={(x) => setOpt({ mountAtStartup: x })}
+                    aria-label={t("editor.mountAtStartup")}
+                  />
+                  <span>
+                    <span className="text-fg">{t("editor.mountAtStartup")}</span>
+                    <span className="block text-[0.82rem] text-muted">{t("editor.mountAtStartupDesc")}</span>
+                  </span>
+                </label>
               </Section>
             )}
 

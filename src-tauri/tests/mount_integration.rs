@@ -262,6 +262,7 @@ fn sftp_spec(server: &Sshd, mountpoint: &Path, cache_dir: &Path, host_keys: Vec<
             pass_obscured: None,
             key_file: Some(server.key_file()),
             host_keys,
+            remote_path: None,
         },
         target: MountTarget::Path(mountpoint.to_path_buf()),
         options: VfsOptions::default(),
@@ -366,6 +367,52 @@ fn sftp_mount_empty_remote_becomes_ready() {
 
     drop(mount);
     eprintln!("sftp_mount_empty_remote_becomes_ready: empty remote reached a usable mount");
+}
+
+#[test]
+#[ignore]
+fn sftp_mount_chosen_remote_subtree() {
+    let (Some(rclone), Some(server)) = (find_rclone(), start_sshd()) else {
+        eprintln!("rclone/sshd not available — skipping sftp_mount_chosen_remote_subtree");
+        return;
+    };
+    if !fuse_present() {
+        eprintln!("FUSE not available — skipping sftp_mount_chosen_remote_subtree");
+        return;
+    }
+    // Create a unique subdirectory under HOME and expose THAT as the drive root
+    // via the per-session remote path, instead of the login/home directory.
+    let home = std::env::var("HOME").expect("HOME");
+    let uniq = format!("nexterm-mount-subtree-{}", std::process::id());
+    let subtree_abs = Path::new(&home).join(&uniq);
+    let _ = std::fs::remove_dir_all(&subtree_abs);
+    std::fs::create_dir(&subtree_abs).expect("mkdir subtree on server");
+    std::fs::write(subtree_abs.join("marker.txt"), b"in the subtree\n").unwrap();
+
+    // SFTP resolves an absolute remote path from the server root, so expose the
+    // subtree by its absolute path.
+    let subtree_remote = subtree_abs.to_string_lossy().into_owned();
+    let s = scratch();
+    let mut spec = sftp_spec(&server, &s.mountpoint, &s.cache_dir, vec![server.host_pubkey()]);
+    if let Backend::Sftp { remote_path, .. } = &mut spec.backend {
+        *remote_path = Some(subtree_remote.clone());
+    }
+
+    let (args, env) = build_command(&spec);
+    // The source string exposes exactly the chosen subtree.
+    assert_eq!(args[1], format!(":sftp:{subtree_remote}"));
+
+    let mut mount = spawn_rclone(&rclone, &args, &env, &s.mountpoint);
+    assert!(wait_ready(&mut mount, 20), "subtree mount never became ready. rclone log:\n{}", mount.stderr());
+
+    // The marker file created in the subtree appears at the drive root.
+    let marker = s.mountpoint.join("marker.txt");
+    assert!(marker.exists(), "the subtree's marker.txt must be at the drive root");
+    assert_eq!(std::fs::read(&marker).unwrap(), b"in the subtree\n");
+
+    drop(mount);
+    let _ = std::fs::remove_dir_all(&subtree_abs);
+    eprintln!("sftp_mount_chosen_remote_subtree: mounted a chosen remote subtree as the drive root");
 }
 
 #[test]

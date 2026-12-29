@@ -25,7 +25,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -200,6 +200,22 @@ pub fn free_drive_letter(used: &[char]) -> Option<char> {
     ('D'..='Z').rev().find(|c| !used.contains(c))
 }
 
+/// Picks the Windows drive letter for a mount, honoring a user's preference:
+/// the `preferred` letter when it is free (not in `used`), otherwise a fallback
+/// free letter chosen by [`free_drive_letter`]. Returns `None` only when no
+/// letter is free at all. `used` and `preferred` are matched case-insensitively.
+/// Pure and unit-tested; the live `choose_target` adds the OS-occupied letters.
+pub fn choose_drive_letter(preferred: Option<char>, used: &[char]) -> Option<char> {
+    let used_up: Vec<char> = used.iter().map(|c| c.to_ascii_uppercase()).collect();
+    if let Some(p) = preferred {
+        let p = p.to_ascii_uppercase();
+        if p.is_ascii_uppercase() && !used_up.contains(&p) {
+            return Some(p);
+        }
+    }
+    free_drive_letter(&used_up)
+}
+
 /// Drive letters currently occupied at the OS level — existing disks, mapped
 /// network drives, or a leftover mount still holding a letter (e.g. an orphaned
 /// rclone from a previous crash). Windows only; empty elsewhere. Used so the app
@@ -259,6 +275,11 @@ pub enum Backend {
         /// known_hosts file, which rejects a server that offers a different key
         /// type than the one we stored ("knownhosts: key mismatch").
         host_keys: Vec<String>,
+        /// Remote subtree to expose as the drive root (e.g. "/home/deploy",
+        /// "/var/www"). `None`/empty mounts the login (home) directory. This is a
+        /// path on the SAME server, exposed through the SFTP source string, not a
+        /// change of credentials.
+        remote_path: Option<String>,
     },
     S3 {
         /// rclone provider token: "AWS" for real AWS, else "Other".
@@ -278,8 +299,11 @@ impl Backend {
     /// The rclone "backend as remote" source string (never contains a secret).
     fn source(&self) -> String {
         match self {
-            // `:sftp:` with no path mounts the login (home) directory.
-            Backend::Sftp { .. } => ":sftp:".into(),
+            // `:sftp:` with no path mounts the login (home) directory; a remote
+            // path exposes that subtree as the drive root instead.
+            Backend::Sftp { remote_path, .. } => {
+                format!(":sftp:{}", normalize_remote_path(remote_path.as_deref().unwrap_or_default()))
+            }
             Backend::S3 { bucket, .. } => match bucket {
                 Some(b) => format!(":s3:{b}"),
                 None => ":s3:".into(),
@@ -290,7 +314,7 @@ impl Backend {
     /// Backend options + secrets as environment variables for the child only.
     fn env(&self) -> Vec<(String, String)> {
         match self {
-            Backend::Sftp { host, port, user, pass_obscured, key_file, host_keys } => {
+            Backend::Sftp { host, port, user, pass_obscured, key_file, host_keys, remote_path: _ } => {
                 let mut e = vec![
                     ("RCLONE_SFTP_HOST".into(), host.clone()),
                     ("RCLONE_SFTP_USER".into(), user.clone()),
@@ -344,6 +368,19 @@ impl Backend {
             Backend::Sftp { pass_obscured, .. } => pass_obscured.iter().cloned().collect(),
             Backend::S3 { access_key, secret_key, .. } => vec![access_key.clone(), secret_key.clone()],
         }
+    }
+}
+
+/// Normalizes a remote-path subtree for the `:sftp:<path>` source string:
+/// trims surrounding whitespace, ensures a single leading `/`, and drops any
+/// trailing `/`. An empty or `/`-only path yields `""` (mount the home root).
+/// Pure and unit-tested.
+fn normalize_remote_path(path: &str) -> String {
+    let trimmed = path.trim().trim_matches('/');
+    if trimmed.is_empty() {
+        String::new()
+    } else {
+        format!("/{trimmed}")
     }
 }
 
@@ -654,10 +691,14 @@ struct Running {
     /// unmount (no retry) from an unexpected exit (retry with backoff).
     intentional: Arc<AtomicBool>,
     /// Wakes the supervisor out of its wait/backoff as soon as an unmount is
-    /// requested.
+    /// requested — also used by [`MountManager::force_retry`] to cut a reconnect
+    /// backoff short.
     stop: Arc<Notify>,
     /// The mountpoint (Unix) used to run `fusermount`/`umount` before killing.
     target: MountTarget,
+    /// The supervisor's current reconnect attempt counter, shared so a manual
+    /// force-retry can reset the budget to 0 while the supervisor is backing off.
+    attempt: Arc<AtomicU32>,
 }
 
 /// Tracks the running `rclone mount` child processes. Mirrors the registry
@@ -675,8 +716,11 @@ pub struct MountManager {
     subscriber: Arc<Mutex<Option<Channel<MountStatus>>>>,
 }
 
-/// How many times an unexpectedly-dropped mount is remounted before giving up.
-const MAX_RECONNECTS: u32 = 5;
+/// How many times an unexpectedly-dropped mount is remounted before giving up
+/// and moving to `Error` (never an infinite loop). Paired with the escalating
+/// [`reconnect_backoff`] schedule: 5s → 30s → 60s → 120s, then stop. The manual
+/// Retry button re-arms a fresh budget via [`MountManager::remount`].
+const MAX_RECONNECTS: u32 = 4;
 
 /// Masks known secret *values* out of a diagnostic line while keeping the line
 /// itself, so genuine errors ("host key mismatch", "NoSuchBucket", "no such
@@ -721,10 +765,18 @@ fn unix_mountpoint_ready(dev_of_target: u64, dev_of_parent: u64) -> bool {
     dev_of_target != dev_of_parent
 }
 
-/// Backoff before reconnect `attempt` (0-based): 1s, 2s, 4s, 8s, 16s, capped at
-/// 16s. Pure and unit-tested.
+/// Backoff before reconnect `attempt` (0-based): a gentle, escalating schedule
+/// of 5s, 30s, 60s, 120s, capped at 120s — so a flapping mount is retried a
+/// handful of times with growing gaps rather than hammered. Pure and
+/// unit-tested.
 fn reconnect_backoff(attempt: u32) -> Duration {
-    Duration::from_secs((1u64 << attempt.min(4)).min(16))
+    let secs = match attempt {
+        0 => 5,
+        1 => 30,
+        2 => 60,
+        _ => 120,
+    };
+    Duration::from_secs(secs)
 }
 
 /// Whether another remount should be attempted after a child exit. A
@@ -743,7 +795,10 @@ fn should_reconnect(intentional: bool, ever_ready: bool, attempt: u32, max_retri
 fn fatal_mount_error(detail: &str) -> Option<String> {
     let d = detail.to_lowercase();
     if d.contains("mountpoint path already exists") || (d.contains("mountpoint") && d.contains("already exists")) {
-        Some("that drive letter or mountpoint is already in use — unmount it (or pick another drive letter), then retry".into())
+        Some(
+            "that drive letter or mountpoint is already in use — unmount it (or pick another drive letter), then retry"
+                .into(),
+        )
     } else if d.contains("cannot find winfsp") || (d.contains("winfsp") && d.contains("not")) {
         Some("WinFsp is required to mount a drive on Windows — install it, then retry".into())
     } else {
@@ -834,14 +889,20 @@ impl MountManager {
 
         let intentional = Arc::new(AtomicBool::new(false));
         let stop = Arc::new(Notify::new());
+        let attempt = Arc::new(AtomicU32::new(0));
         self.running.lock().unwrap().insert(
             spec.id.clone(),
-            Running { intentional: intentional.clone(), stop: stop.clone(), target: spec.target.clone() },
+            Running {
+                intentional: intentional.clone(),
+                stop: stop.clone(),
+                target: spec.target.clone(),
+                attempt: attempt.clone(),
+            },
         );
 
         let me = self.clone();
         tokio::spawn(async move {
-            me.supervise(rclone, spec, child, intentional, stop).await;
+            me.supervise(rclone, spec, child, intentional, stop, attempt).await;
         });
 
         Ok(status)
@@ -857,12 +918,12 @@ impl MountManager {
         initial_child: Child,
         intentional: Arc<AtomicBool>,
         stop: Arc<Notify>,
+        attempt: Arc<AtomicU32>,
     ) {
         let id = spec.id.clone();
         let target = spec.target.clone();
         let redactor = Redactor::new(spec.backend.secret_values());
 
-        let mut attempt: u32 = 0;
         let mut ever_ready = false;
         let mut pending_child: Option<Child> = Some(initial_child);
 
@@ -877,12 +938,12 @@ impl MountManager {
                     }
                     Err(e) => {
                         // Spawning failed mid-reconnect: back off or give up.
-                        if intentional.load(Ordering::SeqCst) || attempt >= MAX_RECONNECTS {
+                        if intentional.load(Ordering::SeqCst) || attempt.load(Ordering::SeqCst) >= MAX_RECONNECTS {
                             self.finish_error(&id, format!("could not restart rclone: {e}"));
                             return;
                         }
-                        attempt += 1;
-                        if self.backoff_or_stop(&id, attempt, &intentional, &stop).await {
+                        let n = attempt.fetch_add(1, Ordering::SeqCst) + 1;
+                        if self.backoff_or_stop(&id, n, &intentional, &stop).await {
                             return;
                         }
                         continue;
@@ -931,7 +992,7 @@ impl MountManager {
             }
             if ready {
                 ever_ready = true;
-                attempt = 0; // a healthy mount resets the backoff budget
+                attempt.store(0, Ordering::SeqCst); // a healthy mount resets the backoff budget
                 let pid = child.id();
                 self.update(&id, |s| {
                     s.state = MountState::Mounted;
@@ -971,7 +1032,7 @@ impl MountManager {
             let last = tail.lock().unwrap().back().cloned();
             tracing::warn!(
                 mount = %id,
-                attempt,
+                attempt = attempt.load(Ordering::SeqCst),
                 ever_ready,
                 detail = last.as_deref().unwrap_or("rclone exited unexpectedly"),
                 "mount dropped unexpectedly"
@@ -986,14 +1047,15 @@ impl MountManager {
                 return;
             }
 
-            if !should_reconnect(false, ever_ready, attempt, MAX_RECONNECTS) {
+            if !should_reconnect(false, ever_ready, attempt.load(Ordering::SeqCst), MAX_RECONNECTS) {
                 self.finish_error(&id, last.unwrap_or_else(|| "rclone exited unexpectedly".into()));
                 return;
             }
 
-            // Back off, then loop to respawn.
-            attempt += 1;
-            if self.backoff_or_stop(&id, attempt, &intentional, &stop).await {
+            // Back off, then loop to respawn. A force-retry may have reset the
+            // counter to 0 while we were running, giving a fresh budget.
+            let n = attempt.fetch_add(1, Ordering::SeqCst) + 1;
+            if self.backoff_or_stop(&id, n, &intentional, &stop).await {
                 return;
             }
         }
@@ -1040,6 +1102,30 @@ impl MountManager {
     /// unmount/clear, or when the app was restarted (nothing to retry from).
     pub fn retained_spec(&self, id: &str) -> Option<MountSpec> {
         self.specs.lock().unwrap().get(id).cloned()
+    }
+
+    /// Force-retries a mount that is currently `Reconnecting`: resets its backoff
+    /// budget to a fresh start and wakes the supervisor so it respawns rclone
+    /// immediately instead of waiting out the current backoff. Returns the
+    /// updated status, or `None` when the mount is not running or is not in the
+    /// `Reconnecting` state (so a healthy `Mounted` mount is never disturbed —
+    /// an `Error` row is re-armed through [`MountManager::remount`] instead).
+    pub fn force_retry(&self, id: &str) -> Option<MountStatus> {
+        let reconnecting =
+            matches!(self.status.lock().unwrap().get(id).map(|s| s.state), Some(MountState::Reconnecting));
+        if !reconnecting {
+            return None;
+        }
+        let guard = self.running.lock().unwrap();
+        let running = guard.get(id)?;
+        // Fresh attempt budget, then cut the backoff short.
+        running.attempt.store(0, Ordering::SeqCst);
+        running.stop.notify_one();
+        drop(guard);
+        self.update(id, |s| {
+            s.error = Some("retrying now…".into());
+        });
+        self.status.lock().unwrap().get(id).cloned()
     }
 
     /// Stops a running mount, or clears a non-running (terminal `Error`/
@@ -1306,6 +1392,7 @@ mod tests {
                 pass_obscured: pass,
                 key_file: key,
                 host_keys: vec![],
+                remote_path: None,
             },
             target: MountTarget::Path(PathBuf::from("/data/mounts/web")),
             options: VfsOptions::default(),
@@ -1338,6 +1425,7 @@ mod tests {
                 pass_obscured: Some(obscure("hunter2")),
                 key_file: None,
                 host_keys: vec!["ssh-ed25519 AAAAKEY".into(), "ssh-rsa BBBB".into()],
+                remote_path: None,
             },
             target: MountTarget::Path(PathBuf::from("/data/mounts/web")),
             options: VfsOptions::default(),
@@ -1555,6 +1643,7 @@ ccdd1111111111111111111111111111111111111111111111111111111111ee  rclone-v1.65.0
             pass_obscured: Some("OBSCURED".into()),
             key_file: None,
             host_keys: vec![],
+            remote_path: None,
         };
         assert_eq!(sftp.secret_values(), vec!["OBSCURED".to_string()]);
         let s3 = Backend::S3 {
@@ -1580,15 +1669,70 @@ ccdd1111111111111111111111111111111111111111111111111111111111ee  rclone-v1.65.0
     }
 
     #[test]
-    fn backoff_schedule_is_capped_exponential() {
-        assert_eq!(reconnect_backoff(0), Duration::from_secs(1));
-        assert_eq!(reconnect_backoff(1), Duration::from_secs(2));
-        assert_eq!(reconnect_backoff(2), Duration::from_secs(4));
-        assert_eq!(reconnect_backoff(3), Duration::from_secs(8));
-        assert_eq!(reconnect_backoff(4), Duration::from_secs(16));
-        // Capped thereafter (never grows unbounded).
-        assert_eq!(reconnect_backoff(5), Duration::from_secs(16));
-        assert_eq!(reconnect_backoff(100), Duration::from_secs(16));
+    fn backoff_schedule_is_progressive_and_capped() {
+        // Gentle, escalating schedule: 5s, 30s, 60s, 120s, then capped at 120s.
+        assert_eq!(reconnect_backoff(0), Duration::from_secs(5));
+        assert_eq!(reconnect_backoff(1), Duration::from_secs(30));
+        assert_eq!(reconnect_backoff(2), Duration::from_secs(60));
+        assert_eq!(reconnect_backoff(3), Duration::from_secs(120));
+        // Capped thereafter (never grows unbounded), though MAX_RECONNECTS stops
+        // the supervisor before these are reached.
+        assert_eq!(reconnect_backoff(4), Duration::from_secs(120));
+        assert_eq!(reconnect_backoff(100), Duration::from_secs(120));
+    }
+
+    #[test]
+    fn max_reconnects_is_a_bounded_handful() {
+        // After the escalating 5s/30s/60s/120s attempts the mount goes to Error,
+        // never an infinite loop.
+        assert_eq!(MAX_RECONNECTS, 4);
+    }
+
+    #[test]
+    fn remote_path_normalizes_for_the_sftp_source() {
+        // Empty / root-only paths mount the home directory (":sftp:").
+        assert_eq!(normalize_remote_path(""), "");
+        assert_eq!(normalize_remote_path("   "), "");
+        assert_eq!(normalize_remote_path("/"), "");
+        assert_eq!(normalize_remote_path("///"), "");
+        // A subtree gets a single leading slash and no trailing slash.
+        assert_eq!(normalize_remote_path("/home/deploy"), "/home/deploy");
+        assert_eq!(normalize_remote_path("home/deploy"), "/home/deploy");
+        assert_eq!(normalize_remote_path("/var/www/"), "/var/www");
+        assert_eq!(normalize_remote_path("  /srv/data/  "), "/srv/data");
+
+        // The source string carries the normalized path.
+        let home = sftp_spec(Some(obscure("x")), None);
+        assert_eq!(home.backend.source(), ":sftp:");
+        let subtree = MountSpec {
+            backend: Backend::Sftp {
+                host: "example.com".into(),
+                port: 22,
+                user: "deploy".into(),
+                pass_obscured: None,
+                key_file: Some("/k".into()),
+                host_keys: vec![],
+                remote_path: Some("home/deploy/".into()),
+            },
+            ..sftp_spec(None, None)
+        };
+        let (args, _) = build_command(&subtree);
+        assert_eq!(args[1], ":sftp:/home/deploy");
+    }
+
+    #[test]
+    fn choose_drive_letter_honors_preference_then_falls_back() {
+        // A free preferred letter is used as-is (case-insensitive).
+        assert_eq!(choose_drive_letter(Some('Y'), &[]), Some('Y'));
+        assert_eq!(choose_drive_letter(Some('y'), &['z']), Some('Y'));
+        // An occupied preferred letter falls back to a free one, never fails.
+        assert_eq!(choose_drive_letter(Some('Z'), &['Z']), Some('Y'));
+        assert_eq!(choose_drive_letter(Some('Y'), &['Y', 'Z']), Some('X'));
+        // No preference behaves exactly like free_drive_letter.
+        assert_eq!(choose_drive_letter(None, &['Z']), Some('Y'));
+        // No letter free at all -> None, even with a preference.
+        let all: Vec<char> = ('D'..='Z').collect();
+        assert_eq!(choose_drive_letter(Some('Q'), &all), None);
     }
 
     #[test]
@@ -1608,7 +1752,8 @@ ccdd1111111111111111111111111111111111111111111111111111111111ee  rclone-v1.65.0
     #[test]
     fn fatal_mount_errors_are_not_retried() {
         // The real-world "drive letter already in use" rclone fatal (JSON log).
-        let json = r#"{"level":"critical","msg":"Fatal error: failed to mount FUSE fs: mountpoint path already exists: Z:"}"#;
+        let json =
+            r#"{"level":"critical","msg":"Fatal error: failed to mount FUSE fs: mountpoint path already exists: Z:"}"#;
         assert!(fatal_mount_error(json).is_some());
         assert!(fatal_mount_error("mountpoint path already exists: /mnt/x").is_some());
         assert!(fatal_mount_error("cannot find WinFsp, is it installed?").is_some());
@@ -1674,6 +1819,7 @@ ccdd1111111111111111111111111111111111111111111111111111111111ee  rclone-v1.65.0
                 intentional: Arc::new(AtomicBool::new(false)),
                 stop: Arc::new(Notify::new()),
                 target: spec.target.clone(),
+                attempt: Arc::new(AtomicU32::new(0)),
             },
         );
         let mut mounting = error_status(&spec, "");
@@ -1708,6 +1854,44 @@ ccdd1111111111111111111111111111111111111111111111111111111111ee  rclone-v1.65.0
         // Row gone from status, spec dropped.
         assert!(mgr.statuses().into_iter().all(|s| s.id != id), "errored row should be cleared");
         assert!(mgr.retained_spec(&id).is_none(), "spec must be dropped on clear");
+    }
+
+    /// `force_retry` resets the backoff budget and wakes the supervisor for a
+    /// mount that is RECONNECTING, but leaves a healthy or unknown mount alone.
+    #[test]
+    fn force_retry_resets_budget_only_while_reconnecting() {
+        let mgr = MountManager::default();
+        let spec = sftp_spec(Some(obscure("x")), None);
+        let id = spec.id.clone();
+        let attempt = Arc::new(AtomicU32::new(3));
+        mgr.running.lock().unwrap().insert(
+            id.clone(),
+            Running {
+                intentional: Arc::new(AtomicBool::new(false)),
+                stop: Arc::new(Notify::new()),
+                target: spec.target.clone(),
+                attempt: attempt.clone(),
+            },
+        );
+
+        // A mounted (healthy) row is never disturbed.
+        let mut mounted = error_status(&spec, "");
+        mounted.state = MountState::Mounted;
+        mgr.set(mounted);
+        assert!(mgr.force_retry(&id).is_none(), "a mounted drive must not be force-retried");
+        assert_eq!(attempt.load(Ordering::SeqCst), 3, "budget must be untouched when mounted");
+
+        // While reconnecting, the budget resets to 0 and a status is returned.
+        mgr.update(&id, |s| {
+            s.state = MountState::Reconnecting;
+            s.error = Some("reconnecting (attempt 3/4)".into());
+        });
+        let status = mgr.force_retry(&id).expect("reconnecting row must be force-retried");
+        assert_eq!(status.error.as_deref(), Some("retrying now…"));
+        assert_eq!(attempt.load(Ordering::SeqCst), 0, "budget must reset to a fresh start");
+
+        // An unknown id yields None.
+        assert!(mgr.force_retry("nope").is_none());
     }
 
     /// `unmount` on a genuinely unknown id still reports NotFound.

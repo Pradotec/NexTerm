@@ -5,6 +5,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.9.8] — 2026-12-29
+
+### Added
+- **Mount configuration (per session):** choose the drive letter / mountpoint (or Auto), a remote path to expose as the drive root, and mount as a different SSH user (its own managed key or password) even when the terminal session is root. Plus a "mount automatically at startup" option.
+- **Cache mode explained in-app:** the mount cache dropdown now shows what off / minimal / writes / full each do.
+
+### Changed
+- **Gentler mount retry:** a dropped drive now retries at 5s, 30s, 1m, 2m and then stops with a clear error (no permanent loop); "Retry" forces an immediate re-attempt with a fresh budget, and is also available while reconnecting.
+
 ## [0.9.7] — 2026-12-29
 
 ### Fixed

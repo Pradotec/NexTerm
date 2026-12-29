@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { Loader2 } from "lucide-react";
 import { VaultUnlockHost } from "@/features/vault/VaultUnlock";
@@ -13,6 +13,7 @@ import { useGlobalShortcuts } from "@/hooks/useGlobalShortcuts";
 import { useLayoutPersistence } from "@/hooks/useLayoutPersistence";
 import { useAppSetup } from "@/hooks/useAppSetup";
 import { parsePopout } from "@/lib/popout";
+import { api } from "@/lib/ipc";
 import { PopoutApp } from "@/features/popout/PopoutApp";
 // The terminal workspace is the hot path: it stays eagerly imported and mounted
 // so switching to/from a terminal tab never shows a loading fallback.
@@ -186,6 +187,18 @@ function MainApp() {
 
   useGlobalShortcuts();
   useLayoutPersistence(loaded);
+
+  // Auto-mount sessions flagged "mount at startup", once, after settings are
+  // ready. Fire-and-forget so it never blocks the UI; the backend is resilient
+  // (missing deps / one failure never aborts the rest) and only mounts
+  // non-interactively. This lives in the main shell, so it never runs in a
+  // pop-out window (which renders <PopoutApp> and never reaches here).
+  const didStartupMount = useRef(false);
+  useEffect(() => {
+    if (!loaded || didStartupMount.current) return;
+    didStartupMount.current = true;
+    void api.mountStartupSessions().catch(() => {});
+  }, [loaded]);
 
   return (
     <TooltipProvider>

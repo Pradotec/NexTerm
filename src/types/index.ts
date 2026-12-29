@@ -77,6 +77,19 @@ export interface SessionOptions {
   triggers?: OutputTrigger[];
   /** SSH only: request zlib transport compression (helps on slow links). */
   compression?: boolean | null;
+  // --- Mount as drive (per-session) ---
+  /** Mount: preferred Windows drive letter (e.g. "Y"); empty/null = auto. */
+  mountDriveLetter?: string | null;
+  /** Mount: custom Unix mountpoint; empty/null = default under the data dir. */
+  mountPath?: string | null;
+  /** Mount: remote subtree exposed as the drive root; empty = home root (SFTP). */
+  mountRemotePath?: string | null;
+  /** Mount: alternate SSH username for the mount only (SFTP; separate login). */
+  mountUser?: string | null;
+  /** Mount: managed SSH key id authenticating the alternate mount user. */
+  mountSshKeyId?: string | null;
+  /** Mount: mount this session automatically at app startup (non-interactive). */
+  mountAtStartup?: boolean;
 }
 
 /** A recorded terminal session log file (see list_session_logs). */

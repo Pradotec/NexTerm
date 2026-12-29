@@ -197,8 +197,15 @@ pub async fn remount(state: State<'_, AppState>, mount_id: String) -> AppResult<
         AppError::NotFound("nothing to retry for this drive — mount the session again from the sessions list".into())
     })?;
 
-    // Double-arm guard: never spawn a second rclone child for a live id.
+    // A mount that is currently reconnecting is still live (its supervisor owns
+    // the child), so it cannot be re-armed through the spawn path. Instead force
+    // an immediate retry: reset its backoff budget and wake it now. A healthy,
+    // mounted drive is left untouched (force_retry returns None).
     if state.mounts.is_mounted(&mount_id) {
+        if let Some(status) = state.mounts.force_retry(&mount_id) {
+            tracing::info!(mount = %status.id, "mount force-retried (backoff cut short, budget reset)");
+            return Ok(status);
+        }
         return Err(AppError::Validation("this drive is already active".into()));
     }
 
@@ -332,8 +339,111 @@ pub async fn mount_session(
     Ok(status)
 }
 
-/// Picks a drive letter (Windows) or mountpoint (Unix) not used by any active
-/// mount tracked by this app.
+/// Mounts every session whose `options.mount_at_startup` is set, using the same
+/// path [`mount_session`] does, but only when it can be done NON-INTERACTIVELY
+/// (key auth, or a password already in the vault). Sessions that would need an
+/// interactive prompt are skipped with a logged note.
+///
+/// Resilient by design: missing dependencies make it a no-op (it never errors
+/// the whole app at startup), and one session failing — a backend error, a
+/// resolve failure, or the supervisor dropping a mount — never aborts the
+/// others. A mount that starts but then fails surfaces as an `Error` row the
+/// user can force-retry from the Mounts view. Returns the mounts it started.
+#[tauri::command]
+pub async fn mount_startup_sessions(state: State<'_, AppState>) -> AppResult<Vec<MountStatus>> {
+    // Dependencies missing → nothing to do; don't fail the app's bootstrap.
+    let deps = mount_dependencies(state.clone()).await?;
+    let Some(rclone) = deps.rclone.as_ref() else {
+        tracing::info!("auto-mount skipped: rclone is not available");
+        return Ok(Vec::new());
+    };
+    if !deps.driver_present {
+        tracing::info!(driver = %deps.driver_name, "auto-mount skipped: filesystem driver not present");
+        return Ok(Vec::new());
+    }
+    let rclone_path = std::path::PathBuf::from(&rclone.path);
+
+    let sessions = state.db.list_sessions().await?;
+    let mut started = Vec::new();
+    for session in sessions.into_iter().filter(|s| s.options.mount_at_startup) {
+        if !matches!(session.protocol, Protocol::Ssh | Protocol::Sftp | Protocol::S3) {
+            tracing::info!(session = %session.name, "auto-mount skipped: not a mountable protocol");
+            continue;
+        }
+        // Already mounted (or mounting/reconnecting) for this session: leave it.
+        if state.mounts.statuses().iter().any(|m| {
+            m.session_id == session.id
+                && matches!(
+                    m.state,
+                    mount::MountState::Mounting | mount::MountState::Mounted | mount::MountState::Reconnecting
+                )
+        }) {
+            continue;
+        }
+
+        // Resolve non-interactively: no one-time secret is available at startup,
+        // so anything needing a prompt (or an unreadable vault) is skipped.
+        let backend = match resolve_backend(&state, &session, None).await {
+            Ok(b) => b,
+            Err(AppError::AuthRequired(_)) => {
+                tracing::info!(session = %session.name, "auto-mount skipped: needs an interactive password");
+                continue;
+            }
+            Err(e) => {
+                tracing::warn!(session = %session.name, error = %e, "auto-mount skipped: could not resolve the backend");
+                continue;
+            }
+        };
+        let target = match choose_target(&state, &session) {
+            Ok(t) => t,
+            Err(e) => {
+                tracing::warn!(session = %session.name, error = %e, "auto-mount skipped: no mount target available");
+                continue;
+            }
+        };
+        let spec = MountSpec {
+            id: new_id(),
+            session_id: session.id.clone(),
+            session_name: session.name.clone(),
+            backend,
+            target,
+            options: VfsOptions::default(),
+            cache_dir: state.paths.data_dir.join("cache").join("mounts"),
+        };
+        match state.mounts.mount(&rclone_path, spec) {
+            Ok(status) => {
+                tracing::info!(mount = %status.id, session = %session.name, target = %status.target, "auto-mounted at startup");
+                let _ = state
+                    .db
+                    .log_activity(
+                        "system",
+                        Some(&session.id),
+                        &format!("Auto-mounted '{}' at {}", session.name, status.target),
+                        None,
+                        "info",
+                    )
+                    .await;
+                started.push(status);
+            }
+            Err(e) => {
+                // A synchronous mount error (e.g. a target conflict) must not stop
+                // the remaining sessions from mounting.
+                tracing::warn!(session = %session.name, error = %e, "auto-mount failed to start");
+            }
+        }
+    }
+    Ok(started)
+}
+
+/// Picks a drive letter (Windows) or mountpoint (Unix) for a session, honoring
+/// the session's per-session mount preferences:
+///
+/// * Windows: a preferred drive letter (`options.mount_drive_letter`) is used
+///   when it is free; when it is occupied we fall back to a free letter (never
+///   hard-fail) and log which was used. Letters held by any active mount or by
+///   the OS (disks, network drives, leftover mounts) are always skipped.
+/// * Unix: a custom mountpoint (`options.mount_path`) is used (created on mount),
+///   else the default directory under the data dir.
 fn choose_target(state: &AppState, session: &Session) -> AppResult<MountTarget> {
     let active = state.mounts.statuses();
     if cfg!(windows) {
@@ -345,11 +455,26 @@ fn choose_target(state: &AppState, session: &Session) -> AppResult<MountTarget> 
         // Also skip letters Windows already holds (disks, network drives, or a
         // leftover mount), so we never pick one rclone would reject.
         used.extend(mount::occupied_drive_letters());
-        let letter = mount::free_drive_letter(&used)
+        let preferred = session.options.mount_drive_letter.as_deref().and_then(|s| s.chars().next());
+        let letter = mount::choose_drive_letter(preferred, &used)
             .ok_or_else(|| AppError::Conflict("no free drive letter is available".into()))?;
+        if let Some(p) = preferred {
+            if p.to_ascii_uppercase() != letter {
+                tracing::warn!(
+                    session = %session.name,
+                    requested = %p,
+                    used = %letter,
+                    "preferred drive letter is occupied — mounted on a free letter instead"
+                );
+            }
+        }
         Ok(MountTarget::DriveLetter(letter))
     } else {
-        Ok(MountTarget::Path(mount::mountpoint_path(&state.paths.data_dir, &session.name)))
+        let path = match session.options.mount_path.as_deref().filter(|p| !p.trim().is_empty()) {
+            Some(p) => std::path::PathBuf::from(p),
+            None => mount::mountpoint_path(&state.paths.data_dir, &session.name),
+        };
+        Ok(MountTarget::Path(path))
     }
 }
 
@@ -388,17 +513,14 @@ async fn resolve_backend(state: &AppState, session: &Session, secret: Option<&On
         }
         // SSH and SFTP both mount over SFTP.
         _ => {
-            let user = session
-                .username
-                .clone()
-                .filter(|u| !u.is_empty())
-                .ok_or_else(|| AppError::Validation(format!("session '{}' has no username", session.name)))?;
             let host = session.host.clone();
             let port = session.effective_port().unwrap_or(22);
 
             // Verify the server's host key like the terminal and explorer do:
             // mount only a host the user has already trusted, and hand rclone the
             // trusted host keys to pin so it refuses an unknown or changed key.
+            // The host/port/pinning are unchanged by the alternate-user options
+            // below — it is always the same server.
             let trusted = state.db.trusted_host_keys(&host, port).await?;
             if trusted.is_empty() {
                 return Err(AppError::Validation(format!(
@@ -406,6 +528,55 @@ async fn resolve_backend(state: &AppState, session: &Session, secret: Option<&On
                 )));
             }
 
+            // Remote subtree exposed as the drive root (empty = home root).
+            let remote_path = session.options.mount_remote_path.clone().filter(|p| !p.trim().is_empty());
+
+            // An alternate mount user authenticates independently of the terminal
+            // session's user — SFTP has no `su`, so this is a genuine separate SSH
+            // login (e.g. mount as "deploy" even when the session connects as
+            // root), on the SAME server with the SAME host-key pinning.
+            if let Some(alt_user) = session.options.mount_user.clone().filter(|u| !u.is_empty()) {
+                // Managed-key auth for the alternate user, when a key is chosen.
+                if let Some(kid) = session.options.mount_ssh_key_id.clone().filter(|k| !k.trim().is_empty()) {
+                    let managed = state.db.get_ssh_key(&kid).await.ok();
+                    let key_file = managed.as_ref().and_then(|k| k.private_key_path.clone()).ok_or_else(|| {
+                        AppError::Validation(format!(
+                            "the SSH key selected to mount as '{alt_user}' has no private key file"
+                        ))
+                    })?;
+                    return Ok(Backend::Sftp {
+                        host,
+                        port,
+                        user: alt_user,
+                        pass_obscured: None,
+                        key_file: Some(key_file),
+                        host_keys: trusted.clone(),
+                        remote_path,
+                    });
+                }
+                // Otherwise fall back to the password path (vault/prompt) for the
+                // alternate user.
+                let password = secret
+                    .and_then(|s| s.password.clone())
+                    .or(stored)
+                    .ok_or_else(|| AppError::AuthRequired(format!("password required for {alt_user}@{host}")))?;
+                return Ok(Backend::Sftp {
+                    host,
+                    port,
+                    user: alt_user,
+                    pass_obscured: Some(mount::obscure(&password)),
+                    key_file: None,
+                    host_keys: trusted.clone(),
+                    remote_path,
+                });
+            }
+
+            // Default: the session's own user and auth.
+            let user = session
+                .username
+                .clone()
+                .filter(|u| !u.is_empty())
+                .ok_or_else(|| AppError::Validation(format!("session '{}' has no username", session.name)))?;
             match session.auth_method {
                 AuthMethod::Key => {
                     let managed = match &session.ssh_key_id {
@@ -426,6 +597,7 @@ async fn resolve_backend(state: &AppState, session: &Session, secret: Option<&On
                         pass_obscured: None,
                         key_file: Some(key_file),
                         host_keys: trusted.clone(),
+                        remote_path,
                     })
                 }
                 _ => {
@@ -441,6 +613,7 @@ async fn resolve_backend(state: &AppState, session: &Session, secret: Option<&On
                         pass_obscured: Some(mount::obscure(&password)),
                         key_file: None,
                         host_keys: trusted.clone(),
+                        remote_path,
                     })
                 }
             }

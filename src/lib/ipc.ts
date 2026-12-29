@@ -335,6 +335,7 @@ export const api = {
     secret: { password?: string; passphrase?: string } | null,
     options: MountOptions | null,
   ) => call<MountStatus>("mount_session", { sessionId, secret, options }),
+  mountStartupSessions: () => call<MountStatus[]>("mount_startup_sessions"),
   unmount: (mountId: string) => call<void>("unmount", { mountId }),
   remount: (mountId: string) => call<MountStatus>("remount", { mountId }),
   mountReveal: (mountId: string) => call<void>("mount_reveal", { mountId }),

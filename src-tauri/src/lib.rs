@@ -367,6 +367,7 @@ pub fn run() {
             commands::mounts::mount_dependencies,
             commands::mounts::download_rclone,
             commands::mounts::mount_session,
+            commands::mounts::mount_startup_sessions,
             commands::mounts::unmount,
             commands::mounts::remount,
             commands::mounts::mount_reveal,

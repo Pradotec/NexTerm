@@ -241,6 +241,9 @@ export function toolHandlers(sessions: () => Session[]): Record<string, Handler>
       return { ...m };
     },
     mount_reveal: () => undefined,
+    // Startup auto-mount is a no-op in preview/tests (mounts are driven
+    // explicitly by the UI flows that exercise them).
+    mount_startup_sessions: () => [],
 
     check_dangerous: ({ commands }) => dangerousReason(commands),
     multi_exec_run: ({ request, onEvent }) => {

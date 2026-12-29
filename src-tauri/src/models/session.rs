@@ -269,6 +269,32 @@ pub struct SessionOptions {
     /// with compressible output; adds CPU on fast local links.
     #[serde(default)]
     pub compression: Option<bool>,
+    // --- Mount as drive (per-session) -----------------------------------
+    /// Mount: preferred Windows drive letter (e.g. "Y"). Empty/None = auto-pick
+    /// a free letter. An occupied preferred letter falls back to a free one.
+    #[serde(default)]
+    pub mount_drive_letter: Option<String>,
+    /// Mount: custom Unix mountpoint. Empty/None = the default directory under
+    /// the app data dir.
+    #[serde(default)]
+    pub mount_path: Option<String>,
+    /// Mount: remote subtree to expose as the drive root (e.g. "/home/deploy").
+    /// Empty/None = the login/home root. SFTP/SSH only.
+    #[serde(default)]
+    pub mount_remote_path: Option<String>,
+    /// Mount: alternate SSH username used for the MOUNT only, independent of the
+    /// terminal session's user (so a session connecting as root can mount as
+    /// another user). SFTP has no `su`; this is a genuine separate SSH login.
+    #[serde(default)]
+    pub mount_user: Option<String>,
+    /// Mount: managed SSH key id authenticating [`Self::mount_user`]. When unset
+    /// and `mount_user` is set, the normal password path (vault/prompt) is used.
+    #[serde(default)]
+    pub mount_ssh_key_id: Option<String>,
+    /// Mount: automatically mount this session at app startup (non-interactive
+    /// only — key auth, or a password already saved in the vault).
+    #[serde(default)]
+    pub mount_at_startup: bool,
 }
 
 impl SessionOptions {
@@ -506,6 +532,33 @@ impl SessionInput {
                 return Err(AppError::Validation("notes are too long (max 8192)".into()));
             }
         }
+        // Mount options (per-session). All optional; normalized and validated so
+        // nothing unchecked reaches the mount layer.
+        o.mount_drive_letter = trim_opt(o.mount_drive_letter.take());
+        if let Some(d) = &o.mount_drive_letter {
+            let up = d.to_ascii_uppercase();
+            if up.len() != 1 || !up.chars().next().is_some_and(|c| c.is_ascii_uppercase()) {
+                return Err(AppError::Validation("mount drive letter must be a single letter A–Z".into()));
+            }
+            o.mount_drive_letter = Some(up);
+        }
+        o.mount_path = trim_opt(o.mount_path.take());
+        if let Some(p) = &o.mount_path {
+            if p.len() > 4096 || p.chars().any(|c| c.is_control()) {
+                return Err(AppError::Validation("invalid mount path".into()));
+            }
+        }
+        o.mount_remote_path = trim_opt(o.mount_remote_path.take());
+        if let Some(p) = &o.mount_remote_path {
+            if p.len() > 4096 || p.chars().any(|c| c.is_control()) {
+                return Err(AppError::Validation("invalid remote path".into()));
+            }
+        }
+        o.mount_user = trim_opt(o.mount_user.take());
+        if let Some(u) = &o.mount_user {
+            v::validate_username(u)?;
+        }
+        o.mount_ssh_key_id = trim_opt(o.mount_ssh_key_id.take());
         // Normalize and validate the ProxyJump chain. Empty hops are dropped;
         // inline hosts/usernames are trimmed and validated like the main ones.
         if let Some(chain) = o.jump_chain.take() {
@@ -781,6 +834,43 @@ mod tests {
         let mut i = input();
         i.options.jump_chain = Some(vec![JumpHop { host: Some("bad host;rm".into()), ..Default::default() }]);
         assert!(i.validate().is_err());
+    }
+
+    #[test]
+    fn mount_options_roundtrip_and_validate() {
+        // camelCase round-trip, and legacy rows (no mount fields) still load.
+        let o = SessionOptions {
+            mount_drive_letter: Some("Y".into()),
+            mount_path: Some("/mnt/web".into()),
+            mount_remote_path: Some("/home/deploy".into()),
+            mount_user: Some("deploy".into()),
+            mount_ssh_key_id: Some("key-1".into()),
+            mount_at_startup: true,
+            ..Default::default()
+        };
+        let s = serde_json::to_string(&o).unwrap();
+        assert!(s.contains("mountDriveLetter"), "{s}");
+        assert!(s.contains("mountRemotePath"), "{s}");
+        assert!(s.contains("mountAtStartup"), "{s}");
+        let back: SessionOptions = serde_json::from_str(&s).unwrap();
+        assert_eq!(o, back);
+        let legacy: SessionOptions = serde_json::from_str(r#"{"keepaliveSecs":30}"#).unwrap();
+        assert_eq!(legacy.mount_drive_letter, None);
+        assert!(!legacy.mount_at_startup);
+
+        // Normalization: drive letter is upper-cased; a bad one is rejected.
+        let mut i = input();
+        i.options.mount_drive_letter = Some(" y ".into());
+        i.options.mount_user = Some(" deploy ".into());
+        i.options.mount_remote_path = Some(" /home/deploy ".into());
+        let v = i.validate().unwrap();
+        assert_eq!(v.options.mount_drive_letter.as_deref(), Some("Y"));
+        assert_eq!(v.options.mount_user.as_deref(), Some("deploy"));
+        assert_eq!(v.options.mount_remote_path.as_deref(), Some("/home/deploy"));
+
+        let mut bad = input();
+        bad.options.mount_drive_letter = Some("ZZ".into());
+        assert!(bad.validate().is_err());
     }
 
     #[test]

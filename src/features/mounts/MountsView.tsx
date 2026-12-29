@@ -216,7 +216,11 @@ function CacheSettings() {
       {advancedOpen && (
         <>
           <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <Field label={t("mounts.cacheMode")} htmlFor="m-cache-mode">
+            <Field
+              label={t("mounts.cacheMode")}
+              htmlFor="m-cache-mode"
+              hint={t(`mount.cache.desc.${values["mount.cacheMode"]}` as MessageKey)}
+            >
               <Select
                 id="m-cache-mode"
                 value={values["mount.cacheMode"]}
@@ -417,9 +421,9 @@ export function MountsView() {
                           <ExternalLink /> {t("mounts.open")}
                         </Button>
                       )}
-                      {m.state === "error" && (
+                      {(m.state === "error" || m.state === "reconnecting") && (
                         <Button size="sm" variant="ghost" onClick={() => doRetry(m)}>
-                          <RotateCw /> {t("mounts.retry")}
+                          <RotateCw /> {m.state === "reconnecting" ? t("mounts.retryNow") : t("mounts.retry")}
                         </Button>
                       )}
                       <Button
