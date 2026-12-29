@@ -5,7 +5,7 @@ import { useWorkspace } from "@/stores/workspace";
 import { useSettings } from "@/stores/settings";
 import { runWithSshPrompts } from "@/features/connect/auth";
 import { t } from "@/lib/i18n";
-import type { MountOptions, Session } from "@/types";
+import type { MountOptions, MountOverrides, Session } from "@/types";
 
 /** Builds the VFS cache overrides from user settings (defaults live in Rust). */
 export function mountOptionsFromSettings(): MountOptions {
@@ -21,8 +21,12 @@ export function mountOptionsFromSettings(): MountOptions {
  * Mounts an SFTP or S3 session as a real OS drive. Checks that rclone and the
  * OS filesystem driver are present first; if not, opens the Mounts view (which
  * shows install guidance) instead of attempting a mount.
+ *
+ * `overrides` carries one-off per-mount choices from the "Mount options" dialog
+ * (remote path, drive letter / mountpoint, cache mode); omit it to mount with the
+ * session's stored preferences.
  */
-export async function mountSessionAsDrive(session: Session): Promise<void> {
+export async function mountSessionAsDrive(session: Session, overrides?: MountOverrides | null): Promise<void> {
   const ws = useWorkspace.getState();
   let deps;
   try {
@@ -43,7 +47,7 @@ export async function mountSessionAsDrive(session: Session): Promise<void> {
   }
 
   const result = await runWithSshPrompts(t("mounts.mountTitle", { name: session.name }), (secret) =>
-    api.mountSession(session.id, secret, mountOptionsFromSettings()),
+    api.mountSession(session.id, secret, mountOptionsFromSettings(), overrides ?? null),
   );
   if (result) {
     ws.openView("mounts");

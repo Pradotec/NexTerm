@@ -38,6 +38,7 @@ import type {
   TunnelStatus,
   MountDependencies,
   MountOptions,
+  MountOverrides,
   MountStatus,
   RcloneInfo,
   ConnectionEvent,
@@ -334,7 +335,19 @@ export const api = {
     sessionId: string,
     secret: { password?: string; passphrase?: string } | null,
     options: MountOptions | null,
-  ) => call<MountStatus>("mount_session", { sessionId, secret, options }),
+    overrides?: MountOverrides | null,
+  ) =>
+    call<MountStatus>("mount_session", {
+      sessionId,
+      secret,
+      options,
+      // One-off per-mount overrides from the dialog. `null` = "use the session's
+      // stored value"; an empty string clears the preference (home / Auto / default).
+      remotePathOverride: overrides?.remotePath ?? null,
+      driveLetterOverride: overrides?.driveLetter ?? null,
+      mountPathOverride: overrides?.mountPath ?? null,
+      cacheModeOverride: overrides?.cacheMode ?? null,
+    }),
   mountStartupSessions: () => call<MountStatus[]>("mount_startup_sessions"),
   unmount: (mountId: string) => call<void>("unmount", { mountId }),
   remount: (mountId: string) => call<MountStatus>("remount", { mountId }),

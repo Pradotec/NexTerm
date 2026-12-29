@@ -280,12 +280,32 @@ pub fn mount_reveal(state: State<'_, AppState>, mount_id: String) -> AppResult<(
 }
 
 /// Mounts a saved SFTP or S3 session as a real OS drive.
+///
+/// The last four arguments are optional PER-MOUNT overrides supplied by the
+/// "Mount options" dialog, applied on top of the session's stored preferences.
+/// Their convention is uniform: `Some(..)` is an explicit choice the dialog made
+/// (and WINS over the session value — even an empty string, which clears the
+/// corresponding preference), while `None` means "no override, use the session's
+/// stored value". So every non-dialog caller keeps its previous behaviour by
+/// passing `None`.
+///
+/// * `remote_path_override` — the SFTP subtree exposed as the drive root (SFTP
+///   only; empty = login/home directory, run through the same `normalize_remote_path`
+///   semantics as the session value).
+/// * `drive_letter_override` — the preferred Windows drive letter (empty = Auto).
+/// * `mount_path_override` — a custom Unix mountpoint (empty = default).
+/// * `cache_mode_override` — the VFS cache mode (off|minimal|writes|full).
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn mount_session(
     state: State<'_, AppState>,
     session_id: String,
     secret: Option<OneTimeSecret>,
     options: Option<VfsOverrides>,
+    remote_path_override: Option<String>,
+    drive_letter_override: Option<String>,
+    mount_path_override: Option<String>,
+    cache_mode_override: Option<String>,
 ) -> AppResult<MountStatus> {
     let session = state.db.get_session(&session_id).await?;
     if !matches!(session.protocol, Protocol::Ssh | Protocol::Sftp | Protocol::S3) {
@@ -306,11 +326,17 @@ pub async fn mount_session(
         )));
     }
 
-    let backend = resolve_backend(&state, &session, secret.as_ref()).await?;
-    let options = VfsOptions::default().with_overrides(&options.unwrap_or_default())?;
+    let backend = resolve_backend(&state, &session, secret.as_ref(), remote_path_override.as_deref()).await?;
+    let mut options = VfsOptions::default().with_overrides(&options.unwrap_or_default())?;
+    // A one-off cache mode from the dialog wins over the settings-derived options
+    // above; validated through the same path (an invalid mode is rejected).
+    if let Some(mode) = cache_mode_override.as_deref().map(str::trim).filter(|m| !m.is_empty()) {
+        options = options.with_overrides(&VfsOverrides { cache_mode: Some(mode.to_string()), ..Default::default() })?;
+    }
 
-    // Pick a target that is not already in use by another mount.
-    let target = choose_target(&state, &session)?;
+    // Pick a target that is not already in use by another mount, honoring any
+    // per-mount drive-letter / mountpoint override from the dialog.
+    let target = choose_target(&state, &session, drive_letter_override.as_deref(), mount_path_override.as_deref())?;
     let cache_dir = state.paths.data_dir.join("cache").join("mounts");
 
     let spec = MountSpec {
@@ -383,7 +409,7 @@ pub async fn mount_startup_sessions(state: State<'_, AppState>) -> AppResult<Vec
 
         // Resolve non-interactively: no one-time secret is available at startup,
         // so anything needing a prompt (or an unreadable vault) is skipped.
-        let backend = match resolve_backend(&state, &session, None).await {
+        let backend = match resolve_backend(&state, &session, None, None).await {
             Ok(b) => b,
             Err(AppError::AuthRequired(_)) => {
                 tracing::info!(session = %session.name, "auto-mount skipped: needs an interactive password");
@@ -394,7 +420,7 @@ pub async fn mount_startup_sessions(state: State<'_, AppState>) -> AppResult<Vec
                 continue;
             }
         };
-        let target = match choose_target(&state, &session) {
+        let target = match choose_target(&state, &session, None, None) {
             Ok(t) => t,
             Err(e) => {
                 tracing::warn!(session = %session.name, error = %e, "auto-mount skipped: no mount target available");
@@ -435,16 +461,47 @@ pub async fn mount_startup_sessions(state: State<'_, AppState>) -> AppResult<Vec
     Ok(started)
 }
 
-/// Picks a drive letter (Windows) or mountpoint (Unix) for a session, honoring
-/// the session's per-session mount preferences:
+/// Picks the effective SFTP remote path for a mount: a per-mount `override_val`
+/// (from the dialog) wins over the session's stored value; `None` falls back to
+/// the session. A blank value (override or session) means the login/home
+/// directory, returned as `None`. Pure; unit-tested.
+fn effective_remote_path(override_val: Option<&str>, session_val: Option<&str>) -> Option<String> {
+    override_val.or(session_val).map(str::to_string).filter(|s| !s.trim().is_empty())
+}
+
+/// Picks the effective preferred Windows drive letter: a per-mount `override_val`
+/// wins over the session's stored value; `None` falls back to the session. A
+/// blank value means "Auto" (no preference), returned as `None`. Pure;
+/// unit-tested.
+fn effective_preferred_letter(override_val: Option<&str>, session_val: Option<&str>) -> Option<char> {
+    override_val.or(session_val).and_then(|s| s.trim().chars().next())
+}
+
+/// Picks the effective Unix mountpoint: a per-mount `override_val` wins over the
+/// session's stored value; `None` falls back to the session. A blank value means
+/// "the default mountpoint under the data dir", returned as `None`. Pure;
+/// unit-tested.
+fn effective_mount_path(override_val: Option<&str>, session_val: Option<&str>) -> Option<String> {
+    override_val.or(session_val).map(str::to_string).filter(|p| !p.trim().is_empty())
+}
+
+/// Picks a drive letter (Windows) or mountpoint (Unix) for a session, honoring a
+/// per-mount override from the dialog first, then the session's stored mount
+/// preferences:
 ///
-/// * Windows: a preferred drive letter (`options.mount_drive_letter`) is used
-///   when it is free; when it is occupied we fall back to a free letter (never
-///   hard-fail) and log which was used. Letters held by any active mount or by
-///   the OS (disks, network drives, leftover mounts) are always skipped.
-/// * Unix: a custom mountpoint (`options.mount_path`) is used (created on mount),
-///   else the default directory under the data dir.
-fn choose_target(state: &AppState, session: &Session) -> AppResult<MountTarget> {
+/// * Windows: the preferred drive letter (`drive_letter_override`, else
+///   `options.mount_drive_letter`) is used when it is free; when it is occupied
+///   we fall back to a free letter (never hard-fail) and log which was used.
+///   Letters held by any active mount or by the OS (disks, network drives,
+///   leftover mounts) are always skipped.
+/// * Unix: a custom mountpoint (`mount_path_override`, else `options.mount_path`)
+///   is used (created on mount), else the default directory under the data dir.
+fn choose_target(
+    state: &AppState,
+    session: &Session,
+    drive_letter_override: Option<&str>,
+    mount_path_override: Option<&str>,
+) -> AppResult<MountTarget> {
     let active = state.mounts.statuses();
     if cfg!(windows) {
         let mut used: Vec<char> = active
@@ -455,7 +512,8 @@ fn choose_target(state: &AppState, session: &Session) -> AppResult<MountTarget> 
         // Also skip letters Windows already holds (disks, network drives, or a
         // leftover mount), so we never pick one rclone would reject.
         used.extend(mount::occupied_drive_letters());
-        let preferred = session.options.mount_drive_letter.as_deref().and_then(|s| s.chars().next());
+        let preferred =
+            effective_preferred_letter(drive_letter_override, session.options.mount_drive_letter.as_deref());
         let letter = mount::choose_drive_letter(preferred, &used)
             .ok_or_else(|| AppError::Conflict("no free drive letter is available".into()))?;
         if let Some(p) = preferred {
@@ -470,7 +528,7 @@ fn choose_target(state: &AppState, session: &Session) -> AppResult<MountTarget> 
         }
         Ok(MountTarget::DriveLetter(letter))
     } else {
-        let path = match session.options.mount_path.as_deref().filter(|p| !p.trim().is_empty()) {
+        let path = match effective_mount_path(mount_path_override, session.options.mount_path.as_deref()) {
             Some(p) => std::path::PathBuf::from(p),
             None => mount::mountpoint_path(&state.paths.data_dir, &session.name),
         };
@@ -481,7 +539,12 @@ fn choose_target(state: &AppState, session: &Session) -> AppResult<MountTarget> 
 /// Resolves a session into a ready-to-mount [`Backend`], pulling secrets from
 /// the vault (or a one-time prompt) the same way the explorer does. Returns
 /// `AuthRequired` when a needed secret is missing, so the UI can prompt.
-async fn resolve_backend(state: &AppState, session: &Session, secret: Option<&OneTimeSecret>) -> AppResult<Backend> {
+async fn resolve_backend(
+    state: &AppState,
+    session: &Session,
+    secret: Option<&OneTimeSecret>,
+    remote_path_override: Option<&str>,
+) -> AppResult<Backend> {
     let stored = match &session.credential_id {
         Some(cid) => state.db.resolve_secret(cid, state.vault.as_ref()).await?,
         None => None,
@@ -528,8 +591,9 @@ async fn resolve_backend(state: &AppState, session: &Session, secret: Option<&On
                 )));
             }
 
-            // Remote subtree exposed as the drive root (empty = home root).
-            let remote_path = session.options.mount_remote_path.clone().filter(|p| !p.trim().is_empty());
+            // Remote subtree exposed as the drive root (empty = home root). A
+            // per-mount override from the dialog wins over the session value.
+            let remote_path = effective_remote_path(remote_path_override, session.options.mount_remote_path.as_deref());
 
             // An alternate mount user authenticates independently of the terminal
             // session's user — SFTP has no `su`, so this is a genuine separate SSH
@@ -618,5 +682,67 @@ async fn resolve_backend(state: &AppState, session: &Session, secret: Option<&On
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn remote_path_override_wins_over_session_value() {
+        // An explicit override beats the session's stored path.
+        assert_eq!(effective_remote_path(Some("/var/www"), Some("/home/deploy")).as_deref(), Some("/var/www"));
+        // A blank override (home) clears the session's path rather than falling back.
+        assert_eq!(effective_remote_path(Some(""), Some("/home/deploy")), None);
+        assert_eq!(effective_remote_path(Some("   "), Some("/srv")), None);
+        // No override falls back to the session value.
+        assert_eq!(effective_remote_path(None, Some("/srv")).as_deref(), Some("/srv"));
+        assert_eq!(effective_remote_path(None, None), None);
+
+        // The chosen override reaches the SFTP source string the drive mounts.
+        let with_override = Backend::Sftp {
+            host: "h".into(),
+            port: 22,
+            user: "u".into(),
+            pass_obscured: None,
+            key_file: Some("/k".into()),
+            host_keys: vec![],
+            remote_path: effective_remote_path(Some("/var/www"), Some("/home/deploy")),
+        };
+        let (args, _) = crate::mount::build_command(&MountSpec {
+            id: "m".into(),
+            session_id: "s".into(),
+            session_name: "web".into(),
+            backend: with_override,
+            target: MountTarget::Path(std::path::PathBuf::from("/m")),
+            options: VfsOptions::default(),
+            cache_dir: std::path::PathBuf::from("/c"),
+        });
+        // source() is argv[1]; the override subtree is exposed as the drive root.
+        assert_eq!(args[1], ":sftp:/var/www");
+    }
+
+    #[test]
+    fn drive_letter_override_wins_over_session_value() {
+        // An explicit override beats the session's stored letter.
+        assert_eq!(effective_preferred_letter(Some("Y"), Some("Z")), Some('Y'));
+        // A blank override means Auto — it drops the session preference.
+        assert_eq!(effective_preferred_letter(Some(""), Some("Z")), None);
+        assert_eq!(effective_preferred_letter(Some("  "), Some("Z")), None);
+        // No override uses the session value.
+        assert_eq!(effective_preferred_letter(None, Some("Z")), Some('Z'));
+        assert_eq!(effective_preferred_letter(None, None), None);
+    }
+
+    #[test]
+    fn mount_path_override_wins_over_session_value() {
+        // An explicit override beats the session's stored mountpoint.
+        assert_eq!(effective_mount_path(Some("/mnt/custom"), Some("/mnt/sess")).as_deref(), Some("/mnt/custom"));
+        // A blank override means "default mountpoint" — it drops the session value.
+        assert_eq!(effective_mount_path(Some("   "), Some("/mnt/sess")), None);
+        // No override falls back to the session value.
+        assert_eq!(effective_mount_path(None, Some("/mnt/sess")).as_deref(), Some("/mnt/sess"));
+        assert_eq!(effective_mount_path(None, None), None);
     }
 }

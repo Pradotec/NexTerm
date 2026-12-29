@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useState } from "react";
 import {
   Check,
   ChevronDown,
@@ -24,11 +24,12 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/input";
 import { Badge, EmptyState } from "@/components/ui/misc";
 import { Card, PageHeader, StatusDot } from "@/components/ui/page";
+import { Dialog, DialogBody, DialogContent, DialogFooter } from "@/components/ui/dialog";
 import { confirmDialog } from "@/components/ui/prompt";
 import { cn, formatRelative } from "@/lib/utils";
 import { mountSessionAsDrive } from "@/features/mounts/mount";
 import { useT, type MessageKey } from "@/lib/i18n";
-import type { MountDependencies, MountState, MountStatus, Session } from "@/types";
+import type { MountDependencies, MountOverrides, MountState, MountStatus, Session } from "@/types";
 
 /**
  * Named VFS cache tunings applied to NEW mounts. Each writes the raw
@@ -294,12 +295,146 @@ function MountError({ message }: { message: string }) {
   );
 }
 
+/**
+ * Collects one-off per-mount overrides (remote path, drive letter / mountpoint,
+ * cache mode) right before mounting, prefilled from the chosen session's stored
+ * mount options. Nothing here is persisted to the session — the values apply to
+ * this mount only. Credentials and the alternate mount user stay as configured
+ * in the session editor.
+ */
+function MountDialog({
+  sessions,
+  initialSessionId,
+  onClose,
+}: {
+  sessions: Session[];
+  initialSessionId: string;
+  onClose: () => void;
+}) {
+  const t = useT();
+  const defaultCacheMode = useSettings((s) => s.values["mount.cacheMode"]);
+  // Detect the platform the same way the session editor does.
+  const isWindows = typeof navigator !== "undefined" && navigator.platform.startsWith("Win");
+
+  const [sessionId, setSessionId] = useState(initialSessionId);
+  const session = sessions.find((s) => s.id === sessionId) ?? sessions[0];
+  // Remote path applies to the SFTP backend only (SSH/SFTP sessions), not S3.
+  const isSftp = session?.protocol === "ssh" || session?.protocol === "sftp";
+
+  const [remotePath, setRemotePath] = useState("");
+  const [driveLetter, setDriveLetter] = useState("");
+  const [mountPath, setMountPath] = useState("");
+  const [cacheMode, setCacheMode] = useState<string>(defaultCacheMode);
+
+  // Prefill from the chosen session (and the current cache default) whenever the
+  // selection changes.
+  useEffect(() => {
+    if (!session) return;
+    setRemotePath(session.options.mountRemotePath ?? "");
+    setDriveLetter(session.options.mountDriveLetter ?? "");
+    setMountPath(session.options.mountPath ?? "");
+    setCacheMode(defaultCacheMode);
+  }, [session, defaultCacheMode]);
+
+  if (!session) return null;
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    // Only send fields that apply to this session/platform; omitted fields fall
+    // back to the session's stored value. An empty string is an explicit choice
+    // (home root / Auto letter / default mountpoint).
+    const overrides: MountOverrides = { cacheMode };
+    if (isSftp) overrides.remotePath = remotePath;
+    if (isWindows) overrides.driveLetter = driveLetter;
+    else overrides.mountPath = mountPath;
+    // Close first so the mount flow (and any auth prompts) own the UI.
+    onClose();
+    void mountSessionAsDrive(session, overrides);
+  };
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent title={t("mounts.mountOptionsTitle")} className="w-[460px]">
+        <form onSubmit={submit}>
+          <DialogBody className="space-y-3">
+            <p className="text-[0.82rem] text-muted">{t("mounts.mountOptionsHint")}</p>
+            <Field label={t("mounts.colSession")} htmlFor="md-session">
+              <Select id="md-session" value={sessionId} onChange={(e) => setSessionId(e.target.value)}>
+                {sessions.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            {isSftp && (
+              <Field label={t("editor.mountRemotePath")} htmlFor="md-remote" hint={t("editor.mountRemotePathHint")}>
+                <Input
+                  id="md-remote"
+                  className="font-mono"
+                  value={remotePath}
+                  onChange={(e) => setRemotePath(e.target.value)}
+                  placeholder="/home/deploy"
+                />
+              </Field>
+            )}
+            {isWindows ? (
+              <Field label={t("editor.mountDriveLetter")} htmlFor="md-letter" hint={t("editor.mountDriveLetterHint")}>
+                <Select id="md-letter" value={driveLetter} onChange={(e) => setDriveLetter(e.target.value)}>
+                  <option value="">{t("editor.mountAuto")}</option>
+                  {"DEFGHIJKLMNOPQRSTUVWXYZ".split("").map((c) => (
+                    <option key={c} value={c}>
+                      {c}:
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            ) : (
+              <Field label={t("editor.mountPath")} htmlFor="md-path" hint={t("editor.mountPathHint")}>
+                <Input
+                  id="md-path"
+                  className="font-mono"
+                  value={mountPath}
+                  onChange={(e) => setMountPath(e.target.value)}
+                  placeholder={t("editor.mountPathPlaceholder")}
+                />
+              </Field>
+            )}
+            <Field
+              label={t("mounts.cacheMode")}
+              htmlFor="md-cache"
+              hint={t(`mount.cache.desc.${cacheMode}` as MessageKey)}
+            >
+              <Select id="md-cache" value={cacheMode} onChange={(e) => setCacheMode(e.target.value)}>
+                <option value="off">off</option>
+                <option value="minimal">minimal</option>
+                <option value="writes">writes</option>
+                <option value="full">full</option>
+              </Select>
+            </Field>
+          </DialogBody>
+          <DialogFooter>
+            <Button type="button" variant="ghost" onClick={onClose}>
+              {t("prompt.cancel")}
+            </Button>
+            <Button type="submit">
+              <HardDrive /> {t("mounts.mountAction")}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export function MountsView() {
   const t = useT();
   const sessions = useSessions();
   const statuses = useMountStatus((s) => s.statuses);
   const subscribe = useMountStatus((s) => s.subscribe);
   const [deps, setDeps] = useState<MountDependencies | null>(null);
+  // Session id the "Mount options" dialog is open for (null = closed).
+  const [mountFor, setMountFor] = useState<string | null>(null);
 
   useEffect(() => {
     subscribe();
@@ -357,7 +492,18 @@ export function MountsView() {
 
   return (
     <div className="flex h-full flex-col">
-      <PageHeader icon={<HardDrive />} title={t("mounts.title")} description={t("mounts.summary", { active })} />
+      <PageHeader
+        icon={<HardDrive />}
+        title={t("mounts.title")}
+        description={t("mounts.summary", { active })}
+        actions={
+          mountable.length > 0 ? (
+            <Button onClick={() => setMountFor(mountable[0].id)} disabled={!deps?.ready}>
+              <HardDrive /> {t("mounts.mountSession")}
+            </Button>
+          ) : undefined
+        }
+      />
       <div className="min-h-0 flex-1 overflow-y-auto p-6">
         {deps && <DependencyBanner deps={deps} onChanged={refreshDeps} />}
         <CacheSettings />
@@ -368,7 +514,7 @@ export function MountsView() {
               title={t("mounts.emptyTitle")}
               action={
                 mountable.length > 0 ? (
-                  <Button onClick={() => mountSessionAsDrive(mountable[0])} disabled={!deps?.ready}>
+                  <Button onClick={() => setMountFor(mountable[0].id)} disabled={!deps?.ready}>
                     <HardDrive /> {t("mounts.mountFirst", { name: mountable[0].name })}
                   </Button>
                 ) : (
@@ -446,6 +592,7 @@ export function MountsView() {
           )}
         </Card>
       </div>
+      {mountFor && <MountDialog sessions={mountable} initialSessionId={mountFor} onClose={() => setMountFor(null)} />}
     </div>
   );
 }

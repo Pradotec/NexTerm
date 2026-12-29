@@ -5,6 +5,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.9.9] — 2026-12-29
+
+### Added
+- **Quick mount dialog:** the Mounted Drives view can now mount a session with a one-off remote path, drive letter / mountpoint and cache mode — set them right when mounting, without editing the session.
+
 ### Fixed
 - **Mount remote path "/" now mounts the server filesystem root** instead of the login home directory (e.g. a root session no longer landed in /root). An empty path still means home; a relative path stays home-relative.
 

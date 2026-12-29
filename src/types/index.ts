@@ -618,6 +618,24 @@ export interface MountStatus {
   error: string | null;
 }
 
+/**
+ * One-off, per-mount overrides from the "Mount options" dialog, applied on top
+ * of the session's stored preferences. Convention mirrors the backend: a present
+ * value is an explicit choice that WINS over the session value (an empty string
+ * clears the preference — home root / Auto letter / default mountpoint), while a
+ * field left `undefined`/`null` means "use the session's stored value".
+ */
+export interface MountOverrides {
+  /** SFTP subtree exposed as the drive root; "" = login/home directory. */
+  remotePath?: string | null;
+  /** Preferred Windows drive letter; "" = Auto. */
+  driveLetter?: string | null;
+  /** Custom Unix mountpoint; "" = default under the data dir. */
+  mountPath?: string | null;
+  /** VFS cache mode (off|minimal|writes|full). */
+  cacheMode?: string | null;
+}
+
 /** VFS cache tuning overrides sent to the backend (all optional). */
 export interface MountOptions {
   cacheMode?: string;

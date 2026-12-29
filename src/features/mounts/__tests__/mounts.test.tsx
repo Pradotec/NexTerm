@@ -165,6 +165,31 @@ describe("MountsView", () => {
     unmount.mockRestore();
   });
 
+  it("opens the Mount dialog and mounts with a per-mount remote-path override", async () => {
+    const spy = vi.spyOn(api, "mountSession");
+    wrap(<MountsView />);
+
+    // Open the "Mount options" dialog from the header action.
+    await userEvent.click(await screen.findByRole("button", { name: "Mount a session" }));
+
+    // The SFTP session is selected first, so the remote-path field is shown.
+    const remote = await screen.findByLabelText("Remote path");
+    await userEvent.clear(remote);
+    await userEvent.type(remote, "/var/www");
+
+    // Confirm: the mount ipc is called with the one-off override.
+    await userEvent.click(screen.getByRole("button", { name: "Mount" }));
+    await waitFor(() =>
+      expect(spy).toHaveBeenCalledWith(
+        "s1",
+        null,
+        expect.anything(),
+        expect.objectContaining({ remotePath: "/var/www" }),
+      ),
+    );
+    spy.mockRestore();
+  });
+
   it("unmounts a mounted drive", async () => {
     await mountSessionAsDrive(mockState.sessions[1]);
     wrap(<MountsView />);
