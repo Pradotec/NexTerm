@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.9.1] — 2026-12-29
+
 ### Added
 - **Mount stop/retry:** a failed (Error) drive can now be dismissed, and any failed or stopped mount can be retried in place from the Mounted Drives list — no need to re-enter the password.
 
