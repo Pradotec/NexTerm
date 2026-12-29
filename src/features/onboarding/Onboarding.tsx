@@ -156,6 +156,11 @@ export function OnboardingHost() {
 /** Headline items per version — a small hardcoded list, NOT parsed from the
  *  CHANGELOG at runtime. Add a new entry when bumping the version. */
 const WHATS_NEW: Record<string, MessageKey[]> = {
+  "0.8.0": [
+    "whatsnew.v080.popout",
+    "whatsnew.v080.timon",
+    "whatsnew.v080.tunnelReconnect",
+  ],
   "0.7.0": [
     "whatsnew.v070.broadcast",
     "whatsnew.v070.splitPanes",
