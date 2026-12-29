@@ -30,11 +30,16 @@ pub async fn mount_dependencies(state: State<'_, AppState>) -> AppResult<Depende
     let data_dir = state.paths.data_dir.clone();
     tokio::task::spawn_blocking(move || {
         let rclone = mount::find_rclone(&data_dir).map(|(path, source)| {
-            let version = std::process::Command::new(&path)
-                .arg("version")
-                .output()
-                .ok()
-                .and_then(|o| mount::parse_rclone_version(&String::from_utf8_lossy(&o.stdout)));
+            let mut cmd = std::process::Command::new(&path);
+            cmd.arg("version");
+            // Windows: don't flash a console window when probing rclone.
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+            }
+            let version =
+                cmd.output().ok().and_then(|o| mount::parse_rclone_version(&String::from_utf8_lossy(&o.stdout)));
             RcloneInfo { path: path.to_string_lossy().into_owned(), version, source }
         });
         let driver_present = mount::driver_present();

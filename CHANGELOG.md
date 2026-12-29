@@ -5,6 +5,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.9.4] — 2026-12-29
+
+### Fixed
+- **Windows: console window no longer pops up when a mounted drive reconnects.** rclone is now launched with CREATE_NO_WINDOW, so a flapping SFTP/S3 mount stops opening a terminal window on each retry.
+- **Mount drop reason is now logged** (rclone's error tail) so a Diagnostics bundle shows *why* a drive reconnected, not just that it did.
+
 ## [0.9.3] — 2026-12-29
 
 ### Changed

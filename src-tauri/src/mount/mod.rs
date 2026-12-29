@@ -917,8 +917,18 @@ impl MountManager {
                 unmount_path(p).await;
             }
 
+            // Record why the drive dropped so a diagnostics bundle shows the
+            // cause (missing driver, lost SSH, VFS error, ...), not just silence.
+            let last = tail.lock().unwrap().back().cloned();
+            tracing::warn!(
+                mount = %id,
+                attempt,
+                ever_ready,
+                detail = last.as_deref().unwrap_or("rclone exited unexpectedly"),
+                "mount dropped unexpectedly"
+            );
+
             if !should_reconnect(false, ever_ready, attempt, MAX_RECONNECTS) {
-                let last = tail.lock().unwrap().back().cloned();
                 self.finish_error(&id, last.unwrap_or_else(|| "rclone exited unexpectedly".into()));
                 return;
             }
@@ -1061,6 +1071,10 @@ fn spawn_rclone(rclone: &Path, spec: &MountSpec) -> std::io::Result<Child> {
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
+    // Windows: don't pop a console window on every (re)spawn. Without this a
+    // flapping mount opens a visible terminal window on each reconnect.
+    #[cfg(windows)]
+    cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     cmd.spawn()
 }
 
