@@ -5,6 +5,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.9.7] — 2026-12-29
+
+### Fixed
+- **Mounting now avoids drive letters Windows already uses** (disks, network drives, or a leftover mount), so it no longer picks an occupied letter like Z: and fails. Retry also moves a drive to a free letter if its old one is taken. This fully resolves the "mountpoint path already exists" case without manual steps.
+
 ## [0.9.6] — 2026-12-29
 
 ### Fixed

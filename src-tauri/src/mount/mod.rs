@@ -200,6 +200,22 @@ pub fn free_drive_letter(used: &[char]) -> Option<char> {
     ('D'..='Z').rev().find(|c| !used.contains(c))
 }
 
+/// Drive letters currently occupied at the OS level — existing disks, mapped
+/// network drives, or a leftover mount still holding a letter (e.g. an orphaned
+/// rclone from a previous crash). Windows only; empty elsewhere. Used so the app
+/// never auto-picks a letter that would make rclone fail with "mountpoint path
+/// already exists".
+pub fn occupied_drive_letters() -> Vec<char> {
+    #[cfg(windows)]
+    {
+        ('A'..='Z').filter(|c| std::path::Path::new(&format!("{c}:\\")).exists()).collect()
+    }
+    #[cfg(not(windows))]
+    {
+        Vec::new()
+    }
+}
+
 /// Builds the mountpoint directory for a session on macOS/Linux:
 /// `{data_dir}/mounts/{sanitized-name}`. The name is reduced to a safe slug so
 /// it cannot escape the mounts directory or contain path separators.

@@ -192,7 +192,8 @@ pub async fn unmount(state: State<'_, AppState>, mount_id: String) -> AppResult<
 /// rather than double-arming the same id.
 #[tauri::command]
 pub async fn remount(state: State<'_, AppState>, mount_id: String) -> AppResult<MountStatus> {
-    let spec = state.mounts.retained_spec(&mount_id).ok_or_else(|| {
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut spec = state.mounts.retained_spec(&mount_id).ok_or_else(|| {
         AppError::NotFound("nothing to retry for this drive — mount the session again from the sessions list".into())
     })?;
 
@@ -218,6 +219,24 @@ pub async fn remount(state: State<'_, AppState>, mount_id: String) -> AppResult<
     let session_id = spec.session_id.clone();
     let session_name = spec.session_name.clone();
     let rclone_path = std::path::PathBuf::from(&rclone.path);
+    // If the drive letter this mount used is now occupied (a leftover still holds
+    // it), retry on a fresh free letter instead of failing with the same error.
+    #[cfg(windows)]
+    if let MountTarget::DriveLetter(c) = spec.target {
+        if mount::occupied_drive_letters().contains(&c.to_ascii_uppercase()) {
+            let mut used: Vec<char> = state
+                .mounts
+                .statuses()
+                .iter()
+                .filter(|s| matches!(s.state, mount::MountState::Mounting | mount::MountState::Mounted))
+                .filter_map(|s| s.target.chars().next())
+                .collect();
+            used.extend(mount::occupied_drive_letters());
+            if let Some(l) = mount::free_drive_letter(&used) {
+                spec.target = MountTarget::DriveLetter(l);
+            }
+        }
+    }
     // Re-arm through the exact same path the initial mount uses, reusing the id.
     let status = state.mounts.mount(&rclone_path, spec)?;
     tracing::info!(mount = %status.id, target = %status.target, "mount retried");
@@ -318,11 +337,14 @@ pub async fn mount_session(
 fn choose_target(state: &AppState, session: &Session) -> AppResult<MountTarget> {
     let active = state.mounts.statuses();
     if cfg!(windows) {
-        let used: Vec<char> = active
+        let mut used: Vec<char> = active
             .iter()
             .filter(|s| matches!(s.state, mount::MountState::Mounting | mount::MountState::Mounted))
             .filter_map(|s| s.target.chars().next())
             .collect();
+        // Also skip letters Windows already holds (disks, network drives, or a
+        // leftover mount), so we never pick one rclone would reject.
+        used.extend(mount::occupied_drive_letters());
         let letter = mount::free_drive_letter(&used)
             .ok_or_else(|| AppError::Conflict("no free drive letter is available".into()))?;
         Ok(MountTarget::DriveLetter(letter))
