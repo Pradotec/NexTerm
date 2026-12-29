@@ -5,6 +5,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- **Mount remote path "/" now mounts the server filesystem root** instead of the login home directory (e.g. a root session no longer landed in /root). An empty path still means home; a relative path stays home-relative.
+
 ## [0.9.8] — 2026-12-29
 
 ### Added

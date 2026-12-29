@@ -371,17 +371,24 @@ impl Backend {
     }
 }
 
-/// Normalizes a remote-path subtree for the `:sftp:<path>` source string:
-/// trims surrounding whitespace, ensures a single leading `/`, and drops any
-/// trailing `/`. An empty or `/`-only path yields `""` (mount the home root).
-/// Pure and unit-tested.
+/// Normalizes the remote path for the rclone SFTP source. rclone treats `:sftp:`
+/// (empty) as the login/home directory and `:sftp:/` as the server filesystem
+/// root. So:
+/// * blank → "" (home — the default)
+/// * "/" or "///" → "/" (server root); NOT "" (the earlier bug mounted "/" as the home dir, e.g. /root)
+/// * "/etc/ssh/" → "/etc/ssh" (absolute, trailing slash trimmed)
+/// * "projects/" → "projects" (kept home-relative; no leading slash added)
 fn normalize_remote_path(path: &str) -> String {
-    let trimmed = path.trim().trim_matches('/');
-    if trimmed.is_empty() {
-        String::new()
-    } else {
-        format!("/{trimmed}")
+    let t = path.trim();
+    if t.is_empty() {
+        return String::new();
     }
+    let body = t.trim_end_matches('/');
+    if body.is_empty() {
+        // The path was only slashes: the server filesystem root.
+        return "/".to_string();
+    }
+    body.to_string()
 }
 
 /// The OS null device, used for `RCLONE_CONFIG` so no on-disk config is read.
@@ -1690,21 +1697,23 @@ ccdd1111111111111111111111111111111111111111111111111111111111ee  rclone-v1.65.0
 
     #[test]
     fn remote_path_normalizes_for_the_sftp_source() {
-        // Empty / root-only paths mount the home directory (":sftp:").
+        // Blank = home (":sftp:").
         assert_eq!(normalize_remote_path(""), "");
         assert_eq!(normalize_remote_path("   "), "");
-        assert_eq!(normalize_remote_path("/"), "");
-        assert_eq!(normalize_remote_path("///"), "");
-        // A subtree gets a single leading slash and no trailing slash.
+        // A slash-only path is the server filesystem ROOT, not home (the bug).
+        assert_eq!(normalize_remote_path("/"), "/");
+        assert_eq!(normalize_remote_path("///"), "/");
+        // Absolute subtree: leading slash kept, trailing slash dropped.
         assert_eq!(normalize_remote_path("/home/deploy"), "/home/deploy");
-        assert_eq!(normalize_remote_path("home/deploy"), "/home/deploy");
         assert_eq!(normalize_remote_path("/var/www/"), "/var/www");
         assert_eq!(normalize_remote_path("  /srv/data/  "), "/srv/data");
+        // A relative path stays home-relative (no leading slash forced).
+        assert_eq!(normalize_remote_path("projects/"), "projects");
 
         // The source string carries the normalized path.
         let home = sftp_spec(Some(obscure("x")), None);
         assert_eq!(home.backend.source(), ":sftp:");
-        let subtree = MountSpec {
+        let mk = |rp: &str| MountSpec {
             backend: Backend::Sftp {
                 host: "example.com".into(),
                 port: 22,
@@ -1712,12 +1721,13 @@ ccdd1111111111111111111111111111111111111111111111111111111111ee  rclone-v1.65.0
                 pass_obscured: None,
                 key_file: Some("/k".into()),
                 host_keys: vec![],
-                remote_path: Some("home/deploy/".into()),
+                remote_path: Some(rp.into()),
             },
             ..sftp_spec(None, None)
         };
-        let (args, _) = build_command(&subtree);
-        assert_eq!(args[1], ":sftp:/home/deploy");
+        // Root "/" mounts the whole filesystem, not /root.
+        assert_eq!(build_command(&mk("/")).0[1], ":sftp:/");
+        assert_eq!(build_command(&mk("/home/deploy/")).0[1], ":sftp:/home/deploy");
     }
 
     #[test]
