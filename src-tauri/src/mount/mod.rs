@@ -851,11 +851,16 @@ impl MountManager {
             if let Some(err) = child.stderr.take() {
                 let tail = tail.clone();
                 let redactor = redactor.clone();
+                let log_id = id.clone();
                 tokio::spawn(async move {
                     let mut lines = BufReader::new(err).lines();
                     while let Ok(Some(l)) = lines.next_line().await {
+                        let line = redactor.redact(&l);
+                        // Mirror rclone's own log (NOTICE level, secret-redacted) into
+                        // the app log file so a Diagnostics bundle carries it.
+                        tracing::info!(target: "rclone", mount = %log_id, "{line}");
                         let mut t = tail.lock().unwrap();
-                        t.push_back(redactor.redact(&l));
+                        t.push_back(line);
                         if t.len() > 20 {
                             t.pop_front();
                         }
