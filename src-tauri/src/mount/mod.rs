@@ -297,7 +297,7 @@ pub enum Backend {
 
 impl Backend {
     /// The rclone "backend as remote" source string (never contains a secret).
-    fn source(&self) -> String {
+    pub(crate) fn source(&self) -> String {
         match self {
             // `:sftp:` with no path mounts the login (home) directory; a remote
             // path exposes that subtree as the drive root instead.

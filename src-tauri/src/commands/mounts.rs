@@ -350,8 +350,17 @@ pub async fn mount_session(
     };
 
     let rclone_path = std::path::PathBuf::from(&rclone.path);
+    // Log the actual rclone remote (e.g. ":sftp:/" for the server root vs ":sftp:"
+    // for home) so a Diagnostics bundle shows exactly what was mounted. No secret.
+    let rclone_remote = spec.backend.source();
     let status = state.mounts.mount(&rclone_path, spec)?;
-    tracing::info!(mount = %status.id, target = %status.target, source = ?rclone.source, "mount started");
+    tracing::info!(
+        mount = %status.id,
+        target = %status.target,
+        remote = %rclone_remote,
+        binary = ?rclone.source,
+        "mount started"
+    );
     let _ = state
         .db
         .log_activity(
