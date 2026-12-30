@@ -3,6 +3,7 @@
 mod credential;
 mod folder;
 mod history;
+mod network_mount;
 mod session;
 mod snippet;
 mod tools;
@@ -10,6 +11,7 @@ mod tools;
 pub use credential::*;
 pub use folder::*;
 pub use history::*;
+pub use network_mount::*;
 pub use session::*;
 pub use snippet::*;
 pub use tools::*;

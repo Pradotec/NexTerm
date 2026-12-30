@@ -40,6 +40,8 @@ import type {
   MountOptions,
   MountOverrides,
   MountStatus,
+  NetworkMount,
+  NetworkMountInput,
   RcloneInfo,
   ConnectionEvent,
   DirListing,
@@ -349,6 +351,13 @@ export const api = {
       cacheModeOverride: overrides?.cacheMode ?? null,
     }),
   mountStartupSessions: () => call<MountStatus[]>("mount_startup_sessions"),
+  // Standalone network drives (SMB/WebDAV/FTP), managed from the Mounts view.
+  listNetworkMounts: () => call<NetworkMount[]>("list_network_mounts"),
+  saveNetworkMount: (id: string | null, input: NetworkMountInput) =>
+    call<NetworkMount>("save_network_mount", { id, input }),
+  deleteNetworkMount: (id: string) => call<void>("delete_network_mount", { id }),
+  mountNetworkDrive: (id: string, options?: MountOptions | null) =>
+    call<MountStatus>("mount_network_drive", { id, options: options ?? null }),
   unmount: (mountId: string) => call<void>("unmount", { mountId }),
   remount: (mountId: string) => call<MountStatus>("remount", { mountId }),
   mountReveal: (mountId: string) => call<void>("mount_reveal", { mountId }),

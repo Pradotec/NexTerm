@@ -2,7 +2,7 @@
 // previews only. Nothing here touches the network.
 
 import { encodeFrame } from "@/features/remote-desktop/frames";
-import type { ActivityEntry, CommandRecord, ExecEvent, Macro, MountStatus, Session, Snippet, SshKey, Tunnel, TunnelStatus } from "@/types";
+import type { ActivityEntry, CommandRecord, ExecEvent, Macro, MountStatus, NetworkMount, NetworkMountInput, Session, Snippet, SshKey, Tunnel, TunnelStatus } from "@/types";
 
 type Handler = (args: Record<string, any>) => unknown;
 type Chan<T> = { onmessage: (t: T) => void };
@@ -20,6 +20,7 @@ export const toolState = {
   commands: [] as CommandRecord[],
   activity: [] as ActivityEntry[],
   mounts: {} as Record<string, MountStatus>,
+  networkMounts: [] as NetworkMount[],
   /** Inputs sent to the demo RDP view, and its event channel. */
   rdpInputs: [] as Record<string, unknown>[],
   rdpEvents: null as Chan<unknown> | null,
@@ -36,6 +37,7 @@ export function resetMockTools() {
   toolState.commands = [];
   toolState.activity = baseActivity();
   toolState.mounts = {};
+  toolState.networkMounts = [];
   toolState.rdpInputs = [];
   toolState.rdpEvents = null;
   tunnelSub = null;
@@ -244,6 +246,66 @@ export function toolHandlers(sessions: () => Session[]): Record<string, Handler>
     // Startup auto-mount is a no-op in preview/tests (mounts are driven
     // explicitly by the UI flows that exercise them).
     mount_startup_sessions: () => [],
+
+    // --- Standalone network drives (preview/tests). Never throws; sample data. ---
+    list_network_mounts: () => toolState.networkMounts,
+    save_network_mount: ({ id, input }) => {
+      const nmInput = input as NetworkMountInput;
+      const { password: _pw, ...rest } = nmInput;
+      const hasPassword = typeof nmInput.password === "string" ? nmInput.password.length > 0 : undefined;
+      if (id) {
+        const i = toolState.networkMounts.findIndex((n) => n.id === id);
+        if (i < 0) fail("not_found", `network mount ${id}`);
+        const prev = toolState.networkMounts[i];
+        toolState.networkMounts[i] = {
+          ...prev,
+          ...(rest as object),
+          hasPassword: hasPassword === undefined ? prev.hasPassword : hasPassword,
+          updatedAt: now(),
+        } as NetworkMount;
+        return toolState.networkMounts[i];
+      }
+      const nm: NetworkMount = {
+        host: null, port: null, share: null, url: null, domain: null, vendor: null, username: null,
+        remotePath: null, driveLetter: null, mountPath: null, cacheMode: null, cacheMaxSize: null,
+        explicitTls: false, autoMount: false,
+        ...(rest as object),
+        id: uid("nm"),
+        hasPassword: hasPassword ?? false,
+        createdAt: now(),
+        updatedAt: now(),
+      } as NetworkMount;
+      toolState.networkMounts.push(nm);
+      return nm;
+    },
+    delete_network_mount: ({ id }) => {
+      toolState.networkMounts = toolState.networkMounts.filter((n) => n.id !== id);
+      // Drop any active mount row for this drive (keyed by sessionId = drive id).
+      for (const [mid, m] of Object.entries(toolState.mounts)) {
+        if (m.sessionId === id) {
+          delete toolState.mounts[mid];
+          mountSub?.onmessage({ ...m, state: "unmounted", pid: null });
+        }
+      }
+      return undefined;
+    },
+    mount_network_drive: ({ id }) => {
+      const nm = toolState.networkMounts.find((n) => n.id === id) ?? fail("not_found", "network mount");
+      const mid = uid("mnt");
+      const target = nm.driveLetter ? `${nm.driveLetter}:` : `/mnt/${nm.name.replace(/[^A-Za-z0-9_-]+/g, "-")}`;
+      const status: MountStatus = { id: mid, sessionId: nm.id, sessionName: nm.name, state: "mounting", target, pid: 4321, startedAt: now(), error: null };
+      toolState.mounts[mid] = status;
+      mountSub?.onmessage(status);
+      setTimeout(() => {
+        const m = toolState.mounts[mid];
+        if (m) {
+          m.state = "mounted";
+          mountSub?.onmessage(m);
+        }
+      }, 20);
+      log("system", `Mounted network drive '${nm.name}' at ${target}`, null, "info");
+      return status;
+    },
 
     check_dangerous: ({ commands }) => dangerousReason(commands),
     multi_exec_run: ({ request, onEvent }) => {

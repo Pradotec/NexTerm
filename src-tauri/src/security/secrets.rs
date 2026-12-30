@@ -99,6 +99,12 @@ pub fn vault_ref(credential_id: &str) -> String {
     format!("credential:{credential_id}")
 }
 
+/// Builds the vault reference for a standalone network drive's password. The
+/// password is keyed by the network-mount id and never stored in the database.
+pub fn network_mount_vault_ref(id: &str) -> String {
+    format!("network-mount:{id}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -117,5 +123,6 @@ mod tests {
     #[test]
     fn vault_ref_format() {
         assert_eq!(vault_ref("abc"), "credential:abc");
+        assert_eq!(network_mount_vault_ref("abc"), "network-mount:abc");
     }
 }

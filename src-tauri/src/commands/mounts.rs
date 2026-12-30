@@ -13,7 +13,7 @@ use tauri::State;
 
 use crate::commands::terminal::OneTimeSecret;
 use crate::error::{AppError, AppResult};
-use crate::models::{new_id, AuthMethod, Protocol, Session};
+use crate::models::{new_id, AuthMethod, NetworkMount, NetworkMountInput, NetworkMountType, Protocol, Session};
 use crate::mount::{
     self, Backend, Dependencies, MountSpec, MountStatus, MountTarget, RcloneInfo, VfsOptions, VfsOverrides,
 };
@@ -467,7 +467,218 @@ pub async fn mount_startup_sessions(state: State<'_, AppState>) -> AppResult<Vec
             }
         }
     }
+
+    // Also auto-mount flagged standalone network drives (SMB/WebDAV/FTP), using
+    // the password stored in the vault — non-interactively, like the sessions
+    // above. One failing drive never aborts the others.
+    let net_mounts = state.db.list_network_mounts(state.vault.as_ref()).await.unwrap_or_default();
+    for nm in net_mounts.into_iter().filter(|n| n.auto_mount) {
+        if state.mounts.statuses().iter().any(|m| {
+            m.session_id == nm.id
+                && matches!(
+                    m.state,
+                    mount::MountState::Mounting | mount::MountState::Mounted | mount::MountState::Reconnecting
+                )
+        }) {
+            continue;
+        }
+        let password = state.db.resolve_network_mount_password(&nm.id, state.vault.as_ref()).await.ok().flatten();
+        let spec = match network_mount_spec(&state, &nm, password, None) {
+            Ok(s) => s,
+            Err(e) => {
+                tracing::warn!(drive = %nm.name, error = %e, "auto-mount skipped: could not build the network drive");
+                continue;
+            }
+        };
+        match state.mounts.mount(&rclone_path, spec) {
+            Ok(status) => {
+                tracing::info!(mount = %status.id, drive = %nm.name, target = %status.target, "auto-mounted network drive at startup");
+                let _ = state
+                    .db
+                    .log_activity(
+                        "system",
+                        None,
+                        &format!("Auto-mounted network drive '{}' at {}", nm.name, status.target),
+                        None,
+                        "info",
+                    )
+                    .await;
+                started.push(status);
+            }
+            Err(e) => tracing::warn!(drive = %nm.name, error = %e, "network-drive auto-mount failed to start"),
+        }
+    }
+
     Ok(started)
+}
+
+// ------------------------------------------------ standalone network drives ---
+
+/// Lists the saved standalone network drives (SMB/WebDAV/FTP). Passwords are
+/// never returned — each row's `hasPassword` reflects the vault only.
+#[tauri::command]
+pub async fn list_network_mounts(state: State<'_, AppState>) -> AppResult<Vec<NetworkMount>> {
+    state.db.list_network_mounts(state.vault.as_ref()).await
+}
+
+/// Creates (when `id` is `None`) or updates a saved network drive. A non-empty
+/// `input.password` is stored in the vault keyed by the drive id; `""` clears a
+/// stored password and `null` leaves it unchanged (see the DB layer).
+#[tauri::command]
+pub async fn save_network_mount(
+    state: State<'_, AppState>,
+    id: Option<String>,
+    input: NetworkMountInput,
+) -> AppResult<NetworkMount> {
+    match id {
+        Some(id) => state.db.update_network_mount(&id, input, state.vault.as_ref()).await,
+        None => state.db.create_network_mount(input, state.vault.as_ref()).await,
+    }
+}
+
+/// Deletes a saved network drive and its stored vault password. Any active mount
+/// of this drive is unmounted first.
+#[tauri::command]
+pub async fn delete_network_mount(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    if let Some(m) = state
+        .mounts
+        .statuses()
+        .into_iter()
+        .find(|s| s.session_id == id && !matches!(s.state, mount::MountState::Unmounted))
+    {
+        let _ = state.mounts.unmount(&m.id).await;
+    }
+    state.db.delete_network_mount(&id, state.vault.as_ref()).await
+}
+
+/// Builds the resolved [`Backend`] for a network drive, obscuring the password
+/// (when any) so it reaches rclone through the environment only.
+fn network_mount_backend(nm: &NetworkMount, password: Option<String>) -> Backend {
+    let pass_obscured = password.filter(|p| !p.is_empty()).map(|p| mount::obscure(&p));
+    let user = nm.username.clone().unwrap_or_default();
+    let remote_path = nm.remote_path.clone();
+    match nm.kind {
+        NetworkMountType::Smb => Backend::Smb {
+            host: nm.host.clone().unwrap_or_default(),
+            share: nm.share.clone().unwrap_or_default(),
+            domain: nm.domain.clone(),
+            user,
+            pass_obscured,
+            remote_path,
+        },
+        NetworkMountType::WebDav => Backend::WebDav {
+            url: nm.url.clone().unwrap_or_default(),
+            vendor: nm.vendor.clone(),
+            user,
+            pass_obscured,
+            remote_path,
+        },
+        NetworkMountType::Ftp => Backend::Ftp {
+            host: nm.host.clone().unwrap_or_default(),
+            port: nm.port.unwrap_or(21),
+            user,
+            pass_obscured,
+            explicit_tls: nm.explicit_tls,
+            remote_path,
+        },
+    }
+}
+
+/// Assembles a [`MountSpec`] for a network drive: resolved backend, a free/
+/// preferred drive letter (or mountpoint), and the saved cache settings with any
+/// per-mount `overrides` applied on top. Reuses the same target-selection logic
+/// as session mounts.
+fn network_mount_spec(
+    state: &AppState,
+    nm: &NetworkMount,
+    password: Option<String>,
+    overrides: Option<&VfsOverrides>,
+) -> AppResult<MountSpec> {
+    let backend = network_mount_backend(nm, password);
+    // Start from the drive's saved cache settings, then apply dialog overrides.
+    let mut options = VfsOptions::default().with_overrides(&VfsOverrides {
+        cache_mode: nm.cache_mode.clone(),
+        cache_max_size: nm.cache_max_size.clone(),
+        ..Default::default()
+    })?;
+    if let Some(o) = overrides {
+        options = options.with_overrides(o)?;
+    }
+    let preferred = nm.drive_letter.as_deref().and_then(|s| s.trim().chars().next());
+    let target = choose_target_for(state, &nm.name, preferred, nm.mount_path.as_deref())?;
+    Ok(MountSpec {
+        id: new_id(),
+        session_id: nm.id.clone(),
+        session_name: nm.name.clone(),
+        backend,
+        target,
+        options,
+        cache_dir: state.paths.data_dir.join("cache").join("mounts"),
+    })
+}
+
+/// Mounts a saved standalone network drive as a real OS drive, exactly like
+/// [`mount_session`] but from a network-drive record: resolves the vault
+/// password, builds the backend, picks a free drive letter / mountpoint and
+/// starts rclone through [`crate::mount::MountManager`]. Optional `options` are
+/// per-mount VFS overrides.
+#[tauri::command]
+pub async fn mount_network_drive(
+    state: State<'_, AppState>,
+    id: String,
+    options: Option<VfsOverrides>,
+) -> AppResult<MountStatus> {
+    let nm = state.db.get_network_mount(&id, state.vault.as_ref()).await?;
+
+    // Already mounted (or mounting/reconnecting) for this drive: refuse a duplicate.
+    if state.mounts.statuses().iter().any(|m| {
+        m.session_id == nm.id
+            && matches!(
+                m.state,
+                mount::MountState::Mounting | mount::MountState::Mounted | mount::MountState::Reconnecting
+            )
+    }) {
+        return Err(AppError::Validation(format!("'{}' is already mounted", nm.name)));
+    }
+
+    // Dependencies must be present; never attempt a mount otherwise.
+    let deps = mount_dependencies(state.clone()).await?;
+    let Some(rclone) = deps.rclone.as_ref() else {
+        return Err(AppError::Validation(
+            "rclone is required to mount a drive — install it or use the Download rclone button".into(),
+        ));
+    };
+    if !deps.driver_present {
+        return Err(AppError::Validation(format!(
+            "the {} filesystem driver is required to mount a drive",
+            deps.driver_name
+        )));
+    }
+
+    let password = state.db.resolve_network_mount_password(&id, state.vault.as_ref()).await?;
+    let spec = network_mount_spec(&state, &nm, password, options.as_ref())?;
+
+    let rclone_path = std::path::PathBuf::from(&rclone.path);
+    let rclone_remote = spec.backend.source();
+    let status = state.mounts.mount(&rclone_path, spec)?;
+    tracing::info!(
+        mount = %status.id,
+        target = %status.target,
+        remote = %rclone_remote,
+        kind = %nm.kind.as_str(),
+        "network drive mount started"
+    );
+    let _ = state
+        .db
+        .log_activity(
+            "system",
+            None,
+            &format!("Mounted network drive '{}' at {}", nm.name, status.target),
+            None,
+            "info",
+        )
+        .await;
+    Ok(status)
 }
 
 /// Picks the effective SFTP remote path for a mount: a per-mount `override_val`
@@ -511,6 +722,20 @@ fn choose_target(
     drive_letter_override: Option<&str>,
     mount_path_override: Option<&str>,
 ) -> AppResult<MountTarget> {
+    let preferred = effective_preferred_letter(drive_letter_override, session.options.mount_drive_letter.as_deref());
+    let mount_path = effective_mount_path(mount_path_override, session.options.mount_path.as_deref());
+    choose_target_for(state, &session.name, preferred, mount_path.as_deref())
+}
+
+/// Picks a mount target for an arbitrary `name` from a preferred drive letter
+/// (Windows) or custom mountpoint (Unix), skipping letters held by active mounts
+/// or the OS. Shared by session mounts and standalone network drives.
+fn choose_target_for(
+    state: &AppState,
+    name: &str,
+    preferred: Option<char>,
+    mount_path: Option<&str>,
+) -> AppResult<MountTarget> {
     let active = state.mounts.statuses();
     if cfg!(windows) {
         let mut used: Vec<char> = active
@@ -521,14 +746,12 @@ fn choose_target(
         // Also skip letters Windows already holds (disks, network drives, or a
         // leftover mount), so we never pick one rclone would reject.
         used.extend(mount::occupied_drive_letters());
-        let preferred =
-            effective_preferred_letter(drive_letter_override, session.options.mount_drive_letter.as_deref());
         let letter = mount::choose_drive_letter(preferred, &used)
             .ok_or_else(|| AppError::Conflict("no free drive letter is available".into()))?;
         if let Some(p) = preferred {
             if p.to_ascii_uppercase() != letter {
                 tracing::warn!(
-                    session = %session.name,
+                    name = %name,
                     requested = %p,
                     used = %letter,
                     "preferred drive letter is occupied — mounted on a free letter instead"
@@ -537,9 +760,9 @@ fn choose_target(
         }
         Ok(MountTarget::DriveLetter(letter))
     } else {
-        let path = match effective_mount_path(mount_path_override, session.options.mount_path.as_deref()) {
+        let path = match mount_path.map(str::trim).filter(|p| !p.is_empty()) {
             Some(p) => std::path::PathBuf::from(p),
-            None => mount::mountpoint_path(&state.paths.data_dir, &session.name),
+            None => mount::mountpoint_path(&state.paths.data_dir, name),
         };
         Ok(MountTarget::Path(path))
     }

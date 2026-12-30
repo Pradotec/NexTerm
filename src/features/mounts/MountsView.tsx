@@ -1,4 +1,5 @@
 import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Check,
   ChevronDown,
@@ -6,10 +7,13 @@ import {
   Download,
   ExternalLink,
   HardDrive,
+  Network,
+  Pencil,
   Plus,
   RotateCw,
   SlidersHorizontal,
   Square,
+  Trash2,
   TriangleAlert,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -30,7 +34,17 @@ import { cn, formatRelative } from "@/lib/utils";
 import { sessionToInput } from "@/lib/sessions";
 import { mountSessionAsDrive } from "@/features/mounts/mount";
 import { useT, type MessageKey } from "@/lib/i18n";
-import type { MountDependencies, MountOverrides, MountState, MountStatus, Session, SessionOptions } from "@/types";
+import type {
+  MountDependencies,
+  MountOverrides,
+  MountState,
+  MountStatus,
+  NetworkMount,
+  NetworkMountInput,
+  NetworkMountType,
+  Session,
+  SessionOptions,
+} from "@/types";
 
 /**
  * Named VFS cache tunings applied to NEW mounts. Each writes the raw
@@ -644,6 +658,448 @@ function SessionMountManager({
   );
 }
 
+const NET_TYPE_LABEL: Record<NetworkMountType, MessageKey> = {
+  smb: "mounts.netTypeSmb",
+  webdav: "mounts.netTypeWebdav",
+  ftp: "mounts.netTypeFtp",
+};
+
+/** A human-readable target string for a saved network drive row. */
+function networkTarget(nm: NetworkMount): string {
+  if (nm.type === "smb") return `\\\\${nm.host ?? "?"}\\${nm.share ?? ""}`;
+  if (nm.type === "webdav") return nm.url ?? "?";
+  return `ftp://${nm.host ?? "?"}${nm.port ? `:${nm.port}` : ""}`;
+}
+
+/**
+ * Create / edit a STANDALONE network drive (SMB/CIFS, WebDAV, FTP) — a server
+ * defined directly, not tied to any SSH session. On save it persists through
+ * `save_network_mount` (the password goes to the vault); "Save & mount" also
+ * mounts it immediately. Nothing here depends on the sessions list.
+ */
+function NetworkDriveDialog({
+  editing,
+  deps,
+  onClose,
+  onSaved,
+}: {
+  editing: NetworkMount | null;
+  deps: MountDependencies | null;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const t = useT();
+  const isWindows = typeof navigator !== "undefined" && navigator.platform.startsWith("Win");
+
+  const [type, setType] = useState<NetworkMountType>(editing?.type ?? "smb");
+  const [name, setName] = useState(editing?.name ?? "");
+  const [host, setHost] = useState(editing?.host ?? "");
+  const [share, setShare] = useState(editing?.share ?? "");
+  const [domain, setDomain] = useState(editing?.domain ?? "");
+  const [url, setUrl] = useState(editing?.url ?? "");
+  const [vendor, setVendor] = useState(editing?.vendor ?? "");
+  const [port, setPort] = useState(editing?.port != null ? String(editing.port) : "");
+  const [explicitTls, setExplicitTls] = useState(editing?.explicitTls ?? false);
+  const [username, setUsername] = useState(editing?.username ?? "");
+  const [password, setPassword] = useState("");
+  const [remotePath, setRemotePath] = useState(editing?.remotePath ?? "");
+  const [driveLetter, setDriveLetter] = useState(editing?.driveLetter ?? "");
+  const [mountPath, setMountPath] = useState(editing?.mountPath ?? "");
+  const [cacheMode, setCacheMode] = useState<string>(editing?.cacheMode ?? "full");
+  const [autoMount, setAutoMount] = useState(editing?.autoMount ?? false);
+  const [busy, setBusy] = useState(false);
+
+  const buildInput = (): NetworkMountInput | null => {
+    const trimmed = name.trim();
+    if (!trimmed) {
+      toast.error(t("mounts.netNameRequired"));
+      return null;
+    }
+    if ((type === "smb" || type === "ftp") && !host.trim()) {
+      toast.error(t("mounts.netServerRequired"));
+      return null;
+    }
+    if (type === "smb" && !share.trim()) {
+      toast.error(t("mounts.netShareRequired"));
+      return null;
+    }
+    if (type === "webdav" && !url.trim()) {
+      toast.error(t("mounts.netUrlRequired"));
+      return null;
+    }
+    return {
+      name: trimmed,
+      type,
+      host: type === "webdav" ? null : host,
+      port: type === "ftp" && port.trim() ? Number(port) : null,
+      share: type === "smb" ? share : null,
+      url: type === "webdav" ? url : null,
+      domain: type === "smb" ? domain : null,
+      vendor: type === "webdav" ? vendor || null : null,
+      username,
+      remotePath,
+      driveLetter: isWindows ? driveLetter : null,
+      mountPath: isWindows ? null : mountPath,
+      cacheMode,
+      cacheMaxSize: editing?.cacheMaxSize ?? null,
+      explicitTls: type === "ftp" ? explicitTls : false,
+      autoMount,
+      // "" would clear a stored password; only send a password when the user typed
+      // one, so editing without retyping keeps the stored secret.
+      password: password ? password : undefined,
+    };
+  };
+
+  const save = async (thenMount: boolean) => {
+    const input = buildInput();
+    if (!input) return;
+    setBusy(true);
+    try {
+      const saved = await api.saveNetworkMount(editing?.id ?? null, input);
+      toast.success(t("mounts.netSaved"));
+      onSaved();
+      onClose();
+      if (thenMount) await api.mountNetworkDrive(saved.id);
+    } catch (e) {
+      toast.error(toAppError(e).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent title={editing ? t("mounts.editNetworkDrive") : t("mounts.addNetworkDrive")} className="w-[480px]">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void save(false);
+          }}
+        >
+          <DialogBody className="space-y-3">
+            <Field label={t("mounts.netType")} htmlFor="nd-type">
+              <Select id="nd-type" value={type} onChange={(e) => setType(e.target.value as NetworkMountType)}>
+                <option value="smb">{t("mounts.netTypeSmb")}</option>
+                <option value="webdav">{t("mounts.netTypeWebdav")}</option>
+                <option value="ftp">{t("mounts.netTypeFtp")}</option>
+              </Select>
+            </Field>
+            <Field label={t("mounts.netName")} htmlFor="nd-name">
+              <Input
+                id="nd-name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder={t("mounts.netNamePlaceholder")}
+              />
+            </Field>
+
+            {type === "webdav" ? (
+              <>
+                <Field label={t("mounts.netUrl")} htmlFor="nd-url">
+                  <Input
+                    id="nd-url"
+                    className="font-mono"
+                    value={url}
+                    onChange={(e) => setUrl(e.target.value)}
+                    placeholder={t("mounts.netUrlPlaceholder")}
+                  />
+                </Field>
+                <Field label={t("mounts.netVendor")} htmlFor="nd-vendor">
+                  <Select id="nd-vendor" value={vendor} onChange={(e) => setVendor(e.target.value)}>
+                    <option value="">{t("mounts.netVendorOther")}</option>
+                    <option value="nextcloud">{t("mounts.netVendorNextcloud")}</option>
+                    <option value="owncloud">{t("mounts.netVendorOwncloud")}</option>
+                    <option value="sharepoint">{t("mounts.netVendorSharepoint")}</option>
+                  </Select>
+                </Field>
+              </>
+            ) : (
+              <Field label={t("mounts.netServer")} htmlFor="nd-host">
+                <Input
+                  id="nd-host"
+                  value={host}
+                  onChange={(e) => setHost(e.target.value)}
+                  placeholder={t("mounts.netServerPlaceholder")}
+                />
+              </Field>
+            )}
+
+            {type === "smb" && (
+              <div className="grid grid-cols-2 gap-3">
+                <Field label={t("mounts.netShare")} htmlFor="nd-share">
+                  <Input
+                    id="nd-share"
+                    value={share}
+                    onChange={(e) => setShare(e.target.value)}
+                    placeholder={t("mounts.netSharePlaceholder")}
+                  />
+                </Field>
+                <Field label={t("mounts.netDomain")} htmlFor="nd-domain">
+                  <Input
+                    id="nd-domain"
+                    value={domain}
+                    onChange={(e) => setDomain(e.target.value)}
+                    placeholder={t("mounts.netDomainPlaceholder")}
+                  />
+                </Field>
+              </div>
+            )}
+            {type === "ftp" && (
+              <div className="grid grid-cols-2 items-end gap-3">
+                <Field label={t("mounts.netPort")} htmlFor="nd-port">
+                  <Input
+                    id="nd-port"
+                    inputMode="numeric"
+                    value={port}
+                    onChange={(e) => setPort(e.target.value)}
+                    placeholder="21"
+                  />
+                </Field>
+                <label className="mb-2 flex items-center gap-2 text-[0.85rem] text-fg-2">
+                  <Switch
+                    checked={explicitTls}
+                    onCheckedChange={setExplicitTls}
+                    aria-label={t("mounts.netExplicitTls")}
+                  />
+                  {t("mounts.netExplicitTls")}
+                </label>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-3">
+              <Field label={t("mounts.netUsername")} htmlFor="nd-user">
+                <Input
+                  id="nd-user"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder={t("mounts.netUsernamePlaceholder")}
+                />
+              </Field>
+              <Field
+                label={t("mounts.netPassword")}
+                htmlFor="nd-pass"
+                hint={editing?.hasPassword ? t("mounts.netPasswordKeep") : undefined}
+              >
+                <Input
+                  id="nd-pass"
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  autoComplete="new-password"
+                />
+              </Field>
+            </div>
+
+            <Field label={t("editor.mountRemotePath")} htmlFor="nd-remote" hint={t("editor.mountRemotePathHint")}>
+              <Input
+                id="nd-remote"
+                className="font-mono"
+                value={remotePath}
+                onChange={(e) => setRemotePath(e.target.value)}
+                placeholder="/"
+              />
+            </Field>
+
+            {isWindows ? (
+              <Field label={t("editor.mountDriveLetter")} htmlFor="nd-letter" hint={t("editor.mountDriveLetterHint")}>
+                <Select id="nd-letter" value={driveLetter} onChange={(e) => setDriveLetter(e.target.value)}>
+                  <option value="">{t("editor.mountAuto")}</option>
+                  {"DEFGHIJKLMNOPQRSTUVWXYZ".split("").map((c) => (
+                    <option key={c} value={c}>
+                      {c}:
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            ) : (
+              <Field label={t("editor.mountPath")} htmlFor="nd-path" hint={t("editor.mountPathHint")}>
+                <Input
+                  id="nd-path"
+                  className="font-mono"
+                  value={mountPath}
+                  onChange={(e) => setMountPath(e.target.value)}
+                  placeholder={t("editor.mountPathPlaceholder")}
+                />
+              </Field>
+            )}
+
+            <div className="grid grid-cols-2 gap-3">
+              <Field
+                label={t("mounts.cacheMode")}
+                htmlFor="nd-cache"
+                hint={t(`mount.cache.desc.${cacheMode}` as MessageKey)}
+              >
+                <Select id="nd-cache" value={cacheMode} onChange={(e) => setCacheMode(e.target.value)}>
+                  <option value="off">off</option>
+                  <option value="minimal">minimal</option>
+                  <option value="writes">writes</option>
+                  <option value="full">full</option>
+                </Select>
+              </Field>
+              <label className="mb-2 flex items-center gap-2 self-end text-[0.85rem] text-fg-2">
+                <Switch checked={autoMount} onCheckedChange={setAutoMount} aria-label={t("mounts.colAutoMount")} />
+                {t("mounts.colAutoMount")}
+              </label>
+            </div>
+
+            <p className="text-[0.78rem] text-muted">{t("mounts.netTlsNote")}</p>
+          </DialogBody>
+          <DialogFooter>
+            <Button type="button" variant="ghost" onClick={onClose}>
+              {t("prompt.cancel")}
+            </Button>
+            <Button type="submit" variant="secondary" disabled={busy}>
+              {t("mounts.netSave")}
+            </Button>
+            <Button type="button" disabled={busy || !deps?.ready} onClick={() => void save(true)}>
+              <HardDrive /> {t("mounts.netSaveAndMount")}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/**
+ * Lists the saved STANDALONE network drives with Mount / Unmount / Edit / Delete.
+ * Mirrors the per-session management section but is driven entirely by the
+ * network-drive records (no SSH session involved).
+ */
+function NetworkDrivesSection({
+  drives,
+  statuses,
+  deps,
+  onAdd,
+  onEdit,
+  onChanged,
+}: {
+  drives: NetworkMount[];
+  statuses: Record<string, MountStatus>;
+  deps: MountDependencies | null;
+  onAdd: () => void;
+  onEdit: (nm: NetworkMount) => void;
+  onChanged: () => void;
+}) {
+  const t = useT();
+
+  const doMount = async (nm: NetworkMount) => {
+    try {
+      await api.mountNetworkDrive(nm.id);
+    } catch (e) {
+      toast.error(toAppError(e).message);
+    }
+  };
+  const doUnmount = async (mount: MountStatus) => {
+    try {
+      await api.unmount(mount.id);
+    } catch (e) {
+      toast.error(toAppError(e).message);
+    }
+  };
+  const doDelete = async (nm: NetworkMount) => {
+    if (
+      !(await confirmDialog({
+        title: t("mounts.netDeleteTitle", { name: nm.name }),
+        message: t("mounts.netDeleteMsg"),
+        confirmLabel: t("mounts.netDelete"),
+        danger: true,
+      }))
+    )
+      return;
+    try {
+      await api.deleteNetworkMount(nm.id);
+      toast.success(t("mounts.netDeleted"));
+      onChanged();
+    } catch (e) {
+      toast.error(toAppError(e).message);
+    }
+  };
+
+  return (
+    <Card className="mx-auto mb-4 max-w-6xl p-4">
+      <div className="mb-3 flex items-start justify-between gap-3">
+        <div>
+          <p className="mb-1 font-medium text-fg">{t("mounts.netSectionTitle")}</p>
+          <p className="text-[0.8rem] text-muted">{t("mounts.netSectionDesc")}</p>
+        </div>
+        <Button size="sm" variant="secondary" onClick={onAdd}>
+          <Plus /> {t("mounts.addNetworkDrive")}
+        </Button>
+      </div>
+      {drives.length === 0 ? (
+        <p className="text-[0.85rem] text-muted">{t("mounts.netEmpty")}</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-left">
+            <thead className="border-b border-border text-[0.76rem] tracking-wide text-muted uppercase">
+              <tr>
+                <th className="px-4 py-2 font-medium">{t("mounts.netColName")}</th>
+                <th className="px-2 py-2 font-medium">{t("mounts.netType")}</th>
+                <th className="px-2 py-2 font-medium">{t("mounts.netColTarget")}</th>
+                <th className="px-2 py-2 text-center font-medium">{t("mounts.colAutoMount")}</th>
+                <th className="w-[220px]" />
+              </tr>
+            </thead>
+            <tbody>
+              {drives.map((nm) => {
+                const mount = activeMountForSession(statuses, nm.id);
+                return (
+                  <tr
+                    key={nm.id}
+                    className="border-b border-border/60 last:border-0 hover:bg-hover"
+                    data-testid="network-drive-row"
+                  >
+                    <td className="px-4 py-2.5 align-middle font-medium text-fg">{nm.name}</td>
+                    <td className="px-2 py-2 align-middle text-[0.8rem] text-fg-2">{t(NET_TYPE_LABEL[nm.type])}</td>
+                    <td className="px-2 py-2 align-middle font-mono text-[0.8rem] text-fg-2">{networkTarget(nm)}</td>
+                    <td className="px-2 py-2 text-center align-middle">
+                      {nm.autoMount ? <Check className="mx-auto size-4 text-success" /> : null}
+                    </td>
+                    <td className="px-3 py-2 text-right align-middle whitespace-nowrap">
+                      {mount ? (
+                        <Button size="sm" variant="ghost" onClick={() => doUnmount(mount)}>
+                          <Square /> {t("mounts.unmount")}
+                        </Button>
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={!deps?.ready}
+                          onClick={() => doMount(nm)}
+                          aria-label={`${t("mounts.mountNow")} ${nm.name}`}
+                        >
+                          <HardDrive /> {t("mounts.mountNow")}
+                        </Button>
+                      )}
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        aria-label={t("mounts.netEditAria", { name: nm.name })}
+                        onClick={() => onEdit(nm)}
+                      >
+                        <Pencil />
+                      </Button>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        aria-label={t("mounts.netDeleteAria", { name: nm.name })}
+                        onClick={() => doDelete(nm)}
+                      >
+                        <Trash2 />
+                      </Button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+  );
+}
+
 export function MountsView() {
   const t = useT();
   const sessions = useSessions();
@@ -652,6 +1108,12 @@ export function MountsView() {
   const [deps, setDeps] = useState<MountDependencies | null>(null);
   // Session id the "Mount options" dialog is open for (null = closed).
   const [mountFor, setMountFor] = useState<string | null>(null);
+  // Network-drive dialog: false (closed), true (add), or the drive being edited.
+  const [netDialog, setNetDialog] = useState<NetworkMount | true | null>(null);
+
+  const qc = useQueryClient();
+  const netMounts = useQuery({ queryKey: ["networkMounts"], queryFn: api.listNetworkMounts });
+  const refreshNetMounts = () => qc.invalidateQueries({ queryKey: ["networkMounts"] });
 
   useEffect(() => {
     subscribe();
@@ -714,17 +1176,30 @@ export function MountsView() {
         title={t("mounts.title")}
         description={t("mounts.summary", { active })}
         actions={
-          mountable.length > 0 ? (
-            <Button onClick={() => setMountFor(mountable[0].id)} disabled={!deps?.ready}>
-              <HardDrive /> {t("mounts.mountSession")}
+          <div className="flex items-center gap-2">
+            <Button variant="secondary" onClick={() => setNetDialog(true)}>
+              <Network /> {t("mounts.addNetworkDrive")}
             </Button>
-          ) : undefined
+            {mountable.length > 0 && (
+              <Button onClick={() => setMountFor(mountable[0].id)} disabled={!deps?.ready}>
+                <HardDrive /> {t("mounts.mountSession")}
+              </Button>
+            )}
+          </div>
         }
       />
       <div className="min-h-0 flex-1 overflow-y-auto p-6">
         {deps && <DependencyBanner deps={deps} onChanged={refreshDeps} />}
         <CacheSettings />
         <SessionMountManager sessions={mountable} statuses={statuses} deps={deps} />
+        <NetworkDrivesSection
+          drives={netMounts.data ?? []}
+          statuses={statuses}
+          deps={deps}
+          onAdd={() => setNetDialog(true)}
+          onEdit={(nm) => setNetDialog(nm)}
+          onChanged={refreshNetMounts}
+        />
         <Card className="mx-auto max-w-6xl overflow-hidden">
           {list.length === 0 ? (
             <EmptyState
@@ -811,6 +1286,14 @@ export function MountsView() {
         </Card>
       </div>
       {mountFor && <MountDialog sessions={mountable} initialSessionId={mountFor} onClose={() => setMountFor(null)} />}
+      {netDialog && (
+        <NetworkDriveDialog
+          editing={netDialog === true ? null : netDialog}
+          deps={deps}
+          onClose={() => setNetDialog(null)}
+          onSaved={refreshNetMounts}
+        />
+      )}
     </div>
   );
 }

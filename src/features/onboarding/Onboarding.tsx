@@ -156,6 +156,9 @@ export function OnboardingHost() {
 /** Headline items per version — a small hardcoded list, NOT parsed from the
  *  CHANGELOG at runtime. Add a new entry when bumping the version. */
 const WHATS_NEW: Record<string, MessageKey[]> = {
+  "0.9.11": [
+    "whatsnew.v0911.networkDrives",
+  ],
   "0.9.10": [
     "whatsnew.v0910.mountManager",
   ],

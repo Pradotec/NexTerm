@@ -373,6 +373,10 @@ pub fn run() {
             commands::mounts::mount_reveal,
             commands::mounts::list_mounts,
             commands::mounts::mounts_subscribe,
+            commands::mounts::list_network_mounts,
+            commands::mounts::save_network_mount,
+            commands::mounts::delete_network_mount,
+            commands::mounts::mount_network_drive,
             commands::window::open_session_window,
         ])
         .run(tauri::generate_context!())

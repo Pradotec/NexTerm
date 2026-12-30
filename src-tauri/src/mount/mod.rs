@@ -293,6 +293,45 @@ pub enum Backend {
         /// Default bucket to mount; `None` mounts the root (buckets as folders).
         bucket: Option<String>,
     },
+    /// An SMB/CIFS network share (Windows file share, Samba). Not tied to an SSH
+    /// session: the server, share and credentials are defined directly. There is
+    /// no SSH-style host-key pinning for SMB (the concept does not apply).
+    Smb {
+        host: String,
+        /// The share name (required); the remote path is exposed under it.
+        share: String,
+        /// Optional Windows/AD domain (NTLM).
+        domain: Option<String>,
+        user: String,
+        /// rclone-obscured password (see [`obscure`]); `None` for a guest share.
+        pass_obscured: Option<String>,
+        /// Remote subtree under the share to expose as the drive root.
+        remote_path: Option<String>,
+    },
+    /// A WebDAV server (ownCloud/Nextcloud/other). TLS to an `https://` URL relies
+    /// on system trust; there is no SSH-style host-key pinning (it does not apply).
+    WebDav {
+        /// Full server URL, e.g. "https://dav.example.com/remote.php/webdav".
+        url: String,
+        /// rclone vendor hint ("nextcloud", "owncloud", "sharepoint", "other").
+        vendor: Option<String>,
+        user: String,
+        pass_obscured: Option<String>,
+        /// Remote subtree to expose as the drive root.
+        remote_path: Option<String>,
+    },
+    /// An FTP / FTPS server. FTPS (explicit TLS) relies on system trust; there is
+    /// no SSH-style host-key pinning (it does not apply).
+    Ftp {
+        host: String,
+        port: u16,
+        user: String,
+        pass_obscured: Option<String>,
+        /// Use explicit FTPS (AUTH TLS) over the control connection.
+        explicit_tls: bool,
+        /// Remote subtree to expose as the drive root.
+        remote_path: Option<String>,
+    },
 }
 
 impl Backend {
@@ -308,6 +347,26 @@ impl Backend {
                 Some(b) => format!(":s3:{b}"),
                 None => ":s3:".into(),
             },
+            // `:smb:share` mounts the share root; a remote subpath is exposed
+            // under the share as `:smb:share/sub`. The share is required.
+            Backend::Smb { share, remote_path, .. } => {
+                let share = share.trim().trim_matches('/');
+                let sub = normalize_remote_path(remote_path.as_deref().unwrap_or_default());
+                let sub = sub.trim_start_matches('/');
+                if sub.is_empty() {
+                    format!(":smb:{share}")
+                } else {
+                    format!(":smb:{share}/{sub}")
+                }
+            }
+            // WebDAV/FTP paths are relative to the server root; `:webdav:`/`:ftp:`
+            // mount the root, a remote subpath exposes that subtree.
+            Backend::WebDav { remote_path, .. } => {
+                format!(":webdav:{}", normalize_remote_path(remote_path.as_deref().unwrap_or_default()))
+            }
+            Backend::Ftp { remote_path, .. } => {
+                format!(":ftp:{}", normalize_remote_path(remote_path.as_deref().unwrap_or_default()))
+            }
         }
     }
 
@@ -355,6 +414,50 @@ impl Backend {
                 }
                 e
             }
+            Backend::Smb { host, share: _, domain, user, pass_obscured, remote_path: _ } => {
+                let mut e = vec![("RCLONE_SMB_HOST".into(), host.clone()), ("RCLONE_SMB_USER".into(), user.clone())];
+                if let Some(d) = domain.as_deref().map(str::trim).filter(|d| !d.is_empty()) {
+                    e.push(("RCLONE_SMB_DOMAIN".into(), d.to_string()));
+                }
+                if let Some(p) = pass_obscured {
+                    e.push(("RCLONE_SMB_PASS".into(), p.clone()));
+                }
+                e
+            }
+            Backend::WebDav { url, vendor, user, pass_obscured, remote_path: _ } => {
+                let mut e = vec![
+                    ("RCLONE_WEBDAV_URL".into(), url.clone()),
+                    // rclone requires a vendor; "other" is the generic default.
+                    (
+                        "RCLONE_WEBDAV_VENDOR".into(),
+                        vendor.as_deref().map(str::trim).filter(|v| !v.is_empty()).unwrap_or("other").to_string(),
+                    ),
+                ];
+                if !user.is_empty() {
+                    e.push(("RCLONE_WEBDAV_USER".into(), user.clone()));
+                }
+                if let Some(p) = pass_obscured {
+                    e.push(("RCLONE_WEBDAV_PASS".into(), p.clone()));
+                }
+                e
+            }
+            Backend::Ftp { host, port, user, pass_obscured, explicit_tls, remote_path: _ } => {
+                let mut e = vec![
+                    ("RCLONE_FTP_HOST".into(), host.clone()),
+                    ("RCLONE_FTP_PORT".into(), port.to_string()),
+                    ("RCLONE_FTP_EXPLICIT_TLS".into(), explicit_tls.to_string()),
+                    // Never block on an interactive password prompt.
+                    ("RCLONE_FTP_ASK_PASSWORD".into(), "false".into()),
+                ];
+                // Empty user lets rclone default to "anonymous".
+                if !user.is_empty() {
+                    e.push(("RCLONE_FTP_USER".into(), user.clone()));
+                }
+                if let Some(p) = pass_obscured {
+                    e.push(("RCLONE_FTP_PASS".into(), p.clone()));
+                }
+                e
+            }
         }
     }
 
@@ -367,6 +470,9 @@ impl Backend {
         match self {
             Backend::Sftp { pass_obscured, .. } => pass_obscured.iter().cloned().collect(),
             Backend::S3 { access_key, secret_key, .. } => vec![access_key.clone(), secret_key.clone()],
+            Backend::Smb { pass_obscured, .. }
+            | Backend::WebDav { pass_obscured, .. }
+            | Backend::Ftp { pass_obscured, .. } => pass_obscured.iter().cloned().collect(),
         }
     }
 }
@@ -1534,6 +1640,122 @@ mod tests {
         let (args, env) = build_command(&spec);
         assert_eq!(args[1], ":s3:");
         assert!(!env.iter().any(|(k, _)| k == "RCLONE_S3_ENDPOINT"));
+    }
+
+    fn net_spec(backend: Backend) -> MountSpec {
+        MountSpec {
+            id: "n1".into(),
+            session_id: "nm1".into(),
+            session_name: "net".into(),
+            backend,
+            target: MountTarget::DriveLetter('Z'),
+            options: VfsOptions::default(),
+            cache_dir: PathBuf::from("/data/cache/mounts"),
+        }
+    }
+
+    #[test]
+    fn smb_source_env_and_secret_handling() {
+        let obscured = obscure("hunter2");
+        let spec = net_spec(Backend::Smb {
+            host: "fileserver.lan".into(),
+            share: "public".into(),
+            domain: Some("CORP".into()),
+            user: "alice".into(),
+            pass_obscured: Some(obscured.clone()),
+            remote_path: Some("/projects/".into()),
+        });
+        let (args, env) = build_command(&spec);
+        // Source: share first, remote subpath under it; no leading slash before share.
+        assert_eq!(args[1], ":smb:public/projects");
+        // Secret only in env, never in argv.
+        assert!(!args.iter().any(|a| a.contains(&obscured) || a.contains("hunter2")), "smb secret leaked: {args:?}");
+        assert!(env.iter().any(|(k, v)| k == "RCLONE_SMB_PASS" && v == &obscured));
+        assert!(env.iter().any(|(k, v)| k == "RCLONE_SMB_HOST" && v == "fileserver.lan"));
+        assert!(env.iter().any(|(k, v)| k == "RCLONE_SMB_USER" && v == "alice"));
+        assert!(env.iter().any(|(k, v)| k == "RCLONE_SMB_DOMAIN" && v == "CORP"));
+        assert_eq!(spec.backend.secret_values(), vec![obscured]);
+        // No remote path => just the share root.
+        let root = net_spec(Backend::Smb {
+            host: "h".into(),
+            share: "data".into(),
+            domain: None,
+            user: "u".into(),
+            pass_obscured: None,
+            remote_path: None,
+        });
+        assert_eq!(root.backend.source(), ":smb:data");
+        let (_, env) = build_command(&root);
+        assert!(!env.iter().any(|(k, _)| k == "RCLONE_SMB_DOMAIN"), "no domain env when absent");
+        assert!(!env.iter().any(|(k, _)| k == "RCLONE_SMB_PASS"), "no pass env for a guest share");
+    }
+
+    #[test]
+    fn webdav_source_env_and_secret_handling() {
+        let obscured = obscure("s3cr3t");
+        let spec = net_spec(Backend::WebDav {
+            url: "https://dav.example.com/remote.php/webdav".into(),
+            vendor: Some("nextcloud".into()),
+            user: "bob".into(),
+            pass_obscured: Some(obscured.clone()),
+            remote_path: Some("Photos".into()),
+        });
+        let (args, env) = build_command(&spec);
+        assert_eq!(args[1], ":webdav:Photos");
+        assert!(!args.iter().any(|a| a.contains(&obscured) || a.contains("s3cr3t")), "webdav secret leaked: {args:?}");
+        assert!(env.iter().any(|(k, v)| k == "RCLONE_WEBDAV_URL" && v == "https://dav.example.com/remote.php/webdav"));
+        assert!(env.iter().any(|(k, v)| k == "RCLONE_WEBDAV_VENDOR" && v == "nextcloud"));
+        assert!(env.iter().any(|(k, v)| k == "RCLONE_WEBDAV_USER" && v == "bob"));
+        assert!(env.iter().any(|(k, v)| k == "RCLONE_WEBDAV_PASS" && v == &obscured));
+        assert_eq!(spec.backend.secret_values(), vec![obscured]);
+        // No vendor => defaults to "other"; root path => ":webdav:".
+        let root = net_spec(Backend::WebDav {
+            url: "https://dav.example.com".into(),
+            vendor: None,
+            user: String::new(),
+            pass_obscured: None,
+            remote_path: None,
+        });
+        assert_eq!(root.backend.source(), ":webdav:");
+        let (_, env) = build_command(&root);
+        assert!(env.iter().any(|(k, v)| k == "RCLONE_WEBDAV_VENDOR" && v == "other"));
+        assert!(!env.iter().any(|(k, _)| k == "RCLONE_WEBDAV_USER"), "no user env when blank");
+    }
+
+    #[test]
+    fn ftp_source_env_and_secret_handling() {
+        let obscured = obscure("p@ss");
+        let spec = net_spec(Backend::Ftp {
+            host: "ftp.example.com".into(),
+            port: 2121,
+            user: "ftpuser".into(),
+            pass_obscured: Some(obscured.clone()),
+            explicit_tls: true,
+            remote_path: Some("/pub".into()),
+        });
+        let (args, env) = build_command(&spec);
+        assert_eq!(args[1], ":ftp:/pub");
+        assert!(!args.iter().any(|a| a.contains(&obscured) || a.contains("p@ss")), "ftp secret leaked: {args:?}");
+        assert!(env.iter().any(|(k, v)| k == "RCLONE_FTP_HOST" && v == "ftp.example.com"));
+        assert!(env.iter().any(|(k, v)| k == "RCLONE_FTP_PORT" && v == "2121"));
+        assert!(env.iter().any(|(k, v)| k == "RCLONE_FTP_EXPLICIT_TLS" && v == "true"));
+        assert!(env.iter().any(|(k, v)| k == "RCLONE_FTP_ASK_PASSWORD" && v == "false"));
+        assert!(env.iter().any(|(k, v)| k == "RCLONE_FTP_USER" && v == "ftpuser"));
+        assert!(env.iter().any(|(k, v)| k == "RCLONE_FTP_PASS" && v == &obscured));
+        assert_eq!(spec.backend.secret_values(), vec![obscured]);
+        // Anonymous FTP (blank user, plain) => no user env, TLS false.
+        let anon = net_spec(Backend::Ftp {
+            host: "ftp.example.com".into(),
+            port: 21,
+            user: String::new(),
+            pass_obscured: None,
+            explicit_tls: false,
+            remote_path: None,
+        });
+        assert_eq!(anon.backend.source(), ":ftp:");
+        let (_, env) = build_command(&anon);
+        assert!(!env.iter().any(|(k, _)| k == "RCLONE_FTP_USER"), "no user env for anonymous ftp");
+        assert!(env.iter().any(|(k, v)| k == "RCLONE_FTP_EXPLICIT_TLS" && v == "false"));
     }
 
     #[test]

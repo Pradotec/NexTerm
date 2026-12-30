@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use nexterm_lib::mount::{build_command, Backend, MountSpec, MountTarget, VfsOptions};
+use nexterm_lib::mount::{build_command, obscure, Backend, MountSpec, MountTarget, VfsOptions};
 
 // ----------------------------------------------------------- rclone lookup ---
 
@@ -615,4 +615,161 @@ fn s3_mount_read_write() {
 
     drop(mount);
     eprintln!("s3_mount_read_write: object written through the S3 mount and verified in the backing store");
+}
+
+// ------------------------------------------------ WebDAV / FTP serve mounts ---
+
+/// A throwaway local server started with `rclone serve <proto>` over a temp
+/// directory (used for WebDAV and FTP). Killed on drop.
+struct Serve {
+    child: Child,
+    port: u16,
+    dir: tempfile::TempDir,
+}
+
+impl Drop for Serve {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// Starts `rclone serve <proto>` (webdav|ftp) on a free port, serving a temp dir
+/// with basic user/pass auth. Returns `None` if it fails to come up.
+fn start_serve(rclone: &Path, proto: &str, user: &str, pass: &str) -> Option<Serve> {
+    let dir = tempfile::tempdir().unwrap();
+    let port = free_port();
+    let child = Command::new(rclone)
+        .args(["serve", proto, "--addr"])
+        .arg(format!("127.0.0.1:{port}"))
+        .args(["--user", user, "--pass", pass])
+        .arg(dir.path())
+        .env("RCLONE_CONFIG", if cfg!(windows) { "NUL" } else { "/dev/null" })
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while std::net::TcpStream::connect(("127.0.0.1", port)).is_err() {
+        if Instant::now() > deadline {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    Some(Serve { child, port, dir })
+}
+
+#[test]
+#[ignore]
+fn webdav_mount_lists_served_files() {
+    let Some(rclone) = find_rclone() else {
+        eprintln!("rclone not available — skipping webdav_mount_lists_served_files");
+        return;
+    };
+    if !fuse_present() {
+        eprintln!("FUSE not available — skipping webdav_mount_lists_served_files");
+        return;
+    }
+    let (user, pass) = ("dav-user", "dav-secret");
+    let Some(serve) = start_serve(&rclone, "webdav", user, pass) else {
+        eprintln!("`rclone serve webdav` not available — skipping webdav_mount_lists_served_files");
+        return;
+    };
+    // Seed a file the mount must expose.
+    std::fs::write(serve.dir.path().join("hello.txt"), b"served over webdav\n").unwrap();
+
+    let s = scratch();
+    let spec = MountSpec {
+        id: "dav-mnt".into(),
+        session_id: "nm-dav".into(),
+        session_name: "dav-test".into(),
+        backend: Backend::WebDav {
+            url: format!("http://127.0.0.1:{}", serve.port),
+            vendor: Some("other".into()),
+            user: user.into(),
+            pass_obscured: Some(obscure(pass)),
+            remote_path: None,
+        },
+        target: MountTarget::Path(s.mountpoint.clone()),
+        options: VfsOptions::default(),
+        cache_dir: s.cache_dir.clone(),
+    };
+    let (args, env) = build_command(&spec);
+    assert_eq!(args[1], ":webdav:");
+    // The obscured password is in the env, never in argv.
+    assert!(!args.iter().any(|a| a.contains(pass)), "webdav secret leaked into argv");
+    assert!(env.iter().any(|(k, v)| k == "RCLONE_WEBDAV_PASS" && v != pass));
+    assert!(env.iter().any(|(k, v)| k == "RCLONE_WEBDAV_URL" && v.contains("127.0.0.1")));
+
+    let mut mount = spawn_rclone(&rclone, &args, &env, &s.mountpoint);
+    assert!(wait_ready(&mut mount, 20), "WebDAV mount never became ready. rclone log:\n{}", mount.stderr());
+
+    // The seeded file appears through the mount with its content intact.
+    let names: Vec<String> = std::fs::read_dir(&s.mountpoint)
+        .expect("read_dir on webdav mount")
+        .filter_map(|e| e.ok().map(|e| e.file_name().to_string_lossy().into_owned()))
+        .collect();
+    assert!(names.contains(&"hello.txt".to_string()), "served file missing from the mount, got: {names:?}");
+    assert_eq!(std::fs::read(s.mountpoint.join("hello.txt")).unwrap(), b"served over webdav\n");
+
+    drop(mount);
+    eprintln!("webdav_mount_lists_served_files: WebDAV mount listed and read the served file");
+}
+
+#[test]
+#[ignore]
+fn ftp_mount_lists_served_files() {
+    let Some(rclone) = find_rclone() else {
+        eprintln!("rclone not available — skipping ftp_mount_lists_served_files");
+        return;
+    };
+    if !fuse_present() {
+        eprintln!("FUSE not available — skipping ftp_mount_lists_served_files");
+        return;
+    }
+    let (user, pass) = ("ftp-user", "ftp-secret");
+    let Some(serve) = start_serve(&rclone, "ftp", user, pass) else {
+        eprintln!("`rclone serve ftp` not available — skipping ftp_mount_lists_served_files");
+        return;
+    };
+    std::fs::write(serve.dir.path().join("readme.txt"), b"served over ftp\n").unwrap();
+
+    let s = scratch();
+    let spec = MountSpec {
+        id: "ftp-mnt".into(),
+        session_id: "nm-ftp".into(),
+        session_name: "ftp-test".into(),
+        backend: Backend::Ftp {
+            host: "127.0.0.1".into(),
+            port: serve.port,
+            user: user.into(),
+            pass_obscured: Some(obscure(pass)),
+            explicit_tls: false,
+            remote_path: None,
+        },
+        target: MountTarget::Path(s.mountpoint.clone()),
+        options: VfsOptions::default(),
+        cache_dir: s.cache_dir.clone(),
+    };
+    let (args, env) = build_command(&spec);
+    assert_eq!(args[1], ":ftp:");
+    assert!(!args.iter().any(|a| a.contains(pass)), "ftp secret leaked into argv");
+    assert!(env.iter().any(|(k, v)| k == "RCLONE_FTP_PASS" && v != pass));
+    assert!(env.iter().any(|(k, v)| k == "RCLONE_FTP_HOST" && v == "127.0.0.1"));
+    assert!(env.iter().any(|(k, v)| k == "RCLONE_FTP_PORT" && v == &serve.port.to_string()));
+
+    let mut mount = spawn_rclone(&rclone, &args, &env, &s.mountpoint);
+    assert!(wait_ready(&mut mount, 20), "FTP mount never became ready. rclone log:\n{}", mount.stderr());
+
+    let names: Vec<String> = std::fs::read_dir(&s.mountpoint)
+        .expect("read_dir on ftp mount")
+        .filter_map(|e| e.ok().map(|e| e.file_name().to_string_lossy().into_owned()))
+        .collect();
+    assert!(names.contains(&"readme.txt".to_string()), "served file missing from the mount, got: {names:?}");
+    assert_eq!(std::fs::read(s.mountpoint.join("readme.txt")).unwrap(), b"served over ftp\n");
+
+    drop(mount);
+    eprintln!("ftp_mount_lists_served_files: FTP mount listed and read the served file");
 }

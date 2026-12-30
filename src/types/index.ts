@@ -636,6 +636,58 @@ export interface MountOverrides {
   cacheMode?: string | null;
 }
 
+// --- Standalone network drives (SMB/CIFS, WebDAV, FTP) ---
+
+export type NetworkMountType = "smb" | "webdav" | "ftp";
+
+/** A saved standalone network drive, managed from the Mounts view. Never carries
+ *  a password: `hasPassword` reflects whether one is stored in the vault. */
+export interface NetworkMount {
+  id: string;
+  name: string;
+  type: NetworkMountType;
+  host: string | null;
+  port: number | null;
+  share: string | null;
+  url: string | null;
+  domain: string | null;
+  vendor: string | null;
+  username: string | null;
+  remotePath: string | null;
+  driveLetter: string | null;
+  mountPath: string | null;
+  cacheMode: string | null;
+  cacheMaxSize: string | null;
+  explicitTls: boolean;
+  autoMount: boolean;
+  hasPassword: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Create/update payload for a network drive. `password`: a non-empty string is
+ *  stored in the vault; "" clears a stored password; `undefined`/`null` leaves it
+ *  unchanged on update. */
+export interface NetworkMountInput {
+  name: string;
+  type: NetworkMountType;
+  host?: string | null;
+  port?: number | null;
+  share?: string | null;
+  url?: string | null;
+  domain?: string | null;
+  vendor?: string | null;
+  username?: string | null;
+  remotePath?: string | null;
+  driveLetter?: string | null;
+  mountPath?: string | null;
+  cacheMode?: string | null;
+  cacheMaxSize?: string | null;
+  explicitTls?: boolean;
+  autoMount?: boolean;
+  password?: string | null;
+}
+
 /** VFS cache tuning overrides sent to the backend (all optional). */
 export interface MountOptions {
   cacheMode?: string;

@@ -220,6 +220,41 @@ describe("MountsView", () => {
     spy.mockRestore();
   });
 
+  it("adds a standalone network drive and mounts it from the Network drives section", async () => {
+    const save = vi.spyOn(api, "saveNetworkMount");
+    const mount = vi.spyOn(api, "mountNetworkDrive");
+    wrap(<MountsView />);
+
+    // Open the "Add network drive" dialog from the header action.
+    const addButtons = await screen.findAllByRole("button", { name: "Add network drive" });
+    await userEvent.click(addButtons[0]);
+
+    // SMB is the default type: fill name, server and share.
+    await userEvent.type(await screen.findByLabelText("Name"), "Fileserver");
+    await userEvent.type(screen.getByLabelText("Server"), "fileserver.lan");
+    await userEvent.type(screen.getByLabelText("Share"), "public");
+
+    // Save (no mount): the save ipc is called with the typed fields.
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith(
+        null,
+        expect.objectContaining({ name: "Fileserver", type: "smb", host: "fileserver.lan", share: "public" }),
+      ),
+    );
+
+    // It appears in the Network drives section...
+    const row = await screen.findByTestId("network-drive-row");
+    expect(within(row).getByText("Fileserver")).toBeInTheDocument();
+
+    // ...and the row's Mount button calls the mount ipc.
+    await userEvent.click(within(row).getByRole("button", { name: "Mount Fileserver" }));
+    await waitFor(() => expect(mount).toHaveBeenCalledTimes(1));
+
+    save.mockRestore();
+    mount.mockRestore();
+  });
+
   it("unmounts a mounted drive", async () => {
     await mountSessionAsDrive(mockState.sessions[1]);
     wrap(<MountsView />);

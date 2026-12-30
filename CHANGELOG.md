@@ -5,6 +5,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.9.11] — 2026-12-30
+
+### Added
+- **Network drives (SMB/CIFS, WebDAV, FTP):** from the Mounted Drives view you can now add and mount a standalone server (not tied to an SSH session) — server/share or URL, credentials, drive letter / mountpoint, remote path, cache mode and auto-mount. Passwords are kept in the OS vault; the same reconnect / stop / retry controls apply.
+
 ## [0.9.10] — 2026-12-30
 
 ### Added
