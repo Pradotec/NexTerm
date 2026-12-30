@@ -5,6 +5,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.9.10] — 2026-12-30
+
+### Added
+- **Manage mounts from the Mounted Drives view:** each mountable session now has an inline, saved editor there — remote path (empty = home, / = server root), drive letter / mountpoint, and a "mount at startup" toggle — plus Mount/Remount. The mount log now records the exact rclone remote (e.g. :sftp:/) for diagnostics.
+
 ## [0.9.9] — 2026-12-29
 
 ### Added

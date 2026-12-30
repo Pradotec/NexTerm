@@ -733,6 +733,49 @@ mod tests {
     }
 
     #[test]
+    fn root_remote_path_resolves_to_server_root_source() {
+        // The exact chain a NORMAL mount (no dialog override) of a session whose
+        // mountRemotePath = "/" takes: session value → effective_remote_path(None,
+        // Some("/")) → Backend::Sftp.remote_path → source()/build_command → ":sftp:/".
+        // This guards the user's reported bug ("/" landing in /root, i.e. the home
+        // dir ":sftp:"): NOTHING here may strip "/" to empty.
+        //
+        // The non-empty filter in effective_remote_path keeps "/" (it is not blank),
+        // exactly as the session value survives SessionInput::validate's trim_opt.
+        let resolved = effective_remote_path(None, Some("/"));
+        assert_eq!(resolved.as_deref(), Some("/"), "\"/\" must survive the non-empty filter");
+
+        // source() turns the kept "/" into the server-root remote, not home.
+        let backend = Backend::Sftp {
+            host: "h".into(),
+            port: 22,
+            user: "root".into(),
+            pass_obscured: None,
+            key_file: Some("/k".into()),
+            host_keys: vec![],
+            remote_path: resolved.clone(),
+        };
+        assert_eq!(backend.source(), ":sftp:/", "\"/\" must map to the server filesystem root");
+
+        // And end-to-end through build_command (argv[1] is the rclone remote). A
+        // session mounting the home dir yields ":sftp:"; "/" must yield ":sftp:/".
+        let (args, _) = crate::mount::build_command(&MountSpec {
+            id: "m".into(),
+            session_id: "s".into(),
+            session_name: "web".into(),
+            backend,
+            target: MountTarget::Path(std::path::PathBuf::from("/m")),
+            options: VfsOptions::default(),
+            cache_dir: std::path::PathBuf::from("/c"),
+        });
+        assert_eq!(args[1], ":sftp:/");
+
+        // Sanity: the empty/home default is distinct (would be the old bug's result).
+        assert_eq!(effective_remote_path(None, Some("")), None);
+        assert_eq!(effective_remote_path(None, None), None);
+    }
+
+    #[test]
     fn drive_letter_override_wins_over_session_value() {
         // An explicit override beats the session's stored letter.
         assert_eq!(effective_preferred_letter(Some("Y"), Some("Z")), Some('Y'));

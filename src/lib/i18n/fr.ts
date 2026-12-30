@@ -1462,6 +1462,23 @@ export const fr: Record<MessageKey, string> = {
   "mounts.errorCopy": "Copier l’erreur",
   "mounts.errorCopied": "Erreur copiée dans le presse-papiers",
 
+  // --- Mounts : gestion par session (valeurs de montage enregistrées) ---
+  "mounts.sessionsTitle": "Sessions montables",
+  "mounts.sessionsDesc": "Modifiez ici les valeurs de montage enregistrées de chaque session. Les changements sont enregistrés automatiquement.",
+  "mounts.sessionsEmpty": "Aucune session SFTP, SSH ou S3 pour l’instant. Créez-en une pour la monter en tant que lecteur.",
+  "mounts.colRemotePath": "Chemin distant",
+  "mounts.colMountpoint": "Lecteur / point de montage",
+  "mounts.colAutoMount": "Au démarrage",
+  "mounts.remotePathPlaceholder": "/home/deploy",
+  "mounts.remotePathServerRoot": "vide = dossier personnel · « / » = racine du serveur · « /chemin » = absolu",
+  "mounts.notApplicable": "—",
+  "mounts.autoMountAria": "Monter {name} automatiquement au démarrage",
+  "mounts.saved": "Enregistré",
+  "mounts.saveFailed": "Impossible d’enregistrer les paramètres de montage",
+  "mounts.remount": "Remonter",
+  "mounts.mountNow": "Monter",
+  "mounts.mountActive": "Monté",
+
   // --- Vault view (credential manager) ---
   "vaultview.kindPassword": "Mot de passe",
   "vaultview.kindPassphrase": "Phrase secrète de clé",
@@ -2070,6 +2087,7 @@ export const fr: Record<MessageKey, string> = {
   "whatsnew.intro": "Voici les principaux changements.",
   "whatsnew.gotIt": "Compris",
   "whatsnew.dismiss": "Fermer",
+  "whatsnew.v0910.mountManager": "G\u00e9rer le chemin et l'auto-montage de chaque session depuis \u00ab Lecteurs mont\u00e9s \u00bb",
   "whatsnew.v099.mountDialog": "R\u00e9gler le chemin/la lettre directement depuis \u00ab Lecteurs mont\u00e9s \u00bb",
   "whatsnew.v099.rootPath": "Le chemin \u00ab / \u00bb monte d\u00e9sormais la racine du serveur (plus /root)",
   "whatsnew.v098.mountConfig": "Choisir la lettre/le chemin de montage et monter au d\u00e9marrage",

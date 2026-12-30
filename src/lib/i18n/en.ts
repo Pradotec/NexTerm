@@ -1438,6 +1438,23 @@ export const en = {
   "mounts.errorCopy": "Copy error",
   "mounts.errorCopied": "Error copied to clipboard",
 
+  // --- Mounts: per-session management (saved mount defaults) ---
+  "mounts.sessionsTitle": "Sessions mountable as a drive",
+  "mounts.sessionsDesc": "Edit each session's saved mount defaults here. Changes save automatically.",
+  "mounts.sessionsEmpty": "No SFTP, SSH or S3 sessions yet. Create one to mount it as a drive.",
+  "mounts.colRemotePath": "Remote path",
+  "mounts.colMountpoint": "Drive / mountpoint",
+  "mounts.colAutoMount": "At startup",
+  "mounts.remotePathPlaceholder": "/home/deploy",
+  "mounts.remotePathServerRoot": "empty = home · “/” = server root · “/path” = absolute",
+  "mounts.notApplicable": "—",
+  "mounts.autoMountAria": "Mount {name} automatically at startup",
+  "mounts.saved": "Saved",
+  "mounts.saveFailed": "Could not save the mount settings",
+  "mounts.remount": "Remount",
+  "mounts.mountNow": "Mount",
+  "mounts.mountActive": "Mounted",
+
   // --- Vault view (credential manager) ---
   "vaultview.kindPassword": "Password",
   "vaultview.kindPassphrase": "Key passphrase",
@@ -2035,6 +2052,7 @@ export const en = {
   "whatsnew.intro": "Here are the headline changes.",
   "whatsnew.gotIt": "Got it",
   "whatsnew.dismiss": "Dismiss",
+  "whatsnew.v0910.mountManager": "Manage each session's mount path & auto-mount from the Mounted Drives view",
   "whatsnew.v099.mountDialog": "Set the path/drive letter right from the Mounted Drives view",
   "whatsnew.v099.rootPath": "Mount path \"/\" now opens the server root (not /root)",
   "whatsnew.v098.mountConfig": "Choose the drive letter/path and auto-mount at startup",

@@ -417,6 +417,55 @@ fn sftp_mount_chosen_remote_subtree() {
 
 #[test]
 #[ignore]
+fn sftp_mount_root_lists_filesystem_root() {
+    let (Some(rclone), Some(server)) = (find_rclone(), start_sshd()) else {
+        eprintln!("rclone/sshd not available — skipping sftp_mount_root_lists_filesystem_root");
+        return;
+    };
+    if !fuse_present() {
+        eprintln!("FUSE not available — skipping sftp_mount_root_lists_filesystem_root");
+        return;
+    }
+    // Drop a marker in HOME so we can PROVE the root mount does NOT expose the home
+    // directory (the reported bug: "/" landing in /root / the login dir).
+    let home = std::env::var("HOME").expect("HOME");
+    let marker = format!("nexterm-root-marker-{}.txt", std::process::id());
+    let home_marker = Path::new(&home).join(&marker);
+    std::fs::write(&home_marker, b"home\n").unwrap();
+
+    // A session whose remote path is "/" — the server filesystem root.
+    let s = scratch();
+    let mut spec = sftp_spec(&server, &s.mountpoint, &s.cache_dir, vec![server.host_pubkey()]);
+    if let Backend::Sftp { remote_path, .. } = &mut spec.backend {
+        *remote_path = Some("/".into());
+    }
+    let (args, env) = build_command(&spec);
+    // The regression guard: "/" must reach rclone as ":sftp:/", never ":sftp:" (home).
+    assert_eq!(args[1], ":sftp:/", "\"/\" must mount the server root, not the home dir");
+
+    let mut mount = spawn_rclone(&rclone, &args, &env, &s.mountpoint);
+    assert!(wait_ready(&mut mount, 20), "root mount never became ready. rclone log:\n{}", mount.stderr());
+
+    // The drive root lists real filesystem-root entries ("etc"/"bin"/"usr")...
+    let names: Vec<String> = std::fs::read_dir(&s.mountpoint)
+        .expect("read_dir on root mount")
+        .filter_map(|e| e.ok().map(|e| e.file_name().to_string_lossy().into_owned()))
+        .collect();
+    let has_root_entry = names.iter().any(|n| n == "etc" || n == "bin" || n == "usr");
+    assert!(has_root_entry, "the server filesystem root should list etc/bin/usr, got: {names:?}");
+    // ...and NOT the home directory's marker (which would mean "/" wrongly mounted home).
+    assert!(!names.contains(&marker), "root mount must NOT expose the home directory ({marker} leaked)");
+
+    drop(mount);
+    let _ = std::fs::remove_file(&home_marker);
+    eprintln!(
+        "sftp_mount_root_lists_filesystem_root: \"/\" mounted the server filesystem root ({} entries), home not exposed",
+        names.len()
+    );
+}
+
+#[test]
+#[ignore]
 fn mount_host_key_mismatch_refused() {
     let (Some(rclone), Some(server)) = (find_rclone(), start_sshd()) else {
         eprintln!("rclone/sshd not available — skipping mount_host_key_mismatch_refused");

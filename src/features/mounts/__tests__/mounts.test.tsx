@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { api } from "@/lib/ipc";
@@ -81,7 +81,9 @@ describe("MountsView", () => {
     expect(useWorkspace.getState().tabs.some((t) => t.kind === "mounts")).toBe(true);
     wrap(<MountsView />);
     await waitFor(() => expect(screen.getByTestId("mount-row")).toBeInTheDocument());
-    expect(screen.getByText("sftp-box")).toBeInTheDocument();
+    // Scope to the active-mounts row: the session name now also appears in the
+    // per-session management table below it.
+    expect(within(screen.getByTestId("mount-row")).getByText("sftp-box")).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText("Mounted")).toBeInTheDocument());
     // The mount is tracked in the mock backend.
     expect(Object.values(toolState.mounts)).toHaveLength(1);
@@ -187,6 +189,34 @@ describe("MountsView", () => {
         expect.objectContaining({ remotePath: "/var/www" }),
       ),
     );
+    spy.mockRestore();
+  });
+
+  it("persists a per-session remote-path edit from the management section", async () => {
+    wrap(<MountsView />);
+    // The SFTP session exposes a remote-path field (S3 does not).
+    const input = await screen.findByLabelText("Remote path · sftp-box");
+    await userEvent.clear(input);
+    await userEvent.type(input, "/");
+    await userEvent.tab(); // blur -> save through the normal session-update path
+    await waitFor(() => expect(mockState.sessions.find((s) => s.id === "s1")?.options.mountRemotePath).toBe("/"));
+  });
+
+  it("persists the auto-mount-at-startup toggle from the management section", async () => {
+    wrap(<MountsView />);
+    const toggle = await screen.findByLabelText("Mount aws automatically at startup");
+    await userEvent.click(toggle);
+    await waitFor(() => expect(mockState.sessions.find((s) => s.id === "s2")?.options.mountAtStartup).toBe(true));
+  });
+
+  it("mounts a session with its saved defaults from the management section", async () => {
+    const spy = vi.spyOn(api, "mountSession");
+    wrap(<MountsView />);
+    const rows = await screen.findAllByTestId("session-mount-row");
+    const row = rows.find((r) => within(r).queryByText("sftp-box"))!;
+    // The row's Mount button uses the SAVED defaults — no one-off overrides (null).
+    await userEvent.click(within(row).getByRole("button", { name: "Mount sftp-box" }));
+    await waitFor(() => expect(spy).toHaveBeenCalledWith("s1", null, expect.anything(), null));
     spy.mockRestore();
   });
 

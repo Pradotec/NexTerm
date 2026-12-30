@@ -16,20 +16,21 @@ import { toast } from "sonner";
 import { api } from "@/lib/ipc";
 import { toAppError } from "@/lib/errors";
 import { writeClipboard } from "@/lib/clipboard";
-import { useSessions } from "@/hooks/useData";
+import { useSessions, useUpdateSession } from "@/hooks/useData";
 import { useUi } from "@/stores/ui";
 import { useMountStatus } from "@/stores/mounts";
 import { useSettings, type Settings } from "@/stores/settings";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/input";
-import { Badge, EmptyState } from "@/components/ui/misc";
+import { Badge, EmptyState, Switch } from "@/components/ui/misc";
 import { Card, PageHeader, StatusDot } from "@/components/ui/page";
 import { Dialog, DialogBody, DialogContent, DialogFooter } from "@/components/ui/dialog";
 import { confirmDialog } from "@/components/ui/prompt";
 import { cn, formatRelative } from "@/lib/utils";
+import { sessionToInput } from "@/lib/sessions";
 import { mountSessionAsDrive } from "@/features/mounts/mount";
 import { useT, type MessageKey } from "@/lib/i18n";
-import type { MountDependencies, MountOverrides, MountState, MountStatus, Session } from "@/types";
+import type { MountDependencies, MountOverrides, MountState, MountStatus, Session, SessionOptions } from "@/types";
 
 /**
  * Named VFS cache tunings applied to NEW mounts. Each writes the raw
@@ -427,6 +428,222 @@ function MountDialog({
   );
 }
 
+/** The live mount for a session, if one is active (mounting/mounted/reconnecting). */
+function activeMountForSession(statuses: Record<string, MountStatus>, sessionId: string): MountStatus | undefined {
+  return Object.values(statuses).find(
+    (m) => m.sessionId === sessionId && (m.state === "mounting" || m.state === "mounted" || m.state === "reconnecting"),
+  );
+}
+
+/**
+ * One editable row in the per-session management table. It edits the session's
+ * SAVED mount defaults (remote path, drive letter / mountpoint, auto-mount at
+ * startup) — distinct from the one-off overrides in the Mount dialog. Every edit
+ * is persisted through the normal session-update command (`useUpdateSession`), so
+ * the same validation and backup-safe DB path apply as in the session editor.
+ * Text fields save on blur (only when changed); the switch and the drive-letter
+ * select save immediately. A brief "Saved" tick confirms each write.
+ */
+function SessionMountRow({
+  session,
+  mount,
+  deps,
+  isWindows,
+}: {
+  session: Session;
+  mount: MountStatus | undefined;
+  deps: MountDependencies | null;
+  isWindows: boolean;
+}) {
+  const t = useT();
+  const update = useUpdateSession();
+  // Remote path applies to the SFTP backend only (SSH/SFTP), not S3.
+  const isSftp = session.protocol === "ssh" || session.protocol === "sftp";
+
+  // Controlled copies of the text fields for smooth typing; persisted on blur.
+  const [remotePath, setRemotePath] = useState(session.options.mountRemotePath ?? "");
+  const [mountPath, setMountPath] = useState(session.options.mountPath ?? "");
+  const [savedTick, setSavedTick] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  // Re-seed when the session changes underneath us (e.g. edited in the editor).
+  useEffect(() => {
+    setRemotePath(session.options.mountRemotePath ?? "");
+    setMountPath(session.options.mountPath ?? "");
+  }, [session.options.mountRemotePath, session.options.mountPath]);
+
+  // Persists an options patch through the standard session-update path and flashes
+  // the "Saved" indicator. `useUpdateSession` already toasts on backend error.
+  const saveOpt = async (patch: Partial<SessionOptions>) => {
+    try {
+      await update.mutateAsync({
+        id: session.id,
+        input: sessionToInput({ ...session, options: { ...session.options, ...patch } }),
+      });
+      setSavedTick(true);
+      setTimeout(() => setSavedTick(false), 1500);
+    } catch {
+      // Error surfaced by the mutation's onError toast.
+    }
+  };
+
+  // Save a text field only when it actually changed (avoids a write on every blur).
+  const saveRemotePath = () => {
+    const next = remotePath.trim() || null;
+    if (next !== (session.options.mountRemotePath ?? null)) void saveOpt({ mountRemotePath: next });
+  };
+  const saveMountPath = () => {
+    const next = mountPath.trim() || null;
+    if (next !== (session.options.mountPath ?? null)) void saveOpt({ mountPath: next });
+  };
+
+  // Mount with the session's SAVED defaults (no one-off overrides). When a mount
+  // is already active, Remount = unmount then mount afresh with current options.
+  const doMountOrRemount = async () => {
+    setBusy(true);
+    try {
+      if (mount) await api.unmount(mount.id);
+      await mountSessionAsDrive(session);
+    } catch (e) {
+      toast.error(toAppError(e).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <tr className="border-b border-border/60 last:border-0 hover:bg-hover" data-testid="session-mount-row">
+      <td className="px-4 py-2.5 align-top">
+        <div className="font-medium text-fg">{session.name}</div>
+        <div className="text-[0.76rem] text-muted uppercase">{session.protocol}</div>
+      </td>
+      <td className="px-2 py-2 align-top">
+        {isSftp ? (
+          <Input
+            className="font-mono"
+            aria-label={`${t("mounts.colRemotePath")} · ${session.name}`}
+            value={remotePath}
+            onChange={(e) => setRemotePath(e.target.value)}
+            onBlur={saveRemotePath}
+            placeholder={t("mounts.remotePathPlaceholder")}
+          />
+        ) : (
+          <span className="text-muted">{t("mounts.notApplicable")}</span>
+        )}
+      </td>
+      <td className="px-2 py-2 align-top">
+        {isWindows ? (
+          <Select
+            aria-label={`${t("mounts.colMountpoint")} · ${session.name}`}
+            value={session.options.mountDriveLetter ?? ""}
+            onChange={(e) => void saveOpt({ mountDriveLetter: e.target.value || null })}
+          >
+            <option value="">{t("editor.mountAuto")}</option>
+            {"DEFGHIJKLMNOPQRSTUVWXYZ".split("").map((c) => (
+              <option key={c} value={c}>
+                {c}:
+              </option>
+            ))}
+          </Select>
+        ) : (
+          <Input
+            className="font-mono"
+            aria-label={`${t("mounts.colMountpoint")} · ${session.name}`}
+            value={mountPath}
+            onChange={(e) => setMountPath(e.target.value)}
+            onBlur={saveMountPath}
+            placeholder={t("editor.mountPathPlaceholder")}
+          />
+        )}
+      </td>
+      <td className="px-2 py-2 text-center align-middle">
+        <Switch
+          checked={!!session.options.mountAtStartup}
+          onCheckedChange={(x) => void saveOpt({ mountAtStartup: x })}
+          aria-label={t("mounts.autoMountAria", { name: session.name })}
+        />
+      </td>
+      <td className="px-3 py-2 text-right align-middle whitespace-nowrap">
+        <span
+          className={cn(
+            "mr-2 inline-flex items-center gap-1 text-[0.76rem] text-success transition-opacity",
+            savedTick ? "opacity-100" : "opacity-0",
+          )}
+          aria-hidden={!savedTick}
+        >
+          <Check className="size-3" /> {t("mounts.saved")}
+        </span>
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={!deps?.ready || busy}
+          onClick={doMountOrRemount}
+          aria-label={`${mount ? t("mounts.remount") : t("mounts.mountNow")} ${session.name}`}
+        >
+          {mount ? <RotateCw /> : <HardDrive />}
+          {mount ? t("mounts.remount") : t("mounts.mountNow")}
+        </Button>
+      </td>
+    </tr>
+  );
+}
+
+/**
+ * Management hub for a session's SAVED mount settings: lists every mountable
+ * (SFTP/SSH/S3) session and lets the user edit its remote path, drive letter /
+ * mountpoint and auto-mount-at-startup toggle inline, plus mount/remount it.
+ */
+function SessionMountManager({
+  sessions,
+  statuses,
+  deps,
+}: {
+  sessions: Session[];
+  statuses: Record<string, MountStatus>;
+  deps: MountDependencies | null;
+}) {
+  const t = useT();
+  const isWindows = typeof navigator !== "undefined" && navigator.platform.startsWith("Win");
+
+  return (
+    <Card className="mx-auto mb-4 max-w-6xl p-4">
+      <p className="mb-1 font-medium text-fg">{t("mounts.sessionsTitle")}</p>
+      <p className="mb-3 text-[0.8rem] text-muted">{t("mounts.sessionsDesc")}</p>
+      {sessions.length === 0 ? (
+        <p className="text-[0.85rem] text-muted">{t("mounts.sessionsEmpty")}</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-left">
+            <thead className="border-b border-border text-[0.76rem] tracking-wide text-muted uppercase">
+              <tr>
+                <th className="px-4 py-2 font-medium">{t("mounts.colSession")}</th>
+                <th className="px-2 py-2 font-medium">
+                  {t("mounts.colRemotePath")}
+                  <span className="ml-1 normal-case text-muted">({t("mounts.remotePathServerRoot")})</span>
+                </th>
+                <th className="px-2 py-2 font-medium">{t("mounts.colMountpoint")}</th>
+                <th className="px-2 py-2 text-center font-medium">{t("mounts.colAutoMount")}</th>
+                <th className="w-[160px]" />
+              </tr>
+            </thead>
+            <tbody>
+              {sessions.map((s) => (
+                <SessionMountRow
+                  key={s.id}
+                  session={s}
+                  mount={activeMountForSession(statuses, s.id)}
+                  deps={deps}
+                  isWindows={isWindows}
+                />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+  );
+}
+
 export function MountsView() {
   const t = useT();
   const sessions = useSessions();
@@ -507,6 +724,7 @@ export function MountsView() {
       <div className="min-h-0 flex-1 overflow-y-auto p-6">
         {deps && <DependencyBanner deps={deps} onChanged={refreshDeps} />}
         <CacheSettings />
+        <SessionMountManager sessions={mountable} statuses={statuses} deps={deps} />
         <Card className="mx-auto max-w-6xl overflow-hidden">
           {list.length === 0 ? (
             <EmptyState
